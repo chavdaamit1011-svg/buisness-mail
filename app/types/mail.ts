@@ -1,0 +1,78 @@
+export type FolderId =
+  | "inbox"
+  | "starred"
+  | "snoozed"
+  | "sent"
+  | "drafts"
+  | "spam"
+  | "trash";
+
+export type CategoryTab = "primary" | "clients" | "finance" | "system";
+
+export interface BusinessLabel {
+  id: string;
+  name: string;
+  color: string;
+  bgColor: string;
+  textColor: string;
+}
+
+export interface EmailAttachment {
+  id: string;
+  name: string;
+  size: string;
+  type: string;
+}
+
+export interface EmailMessage {
+  id: string;
+  senderName: string;
+  senderEmail: string;
+  senderCompany?: string;
+  recipientEmail: string;
+  cc?: string[];
+  subject: string;
+  snippet: string;
+  body: string;
+  timestamp: string;
+  folder: FolderId;
+  category: CategoryTab;
+  isRead: boolean;
+  isStarred: boolean;
+  isImportant: boolean;
+  labels: string[];
+  attachments?: EmailAttachment[];
+  securityStatus?: {
+    spf: "PASS" | "FAIL" | "NEUTRAL";
+    dkim: "PASS" | "FAIL";
+    dmarc: "PASS" | "NONE";
+    tls: boolean;
+  };
+  threadCount?: number;
+}
+
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  security: "STARTTLS" | "SSL/TLS" | "NONE";
+  username: string;
+  password: string;
+  senderDomain: string;
+  dkimSelector: string;
+  dailyLimit: number;
+  sentToday: number;
+  connected: boolean;
+}
+
+export const EMPTY_SMTP_CONFIG: SmtpConfig = {
+  host: "",
+  port: 587,
+  security: "STARTTLS",
+  username: "",
+  password: "",
+  senderDomain: "",
+  dkimSelector: "",
+  dailyLimit: 0,
+  sentToday: 0,
+  connected: false,
+};

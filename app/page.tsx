@@ -1,69 +1,451 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import TopBar from "./components/TopBar";
+import Sidebar from "./components/Sidebar";
+import EmailList from "./components/EmailList";
+import EmailDetail from "./components/EmailDetail";
+import ComposeModal from "./components/ComposeModal";
+import SmtpSettingsModal from "./components/SmtpSettingsModal";
+import {
+  BusinessLabel,
+  CategoryTab,
+  EMPTY_SMTP_CONFIG,
+  EmailMessage,
+  FolderId,
+  SmtpConfig,
+} from "./types/mail";
+
+export default function BusinessMailPage() {
+  const [emails, setEmails] = useState<EmailMessage[]>([]);
+  const [labels] = useState<BusinessLabel[]>([]);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [activeFolder, setActiveFolder] = useState<FolderId>("inbox");
+  const [activeCategory, setActiveCategory] = useState<CategoryTab>("primary");
+  const [activeLabel, setActiveLabel] = useState<string | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [onlyAttachments, setOnlyAttachments] = useState(false);
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [activeEmailId, setActiveEmailId] = useState<string | null>(null);
+  const [splitPane, setSplitPane] = useState(false);
+
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [composeDraft, setComposeDraft] = useState<{
+    to?: string;
+    subject?: string;
+    body?: string;
+  }>({});
+
+  const [smtpConfig, setSmtpConfig] = useState<SmtpConfig>(EMPTY_SMTP_CONFIG);
+  const [smtpModalOpen, setSmtpModalOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Keyboard shortcuts: 'c' to compose, '/' to focus search, 'Escape' to close modals
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if (e.key === "Escape") {
+        setComposeOpen(false);
+        setSmtpModalOpen(false);
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key === "c" || e.key === "C") {
+        e.preventDefault();
+        setComposeDraft({});
+        setComposeOpen(true);
+      } else if (e.key === "/") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const unreadCounts = useMemo(() => {
+    const counts: Record<FolderId, number> = {
+      inbox: 0,
+      starred: 0,
+      snoozed: 0,
+      sent: 0,
+      drafts: 0,
+      spam: 0,
+      trash: 0,
+    };
+    for (const m of emails) {
+      if (!m.isRead) {
+        counts[m.folder] = (counts[m.folder] || 0) + 1;
+      }
+      if (m.isStarred && !m.isRead && m.folder !== "trash") {
+        counts.starred += 1;
+      }
+    }
+    return counts;
+  }, [emails]);
+
+  const filteredEmails = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return emails.filter((m) => {
+      if (activeLabel) {
+        if (!m.labels.includes(activeLabel) || m.folder === "trash") return false;
+      } else if (activeFolder === "starred") {
+        if (!m.isStarred || m.folder === "trash") return false;
+      } else {
+        if (m.folder !== activeFolder) return false;
+        if (activeFolder === "inbox" && !q && m.category !== activeCategory) {
+          return false;
+        }
+      }
+
+      if (onlyUnread && m.isRead) return false;
+      if (onlyAttachments && (!m.attachments || m.attachments.length === 0)) {
+        return false;
+      }
+
+      if (q) {
+        const hay = `${m.senderName} ${m.senderEmail} ${m.senderCompany || ""} ${m.subject} ${m.snippet} ${m.body}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+
+      return true;
+    });
+  }, [
+    emails,
+    activeFolder,
+    activeCategory,
+    activeLabel,
+    searchQuery,
+    onlyUnread,
+    onlyAttachments,
+  ]);
+
+  const activeEmail = useMemo(
+    () => emails.find((m) => m.id === activeEmailId) || null,
+    [emails, activeEmailId]
+  );
+
+  const handleSelectFolder = (folder: FolderId) => {
+    setActiveLabel(null);
+    setActiveFolder(folder);
+    setSelectedIds([]);
+    if (!splitPane) setActiveEmailId(null);
+  };
+
+  const handleSelectLabel = (labelId: string) => {
+    setActiveLabel(labelId);
+    setSelectedIds([]);
+    if (!splitPane) setActiveEmailId(null);
+  };
+
+  const handleOpenEmail = (id: string) => {
+    setActiveEmailId(id);
+    setEmails((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, isRead: true } : m))
+    );
+  };
+
+  const handleToggleStar = (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setEmails((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, isStarred: !m.isStarred } : m))
+    );
+  };
+
+  const handleToggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    if (
+      filteredEmails.length > 0 &&
+      selectedIds.length === filteredEmails.length
+    ) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredEmails.map((m) => m.id));
+    }
+  };
+
+  const handleDeleteEmails = (ids: string[]) => {
+    setEmails((prev) =>
+      prev.map((m) =>
+        ids.includes(m.id) ? { ...m, folder: "trash", isRead: true } : m
+      )
+    );
+    setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (activeEmailId && ids.includes(activeEmailId)) {
+      setActiveEmailId(null);
+    }
+    showToast(`Moved ${ids.length} conversation(s) to Trash`);
+  };
+
+  const handleArchiveEmails = (ids: string[]) => {
+    setEmails((prev) =>
+      prev.map((m) => (ids.includes(m.id) ? { ...m, folder: "snoozed" } : m))
+    );
+    setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (activeEmailId && ids.includes(activeEmailId)) {
+      setActiveEmailId(null);
+    }
+    showToast(`Archived ${ids.length} conversation(s)`);
+  };
+
+  const handleMarkRead = (ids: string[], read: boolean) => {
+    setEmails((prev) =>
+      prev.map((m) => (ids.includes(m.id) ? { ...m, isRead: read } : m))
+    );
+    if (!read && activeEmailId && ids.includes(activeEmailId) && !splitPane) {
+      setActiveEmailId(null);
+    }
+    showToast(`Marked as ${read ? "read" : "unread"}`);
+  };
+
+  const dispatchEmail = async (payload: {
+    from: string;
+    to: string;
+    cc?: string;
+    subject: string;
+    body: string;
+  }) => {
+    const res = await fetch("/api/send-mail", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...payload,
+        text: payload.body,
+        smtpHost: smtpConfig.host,
+        smtpPort: smtpConfig.port,
+      }),
+    });
+
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || "SMTP dispatch failed");
+    }
+
+    const newMsg: EmailMessage = {
+      id: `msg-${Date.now()}`,
+      senderName: payload.from || "Me",
+      senderEmail: payload.from,
+      recipientEmail: payload.to,
+      cc: payload.cc ? payload.cc.split(",").map((s) => s.trim()) : undefined,
+      subject: payload.subject,
+      snippet: payload.body.slice(0, 110),
+      body: payload.body,
+      timestamp: "Just now",
+      folder: "sent",
+      category: "primary",
+      isRead: true,
+      isStarred: false,
+      isImportant: false,
+      labels: [],
+    };
+
+    setEmails((prev) => [newMsg, ...prev]);
+    setSmtpConfig((prev) => ({ ...prev, sentToday: prev.sentToday + 1 }));
+    showToast(`Message sent (${data.messageId})`);
+  };
+
+  const handleSaveDraft = (payload: {
+    from: string;
+    to: string;
+    subject: string;
+    body: string;
+  }) => {
+    const draftMsg: EmailMessage = {
+      id: `draft-${Date.now()}`,
+      senderName: payload.from || "Draft",
+      senderEmail: payload.from,
+      recipientEmail: payload.to || "(No recipient)",
+      subject: payload.subject || "(No subject)",
+      snippet: payload.body.slice(0, 110) || "Draft message...",
+      body: payload.body,
+      timestamp: "Just now",
+      folder: "drafts",
+      category: "primary",
+      isRead: true,
+      isStarred: false,
+      isImportant: false,
+      labels: [],
+    };
+    setEmails((prev) => [draftMsg, ...prev]);
+    showToast("Draft saved");
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="h-screen w-screen flex flex-col bg-[#f6f8fc] overflow-hidden">
+      <TopBar
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onlyUnread={onlyUnread}
+        onToggleOnlyUnread={() => setOnlyUnread((v) => !v)}
+        onlyAttachments={onlyAttachments}
+        onToggleOnlyAttachments={() => setOnlyAttachments((v) => !v)}
+        smtpConfig={smtpConfig}
+        onOpenSmtpSettings={() => setSmtpModalOpen(true)}
+        searchInputRef={searchInputRef}
+      />
+
+      <div className="flex-1 flex min-h-0 pr-3 sm:pr-4 pb-3 gap-2">
+        <Sidebar
+          collapsed={sidebarCollapsed}
+          activeFolder={activeFolder}
+          activeLabel={activeLabel}
+          labels={labels}
+          onSelectFolder={handleSelectFolder}
+          onSelectLabel={handleSelectLabel}
+          onCompose={() => {
+            setComposeDraft({});
+            setComposeOpen(true);
+          }}
+          unreadCounts={unreadCounts}
+          smtpConfig={smtpConfig}
+          onOpenSmtpSettings={() => setSmtpModalOpen(true)}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+
+        {/* Main Workspace Area */}
+        <main className="flex-1 min-w-0 flex gap-3 min-h-0">
+          {(splitPane || !activeEmail) && (
+            <div className={splitPane ? "w-1/2 min-w-[340px] h-full" : "w-full h-full"}>
+              <EmailList
+                emails={filteredEmails}
+                labels={labels}
+                activeFolder={activeFolder}
+                activeCategory={activeCategory}
+                onSelectCategory={setActiveCategory}
+                selectedIds={selectedIds}
+                onToggleSelect={handleToggleSelect}
+                onToggleSelectAll={handleToggleSelectAll}
+                activeEmailId={activeEmailId}
+                onOpenEmail={handleOpenEmail}
+                onToggleStar={handleToggleStar}
+                onDeleteEmails={handleDeleteEmails}
+                onArchiveEmails={handleArchiveEmails}
+                onMarkRead={handleMarkRead}
+                onRefresh={() => showToast("Refreshed")}
+                splitPane={splitPane}
+                onToggleSplitPane={() => setSplitPane((v) => !v)}
+              />
+            </div>
+          )}
+
+          {activeEmail ? (
+            <div className={splitPane ? "w-1/2 h-full" : "w-full h-full"}>
+              <EmailDetail
+                email={activeEmail}
+                labels={labels}
+                onBack={() => setActiveEmailId(null)}
+                onToggleStar={(id) => handleToggleStar(id)}
+                onDelete={(id) => handleDeleteEmails([id])}
+                onArchive={(id) => handleArchiveEmails([id])}
+                onMarkUnread={(id) => handleMarkRead([id], false)}
+                onSendReply={async (to, subject, body) => {
+                  await dispatchEmail({
+                    from: smtpConfig.username || "",
+                    to,
+                    subject,
+                    body,
+                  });
+                }}
+                onForward={(email) => {
+                  setComposeDraft({
+                    to: "",
+                    subject: `Fwd: ${email.subject}`,
+                    body: `\n\n---------- Forwarded message ---------\nFrom: ${email.senderName} <${email.senderEmail}>\nSubject: ${email.subject}\n\n${email.body}`,
+                  });
+                  setComposeOpen(true);
+                }}
+                onDownloadAttachment={(fileName) =>
+                  showToast(`Downloading ${fileName}...`)
+                }
+                isSplitPane={splitPane}
+              />
+            </div>
+          ) : (
+            splitPane && (
+              <div className="w-1/2 h-full bg-white rounded-2xl border border-[#e1e3e1] flex flex-col items-center justify-center text-center p-8">
+                <p className="text-sm font-medium text-[#1f1f1f]">
+                  No message selected
+                </p>
+                <p className="text-xs text-[#5f6368] mt-1">
+                  Select an email from the list to read it here.
+                </p>
+              </div>
+            )
+          )}
+        </main>
+      </div>
+
+      {/* Floating Gmail-style Compose Window */}
+      {composeOpen && (
+        <ComposeModal
+          initialTo={composeDraft.to}
+          initialSubject={composeDraft.subject}
+          initialBody={composeDraft.body}
+          smtpConfig={smtpConfig}
+          onClose={() => setComposeOpen(false)}
+          onSend={dispatchEmail}
+          onSaveDraft={handleSaveDraft}
+        />
+      )}
+
+      {/* SMTP Configuration Modal */}
+      {smtpModalOpen && (
+        <SmtpSettingsModal
+          config={smtpConfig}
+          onSave={(updated) => {
+            setSmtpConfig(updated);
+            showToast(
+              updated.host
+                ? `SMTP settings saved (${updated.host}:${updated.port})`
+                : "SMTP settings updated"
+            );
+          }}
+          onClose={() => setSmtpModalOpen(false)}
+        />
+      )}
+
+      {/* Bottom-Left Toast */}
+      {toast && (
+        <div className="fixed bottom-5 left-5 z-50 bg-[#1f1f1f] text-white text-xs sm:text-[13px] px-4 py-3 rounded-lg shadow-lg flex items-center gap-3">
+          <span>{toast}</span>
+          <button
+            onClick={() => setToast(null)}
+            className="text-[#8ab4f8] font-medium hover:underline cursor-pointer"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            Dismiss
+          </button>
         </div>
-      </main>
+      )}
     </div>
   );
 }

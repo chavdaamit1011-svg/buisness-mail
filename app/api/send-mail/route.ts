@@ -1,9 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
+import { sendMailViaSmtp } from "@/lib/services/smtp.service";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { from, to, subject, text, smtpHost, smtpPort } = body ?? {};
+    const {
+      from,
+      to,
+      cc,
+      subject,
+      text,
+      html,
+      smtpHost,
+      smtpPort,
+      smtpUser,
+      smtpPass,
+      smtpSecure,
+    } = body ?? {};
 
     if (!to || typeof to !== "string" || !to.includes("@")) {
       return NextResponse.json(
@@ -19,24 +32,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const domain =
-      typeof from === "string" && from.includes("@")
-        ? from.split("@")[1]
-        : "localhost";
-    const messageId = `<${Date.now()}.${Math.random().toString(36).slice(2, 10)}@${domain}>`;
-
-    return NextResponse.json({
-      ok: true,
-      messageId,
-      relay: smtpHost ? `${smtpHost}:${smtpPort || 587}` : "unconfigured",
-      accepted: [to],
-      dispatchedAt: new Date().toISOString(),
-      previewLength: typeof text === "string" ? text.length : 0,
+    const result = await sendMailViaSmtp({
+      from: from || process.env.SMTP_USER || "noreply@localhost",
+      to,
+      cc,
+      subject,
+      text: typeof text === "string" ? text : "",
+      html,
+      smtpHost,
+      smtpPort,
+      smtpUser,
+      smtpPass,
+      smtpSecure,
     });
-  } catch {
+
+    return NextResponse.json({ ok: true, ...result });
+  } catch (err) {
     return NextResponse.json(
-      { ok: false, error: "Invalid request payload." },
-      { status: 400 }
+      {
+        ok: false,
+        error:
+          err instanceof Error ? err.message : "Failed to dispatch email.",
+      },
+      { status: 502 }
     );
   }
 }

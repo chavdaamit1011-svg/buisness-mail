@@ -1,0 +1,71 @@
+import { NextRequest, NextResponse } from "next/server";
+import { isDatabaseConfigured, query } from "@/lib/config/db";
+
+export async function GET() {
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json(
+      { ok: false, error: "DATABASE_URL is not configured." },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const res = await query(
+      "SELECT id, name, is_verified, created_at FROM virtual_domains ORDER BY id DESC"
+    );
+    return NextResponse.json({ ok: true, domains: res.rows });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to fetch domains.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json(
+      { ok: false, error: "DATABASE_URL is not configured." },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const { name } = await req.json();
+    const clean = typeof name === "string" ? name.trim().toLowerCase() : "";
+    if (!clean || !clean.includes(".")) {
+      return NextResponse.json(
+        { ok: false, error: "Valid domain name is required (e.g. company.com)." },
+        { status: 400 }
+      );
+    }
+
+    const res = await query(
+      `INSERT INTO virtual_domains (name)
+       VALUES ($1)
+       ON CONFLICT (name) DO NOTHING
+       RETURNING id, name, is_verified, created_at`,
+      [clean]
+    );
+
+    if (res.rowCount === 0) {
+      return NextResponse.json(
+        { ok: false, error: "Domain already exists." },
+        { status: 409 }
+      );
+    }
+
+    return NextResponse.json({ ok: true, domain: res.rows[0] }, { status: 201 });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to create domain.",
+      },
+      { status: 500 }
+    );
+  }
+}

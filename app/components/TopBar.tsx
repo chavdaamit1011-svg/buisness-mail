@@ -1,17 +1,19 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import {
   Menu,
   Search,
   SlidersHorizontal,
   Settings,
-  HelpCircle,
   Server,
   X,
   Building2,
   CheckCircle2,
   AlertCircle,
+  Shield,
+  LogIn,
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
 
@@ -172,19 +174,30 @@ export default function TopBar({
           </span>
         </button>
 
+        <Link
+          href="/admin"
+          title="Open Admin Portal (Domains, DNS & Mailboxes)"
+          className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#dadce0] text-[#3c4043] hover:bg-[#f1f3f4] transition-colors"
+        >
+          <Shield className="w-3.5 h-3.5 text-[#1a73e8]" />
+          <span>Admin</span>
+        </Link>
+
+        <Link
+          href="/login"
+          title="Mailbox Login"
+          className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#dadce0] text-[#3c4043] hover:bg-[#f1f3f4] transition-colors"
+        >
+          <LogIn className="w-3.5 h-3.5 text-[#5f6368]" />
+          <span>Login</span>
+        </Link>
+
         <button
           onClick={onOpenSmtpSettings}
           title="SMTP & Workspace Settings"
           className="p-2.5 rounded-full hover:bg-[#e1e5ea] text-[#444746] transition-colors cursor-pointer"
         >
           <Settings className="w-5 h-5" />
-        </button>
-
-        <button
-          title="Keyboard Shortcuts: C = Compose, / = Search"
-          className="hidden sm:flex p-2.5 rounded-full hover:bg-[#e1e5ea] text-[#444746] transition-colors cursor-pointer"
-        >
-          <HelpCircle className="w-5 h-5" />
         </button>
 
         {/* Business Account Badge */}

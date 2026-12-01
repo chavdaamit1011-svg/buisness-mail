@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TopBar from "./components/TopBar";
 import Sidebar from "./components/Sidebar";
 import EmailList from "./components/EmailList";
@@ -16,9 +16,23 @@ import {
   SmtpConfig,
 } from "./types/mail";
 
+interface ImapApiMessage {
+  uid: number;
+  subject: string;
+  fromName: string;
+  from: string;
+  to: string;
+  date: string;
+  seen: boolean;
+  flagged: boolean;
+  snippet: string;
+  body: string;
+}
+
 export default function BusinessMailPage() {
   const [emails, setEmails] = useState<EmailMessage[]>([]);
   const [labels] = useState<BusinessLabel[]>([]);
+  const [loadingInbox, setLoadingInbox] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeFolder, setActiveFolder] = useState<FolderId>("inbox");
   const [activeCategory, setActiveCategory] = useState<CategoryTab>("primary");
@@ -51,9 +65,92 @@ export default function BusinessMailPage() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3500);
+    const t = setTimeout(() => setToast(null), 4500);
     return () => clearTimeout(t);
   }, [toast]);
+
+  const loadHealthAndInbox = useCallback(async (showSyncToast = false) => {
+    try {
+      const [healthRes, inboxRes] = await Promise.all([
+        fetch("/api/health"),
+        fetch("/api/mail/inbox"),
+      ]);
+
+      if (healthRes.ok) {
+        const h = await healthRes.json();
+        if (h?.services) {
+          setSmtpConfig((prev) => ({
+            ...prev,
+            host: h.services.smtpHost || prev.host,
+            port: h.services.smtpPort || prev.port,
+            connected: h.services.smtpHost !== "localhost" || prev.connected,
+          }));
+        }
+      }
+
+      if (inboxRes.ok) {
+        const data = await inboxRes.json();
+        if (data?.account) {
+          setSmtpConfig((prev) => ({
+            ...prev,
+            username: data.account,
+            senderDomain: data.account.split("@")[1] || prev.senderDomain,
+            connected: true,
+          }));
+        }
+        if (Array.isArray(data?.messages)) {
+          const mapped: EmailMessage[] = data.messages.map(
+            (m: ImapApiMessage) => ({
+              id: `imap-${m.uid}`,
+              senderName: m.fromName || m.from || "Unknown",
+              senderEmail: m.from,
+              recipientEmail: m.to,
+              subject: m.subject,
+              snippet: m.snippet,
+              body: m.body,
+              timestamp: m.date
+                ? new Date(m.date).toLocaleString([], {
+                    month: "short",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                : "",
+              folder: "inbox",
+              category: "primary",
+              isRead: m.seen,
+              isStarred: m.flagged,
+              isImportant: false,
+              labels: [],
+            })
+          );
+          setEmails((prev) => {
+            const localNonInbox = prev.filter((e) => e.folder !== "inbox");
+            return [...mapped, ...localNonInbox];
+          });
+          if (showSyncToast) {
+            showToast(`Synced ${mapped.length} message(s) from IMAP`);
+          }
+        }
+      } else {
+        const err = await inboxRes.json().catch(() => ({}));
+        if (showSyncToast) {
+          showToast(err.error || "Failed to sync IMAP inbox");
+        }
+      }
+    } catch {
+      if (showSyncToast) showToast("Network error while syncing inbox");
+    } finally {
+      setLoadingInbox(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadHealthAndInbox(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadHealthAndInbox]);
 
   // Keyboard shortcuts: 'c' to compose, '/' to focus search, 'Escape' to close modals
   useEffect(() => {
@@ -240,8 +337,14 @@ export default function BusinessMailPage() {
       body: JSON.stringify({
         ...payload,
         text: payload.body,
-        smtpHost: smtpConfig.host,
-        smtpPort: smtpConfig.port,
+        ...(smtpConfig.host && smtpConfig.password
+          ? {
+              smtpHost: smtpConfig.host,
+              smtpPort: smtpConfig.port,
+              smtpUser: smtpConfig.username,
+              smtpPass: smtpConfig.password,
+            }
+          : {}),
       }),
     });
 
@@ -252,8 +355,8 @@ export default function BusinessMailPage() {
 
     const newMsg: EmailMessage = {
       id: `msg-${Date.now()}`,
-      senderName: payload.from || "Me",
-      senderEmail: payload.from,
+      senderName: payload.from || smtpConfig.username || "Me",
+      senderEmail: payload.from || smtpConfig.username,
       recipientEmail: payload.to,
       cc: payload.cc ? payload.cc.split(",").map((s) => s.trim()) : undefined,
       subject: payload.subject,
@@ -269,8 +372,18 @@ export default function BusinessMailPage() {
     };
 
     setEmails((prev) => [newMsg, ...prev]);
-    setSmtpConfig((prev) => ({ ...prev, sentToday: prev.sentToday + 1 }));
-    showToast(`Message sent (${data.messageId})`);
+    if (data.warmup) {
+      setSmtpConfig((prev) => ({
+        ...prev,
+        sentToday: data.warmup.sentToday ?? prev.sentToday + 1,
+        dailyLimit: data.warmup.limit ?? prev.dailyLimit,
+      }));
+    }
+    showToast(
+      data.previewUrl
+        ? `Sent via ${data.relay} • Preview ready`
+        : `Message sent via ${data.relay} (${data.messageId})`
+    );
   };
 
   const handleSaveDraft = (payload: {
@@ -351,7 +464,7 @@ export default function BusinessMailPage() {
                 onDeleteEmails={handleDeleteEmails}
                 onArchiveEmails={handleArchiveEmails}
                 onMarkRead={handleMarkRead}
-                onRefresh={() => showToast("Refreshed")}
+                onRefresh={() => loadHealthAndInbox(true)}
                 splitPane={splitPane}
                 onToggleSplitPane={() => setSplitPane((v) => !v)}
               />
@@ -394,7 +507,7 @@ export default function BusinessMailPage() {
             splitPane && (
               <div className="w-1/2 h-full bg-white rounded-2xl border border-[#e1e3e1] flex flex-col items-center justify-center text-center p-8">
                 <p className="text-sm font-medium text-[#1f1f1f]">
-                  No message selected
+                  {loadingInbox ? "Loading inbox..." : "No message selected"}
                 </p>
                 <p className="text-xs text-[#5f6368] mt-1">
                   Select an email from the list to read it here.

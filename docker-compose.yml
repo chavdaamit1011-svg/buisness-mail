@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: smpt_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mailserver
+      POSTGRES_USER: mailadmin
+      POSTGRES_PASSWORD: mailpassword
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+  redis:
+    image: redis:7-alpine
+    container_name: smpt_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: smpt_mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # Local SMTP testing port
+      - "8025:8025" # Web UI to inspect local test emails
+
+volumes:
+  pgdata:
+  redisdata:

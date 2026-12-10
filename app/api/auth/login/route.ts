@@ -1,15 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { signAuthToken, verifyPassword } from "@/lib/services/auth.service";
+import {
+  encryptMailSecret,
+  signAuthToken,
+  verifyPassword,
+} from "@/lib/services/auth.service";
+import { verifyImapCredentials } from "@/lib/services/imap.service";
 
 export async function POST(req: NextRequest) {
-  if (!isDatabaseConfigured()) {
-    return NextResponse.json(
-      { ok: false, error: "DATABASE_URL is not configured." },
-      { status: 503 }
-    );
-  }
-
   try {
     const { email, password } = await req.json();
     const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -21,37 +19,66 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const res = await query<{
-      id: number;
-      email: string;
-      password: string;
-      display_name: string | null;
-      is_active: boolean;
-      role: "admin" | "user";
-    }>(
-      `SELECT id, email, password, display_name, is_active, role
-       FROM virtual_users
-       WHERE email = $1`,
-      [cleanEmail]
-    );
-
-    if (res.rowCount === 0) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid email or password." },
-        { status: 401 }
-      );
+    // 1. Try verifying against live Stalwart IMAP server (mail.kalpitevolution.in:993)
+    let imapVerified = false;
+    try {
+      imapVerified = await verifyImapCredentials({
+        user: cleanEmail,
+        pass: String(password),
+      });
+    } catch {
+      imapVerified = false;
     }
 
-    const user = res.rows[0];
-    if (!user.is_active) {
-      return NextResponse.json(
-        { ok: false, error: "Mailbox is disabled." },
-        { status: 403 }
-      );
-    }
+    let userId = 0;
+    let displayName: string | null = cleanEmail.split("@")[0];
+    let role: "admin" | "user" = cleanEmail.startsWith("admin@")
+      ? "admin"
+      : "user";
 
-    const valid = await verifyPassword(String(password), user.password);
-    if (!valid) {
+    // 2. Fallback / metadata lookup in PostgreSQL virtual_users if configured
+    if (isDatabaseConfigured()) {
+      const res = await query<{
+        id: number;
+        email: string;
+        password: string;
+        display_name: string | null;
+        is_active: boolean;
+        role: "admin" | "user";
+      }>(
+        `SELECT id, email, password, display_name, is_active, role
+         FROM virtual_users
+         WHERE email = $1`,
+        [cleanEmail]
+      ).catch(() => null);
+
+      if (res && res.rowCount && res.rowCount > 0) {
+        const dbUser = res.rows[0];
+        if (!dbUser.is_active) {
+          return NextResponse.json(
+            { ok: false, error: "Mailbox is disabled." },
+            { status: 403 }
+          );
+        }
+        if (!imapVerified) {
+          const validDb = await verifyPassword(String(password), dbUser.password);
+          if (!validDb) {
+            return NextResponse.json(
+              { ok: false, error: "Invalid email or password." },
+              { status: 401 }
+            );
+          }
+        }
+        userId = dbUser.id;
+        displayName = dbUser.display_name || displayName;
+        role = dbUser.role;
+      } else if (!imapVerified) {
+        return NextResponse.json(
+          { ok: false, error: "Invalid email or password." },
+          { status: 401 }
+        );
+      }
+    } else if (!imapVerified) {
       return NextResponse.json(
         { ok: false, error: "Invalid email or password." },
         { status: 401 }
@@ -59,20 +86,20 @@ export async function POST(req: NextRequest) {
     }
 
     const token = signAuthToken({
-      userId: user.id,
-      email: user.email,
-      role: user.role,
+      userId,
+      email: cleanEmail,
+      role,
+      encryptedPass: encryptMailSecret(String(password)),
     });
 
     const response = NextResponse.json({
       ok: true,
       user: {
-        id: user.id,
-        email: user.email,
-        displayName: user.display_name,
-        role: user.role,
+        id: userId,
+        email: cleanEmail,
+        displayName,
+        role,
       },
-      token,
     });
 
     response.cookies.set("smpt_token", token, {

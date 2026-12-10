@@ -21,13 +21,24 @@ export interface FetchedMailItem {
   body: string;
 }
 
+function createImapClient(creds: ImapCredentials) {
+  return new ImapFlow({
+    host: creds.host || process.env.IMAP_HOST || "mail.kalpitevolution.in",
+    port: Number(creds.port || process.env.IMAP_PORT || 993),
+    secure: creds.secure ?? process.env.IMAP_SECURE !== "false",
+    auth: {
+      user: creds.user,
+      pass: creds.pass,
+    },
+    logger: false,
+  });
+}
+
 function extractBodyFromRaw(raw: string): string {
-  // Split headers and body at first blank line
   const splitIdx = raw.search(/\r?\n\r?\n/);
   if (splitIdx === -1) return raw.trim();
   let body = raw.slice(splitIdx).trim();
 
-  // If multipart, try to extract text/plain part
   const plainMatch = body.match(
     /Content-Type:\s*text\/plain[^\r\n]*[\r\n]+(?:Content-Transfer-Encoding:[^\r\n]*[\r\n]+)?[\r\n]+([\s\S]*?)(?:\r?\n--|\s*$)/i
   );
@@ -35,7 +46,6 @@ function extractBodyFromRaw(raw: string): string {
     body = plainMatch[1].trim();
   }
 
-  // Strip basic HTML tags if only HTML is present
   if (/<[a-z][\s\S]*>/i.test(body)) {
     body = body
       .replace(/<style[\s\S]*?<\/style>/gi, "")
@@ -49,70 +59,165 @@ function extractBodyFromRaw(raw: string): string {
   return body.slice(0, 8000);
 }
 
+async function resolveFolderPath(
+  client: ImapFlow,
+  folder: string
+): Promise<string | null> {
+  const lower = folder.toLowerCase();
+  if (lower === "inbox" || lower === "starred") return "INBOX";
+
+  const list = await client.list();
+  const candidates: Record<string, string[]> = {
+    sent: ["sent items", "sent", "sent messages"],
+    drafts: ["drafts", "draft"],
+    spam: ["junk", "spam", "junk e-mail"],
+    trash: ["trash", "deleted items", "deleted"],
+    snoozed: ["archive", "snoozed"],
+  };
+
+  const targets = candidates[lower] || [lower];
+  for (const box of list) {
+    const pathLower = box.path.toLowerCase();
+    const nameLower = box.name.toLowerCase();
+    if (targets.includes(pathLower) || targets.includes(nameLower)) {
+      return box.path;
+    }
+  }
+  return null;
+}
+
+export async function verifyImapCredentials(
+  creds: ImapCredentials
+): Promise<boolean> {
+  const client = createImapClient(creds);
+  try {
+    await client.connect();
+    await client.logout();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchImapInbox(
   creds: ImapCredentials,
-  mailbox = "INBOX",
+  folder = "INBOX",
   limit = 25
 ): Promise<FetchedMailItem[]> {
-  const client = new ImapFlow({
-    host: creds.host || process.env.IMAP_HOST || "localhost",
-    port: Number(creds.port || process.env.IMAP_PORT || 993),
-    secure: creds.secure ?? process.env.IMAP_SECURE !== "false",
-    auth: {
-      user: creds.user,
-      pass: creds.pass,
-    },
-    logger: false,
-  });
-
+  const client = createImapClient(creds);
   await client.connect();
-  const lock = await client.getMailboxLock(mailbox);
-  const items: FetchedMailItem[] = [];
 
   try {
-    const status = await client.status(mailbox, { messages: true });
-    const total =
-      status && typeof status.messages === "number" ? status.messages : 0;
-    if (total === 0) return [];
+    const resolved = await resolveFolderPath(client, folder);
+    if (!resolved) return [];
 
-    const start = Math.max(1, total - limit + 1);
-    const range = `${start}:${total}`;
+    const lock = await client.getMailboxLock(resolved);
+    const items: FetchedMailItem[] = [];
 
-    for await (const msg of client.fetch(range, {
-      uid: true,
-      envelope: true,
-      flags: true,
-      source: true,
-    })) {
-      const fromObj = msg.envelope?.from?.[0];
-      const fromAddr = fromObj?.address || "";
-      const fromName = fromObj?.name || fromAddr.split("@")[0] || "Unknown";
-      const toAddr = msg.envelope?.to?.[0]?.address || "";
-      const rawDate = msg.envelope?.date;
-      const dateStr =
-        rawDate instanceof Date ? rawDate.toISOString() : String(rawDate || "");
+    try {
+      const status = await client.status(resolved, { messages: true });
+      const total =
+        status && typeof status.messages === "number" ? status.messages : 0;
+      if (total === 0) return [];
 
-      const rawText = msg.source ? msg.source.toString("utf8") : "";
-      const body = rawText ? extractBodyFromRaw(rawText) : "";
-      const snippet = body.replace(/\s+/g, " ").slice(0, 120);
+      const start = Math.max(1, total - limit + 1);
+      const range = `${start}:${total}`;
 
-      items.push({
-        uid: msg.uid,
-        subject: msg.envelope?.subject || "(No subject)",
-        fromName,
-        from: fromAddr,
-        to: toAddr,
-        date: dateStr,
-        seen: msg.flags?.has("\\Seen") ?? false,
-        flagged: msg.flags?.has("\\Flagged") ?? false,
-        snippet,
-        body: body || "(Empty message body)",
-      });
+      for await (const msg of client.fetch(range, {
+        uid: true,
+        envelope: true,
+        flags: true,
+        source: true,
+      })) {
+        const fromObj = msg.envelope?.from?.[0];
+        const fromAddr = fromObj?.address || "";
+        const fromName = fromObj?.name || fromAddr.split("@")[0] || "Unknown";
+        const toAddr = msg.envelope?.to?.[0]?.address || "";
+        const rawDate = msg.envelope?.date;
+        const dateStr =
+          rawDate instanceof Date ? rawDate.toISOString() : String(rawDate || "");
+
+        const rawText = msg.source ? msg.source.toString("utf8") : "";
+        const body = rawText ? extractBodyFromRaw(rawText) : "";
+        const snippet = body.replace(/\s+/g, " ").slice(0, 120);
+
+        const item: FetchedMailItem = {
+          uid: msg.uid,
+          subject: msg.envelope?.subject || "(No subject)",
+          fromName,
+          from: fromAddr,
+          to: toAddr,
+          date: dateStr,
+          seen: msg.flags?.has("\\Seen") ?? false,
+          flagged: msg.flags?.has("\\Flagged") ?? false,
+          snippet,
+          body: body || "(Empty message body)",
+        };
+
+        if (folder.toLowerCase() === "starred" && !item.flagged) continue;
+        items.push(item);
+      }
+    } finally {
+      lock.release();
+    }
+
+    return items.reverse();
+  } finally {
+    await client.logout().catch(() => {});
+  }
+}
+
+export async function performImapAction(
+  creds: ImapCredentials,
+  folder: string,
+  uids: number[],
+  action: "read" | "unread" | "star" | "unstar" | "trash" | "archive"
+): Promise<void> {
+  if (uids.length === 0) return;
+  const client = createImapClient(creds);
+  await client.connect();
+
+  try {
+    const sourceBox = (await resolveFolderPath(client, folder)) || "INBOX";
+    const lock = await client.getMailboxLock(sourceBox);
+
+    try {
+      const uidRange = uids.join(",");
+      if (action === "read") {
+        await client.messageFlagsAdd(uidRange, ["\\Seen"], { uid: true });
+      } else if (action === "unread") {
+        await client.messageFlagsRemove(uidRange, ["\\Seen"], { uid: true });
+      } else if (action === "star") {
+        await client.messageFlagsAdd(uidRange, ["\\Flagged"], { uid: true });
+      } else if (action === "unstar") {
+        await client.messageFlagsRemove(uidRange, ["\\Flagged"], { uid: true });
+      } else if (action === "trash" || action === "archive") {
+        const target = await resolveFolderPath(
+          client,
+          action === "trash" ? "trash" : "snoozed"
+        );
+        if (target && target !== sourceBox) {
+          await client.messageMove(uidRange, target, { uid: true });
+        }
+      }
+    } finally {
+      lock.release();
     }
   } finally {
-    lock.release();
-    await client.logout();
+    await client.logout().catch(() => {});
   }
+}
 
-  return items.reverse();
+export async function appendSentMessage(
+  creds: ImapCredentials,
+  rawMime: string | Buffer
+): Promise<void> {
+  const client = createImapClient(creds);
+  await client.connect();
+  try {
+    const sentPath = (await resolveFolderPath(client, "sent")) || "Sent Items";
+    await client.append(sentPath, rawMime, ["\\Seen"]);
+  } finally {
+    await client.logout().catch(() => {});
+  }
 }

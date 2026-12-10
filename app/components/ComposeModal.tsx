@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   X,
   Minus,
@@ -10,8 +10,19 @@ import {
   Paperclip,
   Trash2,
   Lock,
+  Bold,
+  Italic,
+  Underline,
+  List,
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
+
+export interface OutgoingAttachment {
+  filename: string;
+  content: string; // base64
+  contentType: string;
+  sizeBytes: number;
+}
 
 interface ComposeModalProps {
   initialTo?: string;
@@ -25,6 +36,8 @@ interface ComposeModalProps {
     cc: string;
     subject: string;
     body: string;
+    html: string;
+    attachments: OutgoingAttachment[];
   }) => Promise<void>;
   onSaveDraft: (payload: {
     from: string;
@@ -33,6 +46,8 @@ interface ComposeModalProps {
     body: string;
   }) => void;
 }
+
+const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 
 export default function ComposeModal({
   initialTo = "",
@@ -48,11 +63,55 @@ export default function ComposeModal({
   const [cc, setCc] = useState("");
   const [showCc, setShowCc] = useState(false);
   const [subject, setSubject] = useState(initialSubject);
-  const [body, setBody] = useState(initialBody);
+  const [attachments, setAttachments] = useState<OutgoingAttachment[]>([]);
   const [minimized, setMinimized] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const applyFormat = (cmd: string) => {
+    editorRef.current?.focus();
+    document.execCommand(cmd, false);
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const existingSize = attachments.reduce((sum, a) => sum + a.sizeBytes, 0);
+    const addedSize = files.reduce((sum, f) => sum + f.size, 0);
+    if (existingSize + addedSize > MAX_TOTAL_BYTES) {
+      setError("Total attachment size cannot exceed 25 MB.");
+      return;
+    }
+
+    const encoded = await Promise.all(
+      files.map(
+        (file) =>
+          new Promise<OutgoingAttachment>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const result = String(reader.result || "");
+              const base64 = result.includes(",") ? result.split(",")[1] : result;
+              resolve({
+                filename: file.name,
+                content: base64,
+                contentType: file.type || "application/octet-stream",
+                sizeBytes: file.size,
+              });
+            };
+            reader.onerror = () => reject(new Error("Failed to read file"));
+            reader.readAsDataURL(file);
+          })
+      )
+    );
+
+    setAttachments((prev) => [...prev, ...encoded]);
+    e.target.value = "";
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,6 +124,10 @@ export default function ComposeModal({
       setError("Please enter a subject.");
       return;
     }
+
+    const html = editorRef.current?.innerHTML || "";
+    const text = editorRef.current?.innerText || "";
+
     setSending(true);
     try {
       await onSend({
@@ -72,7 +135,9 @@ export default function ComposeModal({
         to: to.trim(),
         cc: cc.trim(),
         subject: subject.trim(),
-        body,
+        body: text,
+        html,
+        attachments,
       });
       onClose();
     } catch (err) {
@@ -89,7 +154,7 @@ export default function ComposeModal({
           ? "inset-6 sm:inset-12 rounded-2xl"
           : minimized
           ? "bottom-0 right-6 w-72 rounded-t-xl"
-          : "bottom-0 right-4 sm:right-8 w-[calc(100%-2rem)] sm:w-[540px] h-[520px] rounded-t-2xl"
+          : "bottom-0 right-4 sm:right-8 w-[calc(100%-2rem)] sm:w-[560px] h-[540px] rounded-t-2xl"
       }`}
     >
       {/* Header Bar */}
@@ -130,8 +195,9 @@ export default function ComposeModal({
           <button
             type="button"
             onClick={() => {
-              if (to || subject || body) {
-                onSaveDraft({ from, to, subject, body });
+              const text = editorRef.current?.innerText || "";
+              if (to || subject || text.trim()) {
+                onSaveDraft({ from, to, subject, body: text });
               }
               onClose();
             }}
@@ -211,34 +277,108 @@ export default function ComposeModal({
             </div>
           )}
 
-          {/* Message Body */}
-          <textarea
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder="Write your business message..."
-            className="flex-1 p-4 text-[13px] leading-relaxed text-[#1f1f1f] focus:outline-none resize-none"
-          />
+          {/* Rich Text Editor */}
+          <div
+            ref={editorRef}
+            contentEditable
+            suppressContentEditableWarning
+            data-placeholder="Write your business message..."
+            className="flex-1 p-4 text-[13px] leading-relaxed text-[#1f1f1f] focus:outline-none overflow-y-auto whitespace-pre-wrap"
+          >
+            {initialBody}
+          </div>
 
-          {/* Footer Toolbar */}
-          <div className="px-4 py-3 border-t border-[#f1f3f4] flex items-center justify-between bg-white">
-            <div className="flex items-center gap-3">
+          {/* Attachments Preview Chips */}
+          {attachments.length > 0 && (
+            <div className="px-4 py-2 border-t border-[#f1f3f4] flex flex-wrap gap-2 bg-[#f8f9fa]">
+              {attachments.map((att, idx) => (
+                <div
+                  key={`${att.filename}-${idx}`}
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-[#dadce0] text-xs"
+                >
+                  <span className="font-medium text-[#1f1f1f] truncate max-w-[160px]">
+                    {att.filename}
+                  </span>
+                  <span className="text-[#5f6368]">
+                    ({Math.max(1, Math.round(att.sizeBytes / 1024))} KB)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAttachments((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="text-[#5f6368] hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Formatting & Footer Toolbar */}
+          <div className="px-4 py-2.5 border-t border-[#f1f3f4] flex items-center justify-between bg-white">
+            <div className="flex items-center gap-1.5">
               <button
                 type="submit"
                 disabled={sending}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] disabled:opacity-50 text-white text-[13px] font-medium shadow-sm transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] disabled:opacity-50 text-white text-[13px] font-medium shadow-sm transition-colors cursor-pointer mr-1"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{sending ? "Sending..." : "Send"}</span>
               </button>
+
               <button
                 type="button"
-                title="Attach file"
-                className="p-2 rounded-full hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
+                onClick={() => applyFormat("bold")}
+                title="Bold"
+                className="p-1.5 rounded hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
+              >
+                <Bold className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFormat("italic")}
+                title="Italic"
+                className="p-1.5 rounded hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
+              >
+                <Italic className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFormat("underline")}
+                title="Underline"
+                className="p-1.5 rounded hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
+              >
+                <Underline className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFormat("insertUnorderedList")}
+                title="Bulleted list"
+                className="p-1.5 rounded hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
+              >
+                <List className="w-4 h-4" />
+              </button>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                title="Attach files (max 25 MB)"
+                className="p-1.5 rounded hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
               >
                 <Paperclip className="w-4 h-4" />
               </button>
+
               {smtpConfig.host && (
-                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#5f6368]">
+                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#5f6368] ml-1">
                   <Lock className="w-3 h-3 text-emerald-600" />
                   {smtpConfig.host}:{smtpConfig.port}
                 </span>

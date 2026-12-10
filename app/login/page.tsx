@@ -26,7 +26,7 @@ export default function LoginPage() {
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "Login failed");
       }
-      router.push(data.user?.role === "admin" ? "/admin" : "/");
+      router.push("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {

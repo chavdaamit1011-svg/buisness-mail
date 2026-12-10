@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Shield,
   LogIn,
+  LogOut,
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
 
@@ -29,6 +30,8 @@ interface TopBarProps {
   smtpConfig: SmtpConfig;
   onOpenSmtpSettings: () => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
+  loggedInEmail: string | null;
+  onLogout: () => void;
 }
 
 export default function TopBar({
@@ -42,12 +45,14 @@ export default function TopBar({
   smtpConfig,
   onOpenSmtpSettings,
   searchInputRef,
+  loggedInEmail,
+  onLogout,
 }: TopBarProps) {
   const [showFilters, setShowFilters] = React.useState(false);
 
   return (
     <header className="h-16 px-3 sm:px-4 flex items-center justify-between gap-3 bg-[#f6f8fc] shrink-0">
-      {/* Left: Hamburger + Brand */}
+      {/* Left: Hamburger + Kalpit Mail Brand */}
       <div className="flex items-center gap-2 min-w-[200px]">
         <button
           onClick={onToggleSidebar}
@@ -64,14 +69,14 @@ export default function TopBar({
           <div className="leading-tight">
             <div className="flex items-center gap-1.5">
               <span className="text-[19px] font-medium tracking-tight text-[#1f1f1f]">
-                SMPT<span className="text-[#1a73e8] font-semibold">Mail</span>
+                Kalpit<span className="text-[#1a73e8] font-semibold">Mail</span>
               </span>
               <span className="hidden md:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded bg-[#e8f0fe] text-[#1967d2]">
                 Business
               </span>
             </div>
             <p className="text-[11px] text-[#5f6368] hidden sm:block">
-              {smtpConfig.senderDomain || "No domain configured"}
+              {smtpConfig.senderDomain || "kalpitevolution.in"}
             </p>
           </div>
         </div>
@@ -151,7 +156,7 @@ export default function TopBar({
         )}
       </div>
 
-      {/* Right: SMTP Status Pill + Settings + Profile */}
+      {/* Right: SMTP Status Pill + Admin + Auth + Settings */}
       <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           onClick={onOpenSmtpSettings}
@@ -183,14 +188,25 @@ export default function TopBar({
           <span>Admin</span>
         </Link>
 
-        <Link
-          href="/login"
-          title="Mailbox Login"
-          className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#dadce0] text-[#3c4043] hover:bg-[#f1f3f4] transition-colors"
-        >
-          <LogIn className="w-3.5 h-3.5 text-[#5f6368]" />
-          <span>Login</span>
-        </Link>
+        {loggedInEmail ? (
+          <button
+            onClick={onLogout}
+            title={`Sign out (${loggedInEmail})`}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#dadce0] text-[#3c4043] hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign out</span>
+          </button>
+        ) : (
+          <Link
+            href="/login"
+            title="Mailbox Login"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-[#0b57d0] text-white hover:bg-[#0842a0] transition-colors"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Sign in</span>
+          </Link>
+        )}
 
         <button
           onClick={onOpenSmtpSettings}
@@ -202,16 +218,15 @@ export default function TopBar({
 
         {/* Business Account Badge */}
         <div
-          onClick={onOpenSmtpSettings}
-          title={smtpConfig.username || "Business Account"}
-          className="ml-1 flex items-center gap-2 pl-2 pr-2.5 py-1 rounded-full bg-white border border-[#dadce0] hover:shadow-sm transition-shadow cursor-pointer"
+          title={loggedInEmail || "Not signed in"}
+          className="ml-1 flex items-center gap-2 pl-2 pr-2.5 py-1 rounded-full bg-white border border-[#dadce0]"
         >
           <div className="w-7 h-7 rounded-full bg-[#1a73e8] text-white flex items-center justify-center text-xs font-semibold">
-            {(smtpConfig.username?.[0] || "B").toUpperCase()}
+            {(loggedInEmail?.[0] || "K").toUpperCase()}
           </div>
-          <div className="hidden xl:flex items-center gap-1 text-xs font-medium text-[#3c4043]">
-            <Building2 className="w-3.5 h-3.5 text-[#5f6368]" />
-            <span>{smtpConfig.senderDomain || "Workspace"}</span>
+          <div className="hidden xl:flex items-center gap-1 text-xs font-medium text-[#3c4043] max-w-[160px] truncate">
+            <Building2 className="w-3.5 h-3.5 text-[#5f6368] shrink-0" />
+            <span className="truncate">{loggedInEmail || "Guest"}</span>
           </div>
         </div>
       </div>

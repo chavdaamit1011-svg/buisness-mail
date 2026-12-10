@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSessionFromRequest } from "@/lib/services/auth.service";
 import { sendMailViaSmtp } from "@/lib/services/smtp.service";
 
 export async function POST(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
     const body = await req.json();
     const {
       from,
@@ -11,6 +13,7 @@ export async function POST(req: NextRequest) {
       subject,
       text,
       html,
+      attachments,
       smtpHost,
       smtpPort,
       smtpUser,
@@ -32,17 +35,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const resolvedUser = smtpUser || session?.email || process.env.SMTP_USER;
+    const resolvedPass = smtpPass || session?.password || process.env.SMTP_PASS;
+    const resolvedFrom = from || session?.email || resolvedUser || "noreply@localhost";
+
     const result = await sendMailViaSmtp({
-      from: from || process.env.SMTP_USER || "noreply@localhost",
+      from: resolvedFrom,
       to,
       cc,
       subject,
       text: typeof text === "string" ? text : "",
-      html,
+      html: typeof html === "string" ? html : undefined,
+      attachments: Array.isArray(attachments) ? attachments : undefined,
       smtpHost,
       smtpPort,
-      smtpUser,
-      smtpPass,
+      smtpUser: resolvedUser,
+      smtpPass: resolvedPass,
       smtpSecure,
     });
 

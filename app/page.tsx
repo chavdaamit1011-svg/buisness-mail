@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import TopBar from "./components/TopBar";
 import Sidebar from "./components/Sidebar";
 import EmailList from "./components/EmailList";
 import EmailDetail from "./components/EmailDetail";
-import ComposeModal from "./components/ComposeModal";
+import ComposeModal, { OutgoingAttachment } from "./components/ComposeModal";
 import SmtpSettingsModal from "./components/SmtpSettingsModal";
 import {
   BusinessLabel,
@@ -55,6 +56,8 @@ export default function BusinessMailPage() {
 
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfig>(EMPTY_SMTP_CONFIG);
   const [smtpModalOpen, setSmtpModalOpen] = useState(false);
+  const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -69,88 +72,145 @@ export default function BusinessMailPage() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const loadHealthAndInbox = useCallback(async (showSyncToast = false) => {
-    try {
-      const [healthRes, inboxRes] = await Promise.all([
-        fetch("/api/health"),
-        fetch("/api/mail/inbox"),
-      ]);
+  const loadHealthAndInbox = useCallback(
+    async (folder: FolderId = "inbox", showSyncToast = false) => {
+      try {
+        const [sessionRes, healthRes, inboxRes] = await Promise.all([
+          fetch("/api/auth/session"),
+          fetch("/api/health"),
+          fetch(`/api/mail/inbox?folder=${encodeURIComponent(folder)}`),
+        ]);
 
-      if (healthRes.ok) {
-        const h = await healthRes.json();
-        if (h?.services) {
-          setSmtpConfig((prev) => ({
-            ...prev,
-            host: h.services.smtpHost || prev.host,
-            port: h.services.smtpPort || prev.port,
-            connected: h.services.smtpHost !== "localhost" || prev.connected,
-          }));
+        if (sessionRes.ok) {
+          const s = await sessionRes.json();
+          setLoggedInEmail(s?.authenticated ? s.user?.email || null : null);
         }
-      }
+        setSessionChecked(true);
 
-      if (inboxRes.ok) {
-        const data = await inboxRes.json();
-        if (data?.account) {
-          setSmtpConfig((prev) => ({
-            ...prev,
-            username: data.account,
-            senderDomain: data.account.split("@")[1] || prev.senderDomain,
-            connected: true,
-          }));
-        }
-        if (Array.isArray(data?.messages)) {
-          const mapped: EmailMessage[] = data.messages.map(
-            (m: ImapApiMessage) => ({
-              id: `imap-${m.uid}`,
-              senderName: m.fromName || m.from || "Unknown",
-              senderEmail: m.from,
-              recipientEmail: m.to,
-              subject: m.subject,
-              snippet: m.snippet,
-              body: m.body,
-              timestamp: m.date
-                ? new Date(m.date).toLocaleString([], {
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : "",
-              folder: "inbox",
-              category: "primary",
-              isRead: m.seen,
-              isStarred: m.flagged,
-              isImportant: false,
-              labels: [],
-            })
-          );
-          setEmails((prev) => {
-            const localNonInbox = prev.filter((e) => e.folder !== "inbox");
-            return [...mapped, ...localNonInbox];
-          });
-          if (showSyncToast) {
-            showToast(`Synced ${mapped.length} message(s) from IMAP`);
+        if (healthRes.ok) {
+          const h = await healthRes.json();
+          if (h?.services) {
+            setSmtpConfig((prev) => ({
+              ...prev,
+              host: h.services.smtpHost || prev.host,
+              port: h.services.smtpPort || prev.port,
+              connected: h.services.smtpHost !== "localhost" || prev.connected,
+            }));
           }
         }
-      } else {
-        const err = await inboxRes.json().catch(() => ({}));
-        if (showSyncToast) {
-          showToast(err.error || "Failed to sync IMAP inbox");
+
+        if (inboxRes.ok) {
+          const data = await inboxRes.json();
+          if (data?.account) {
+            setLoggedInEmail((prev) => prev || data.account);
+            setSmtpConfig((prev) => ({
+              ...prev,
+              username: data.account,
+              senderDomain: data.account.split("@")[1] || prev.senderDomain,
+              connected: true,
+            }));
+          }
+          if (Array.isArray(data?.messages)) {
+            const mappedFolder: FolderId =
+              folder === "starred" ? "inbox" : folder;
+            const mapped: EmailMessage[] = data.messages.map(
+              (m: ImapApiMessage) => ({
+                id: `imap-${m.uid}`,
+                senderName: m.fromName || m.from || "Unknown",
+                senderEmail: m.from,
+                recipientEmail: m.to,
+                subject: m.subject,
+                snippet: m.snippet,
+                body: m.body,
+                timestamp: m.date
+                  ? new Date(m.date).toLocaleString([], {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })
+                  : "",
+                folder: mappedFolder,
+                category: "primary",
+                isRead: m.seen,
+                isStarred: folder === "starred" ? true : m.flagged,
+                isImportant: false,
+                labels: [],
+              })
+            );
+            setEmails((prev) => {
+              if (folder === "starred") {
+                const byId = new Map(prev.map((e) => [e.id, e]));
+                for (const item of mapped) byId.set(item.id, item);
+                return Array.from(byId.values());
+              }
+              const otherFolders = prev.filter((e) => e.folder !== folder);
+              return [...mapped, ...otherFolders];
+            });
+            if (showSyncToast) {
+              showToast(`Synced ${mapped.length} message(s) from ${folder}`);
+            }
+          }
+        } else {
+          const err = await inboxRes.json().catch(() => ({}));
+          if (showSyncToast) {
+            showToast(err.error || "Failed to sync IMAP folder");
+          }
         }
+      } catch {
+        if (showSyncToast) showToast("Network error while syncing inbox");
+      } finally {
+        setLoadingInbox(false);
       }
-    } catch {
-      if (showSyncToast) showToast("Network error while syncing inbox");
-    } finally {
-      setLoadingInbox(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadHealthAndInbox(false);
+      void loadHealthAndInbox(activeFolder, false);
     }, 0);
     return () => clearTimeout(timer);
-  }, [loadHealthAndInbox]);
+  }, [activeFolder, loadHealthAndInbox]);
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    setLoggedInEmail(null);
+    setEmails([]);
+    setActiveEmailId(null);
+    setSelectedIds([]);
+    setSmtpConfig((prev) => ({
+      ...prev,
+      username: "",
+      connected: false,
+    }));
+    showToast("Signed out of KalpitMail");
+  };
+
+  const runImapAction = async (
+    folder: FolderId,
+    ids: string[],
+    action: "read" | "unread" | "star" | "unstar" | "trash" | "archive"
+  ) => {
+    if (!loggedInEmail) return;
+    const uids = ids
+      .map((id) => id.replace(/^imap-/, ""))
+      .filter((uid) => /^\d+$/.test(uid));
+    if (uids.length === 0) return;
+    try {
+      const res = await fetch("/api/mail/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder, uids, action }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || `Failed to ${action} on mail server`);
+      }
+    } catch {
+      showToast(`Network error while syncing ${action}`);
+    }
+  };
 
   // Keyboard shortcuts: 'c' to compose, '/' to focus search, 'Escape' to close modals
   useEffect(() => {
@@ -261,15 +321,26 @@ export default function BusinessMailPage() {
 
   const handleOpenEmail = (id: string) => {
     setActiveEmailId(id);
+    const target = emails.find((m) => m.id === id);
     setEmails((prev) =>
       prev.map((m) => (m.id === id ? { ...m, isRead: true } : m))
     );
+    if (target && !target.isRead) {
+      void runImapAction(target.folder || activeFolder, [id], "read");
+    }
   };
 
   const handleToggleStar = (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    const target = emails.find((m) => m.id === id);
+    const nextStarred = !(target?.isStarred ?? false);
     setEmails((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, isStarred: !m.isStarred } : m))
+      prev.map((m) => (m.id === id ? { ...m, isStarred: nextStarred } : m))
+    );
+    void runImapAction(
+      target?.folder || activeFolder,
+      [id],
+      nextStarred ? "star" : "unstar"
     );
   };
 
@@ -300,6 +371,7 @@ export default function BusinessMailPage() {
     if (activeEmailId && ids.includes(activeEmailId)) {
       setActiveEmailId(null);
     }
+    void runImapAction(activeFolder, ids, "trash");
     showToast(`Moved ${ids.length} conversation(s) to Trash`);
   };
 
@@ -311,6 +383,7 @@ export default function BusinessMailPage() {
     if (activeEmailId && ids.includes(activeEmailId)) {
       setActiveEmailId(null);
     }
+    void runImapAction(activeFolder, ids, "archive");
     showToast(`Archived ${ids.length} conversation(s)`);
   };
 
@@ -321,6 +394,7 @@ export default function BusinessMailPage() {
     if (!read && activeEmailId && ids.includes(activeEmailId) && !splitPane) {
       setActiveEmailId(null);
     }
+    void runImapAction(activeFolder, ids, read ? "read" : "unread");
     showToast(`Marked as ${read ? "read" : "unread"}`);
   };
 
@@ -330,13 +404,24 @@ export default function BusinessMailPage() {
     cc?: string;
     subject: string;
     body: string;
+    html?: string;
+    attachments?: OutgoingAttachment[];
   }) => {
     const res = await fetch("/api/send-mail", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        ...payload,
+        from: payload.from,
+        to: payload.to,
+        cc: payload.cc,
+        subject: payload.subject,
         text: payload.body,
+        html: payload.html,
+        attachments: payload.attachments?.map((a) => ({
+          filename: a.filename,
+          content: a.content,
+          contentType: a.contentType,
+        })),
         ...(smtpConfig.host && smtpConfig.password
           ? {
               smtpHost: smtpConfig.host,
@@ -362,6 +447,12 @@ export default function BusinessMailPage() {
       subject: payload.subject,
       snippet: payload.body.slice(0, 110),
       body: payload.body,
+      attachments: payload.attachments?.map((a, idx) => ({
+        id: `att-${Date.now()}-${idx}`,
+        name: a.filename,
+        size: `${Math.max(1, Math.round(a.sizeBytes / 1024))} KB`,
+        type: a.contentType,
+      })),
       timestamp: "Just now",
       folder: "sent",
       category: "primary",
@@ -426,7 +517,25 @@ export default function BusinessMailPage() {
         smtpConfig={smtpConfig}
         onOpenSmtpSettings={() => setSmtpModalOpen(true)}
         searchInputRef={searchInputRef}
+        loggedInEmail={loggedInEmail}
+        onLogout={handleLogout}
       />
+
+      {sessionChecked && !loggedInEmail && (
+        <div className="mx-3 sm:mx-4 mb-2 px-4 py-2.5 bg-[#e8f0fe] border border-[#c2e7ff] rounded-xl flex items-center justify-between gap-3 text-xs sm:text-[13px] text-[#0b57d0]">
+          <span>
+            Sign in with your KalpitMail account (e.g.{" "}
+            <strong>test@test.kalpitevolution.in</strong>) to load live IMAP mail
+            and send via Amazon SES.
+          </span>
+          <Link
+            href="/login"
+            className="shrink-0 bg-[#0b57d0] hover:bg-[#0842a0] text-white font-medium px-3.5 py-1.5 rounded-full transition-colors"
+          >
+            Sign in
+          </Link>
+        </div>
+      )}
 
       <div className="flex-1 flex min-h-0 pr-3 sm:pr-4 pb-3 gap-2">
         <Sidebar
@@ -464,7 +573,7 @@ export default function BusinessMailPage() {
                 onDeleteEmails={handleDeleteEmails}
                 onArchiveEmails={handleArchiveEmails}
                 onMarkRead={handleMarkRead}
-                onRefresh={() => loadHealthAndInbox(true)}
+                onRefresh={() => loadHealthAndInbox(activeFolder, true)}
                 splitPane={splitPane}
                 onToggleSplitPane={() => setSplitPane((v) => !v)}
               />

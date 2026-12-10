@@ -53,7 +53,13 @@ interface HealthData {
 }
 
 export default function AdminPortalPage() {
+  const [mounted, setMounted] = useState(false);
   const [health, setHealth] = useState<HealthData | null>(null);
+
+  useEffect(() => {
+    const id = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(id);
+  }, []);
   const [domains, setDomains] = useState<DomainRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [newDomain, setNewDomain] = useState("");
@@ -170,6 +176,14 @@ export default function AdminPortalPage() {
       setErrorMsg(err instanceof Error ? err.message : "Failed to create user");
     }
   };
+
+  if (!mounted) {
+    return (
+      <div className="h-screen bg-[#f8f8f6] p-6">
+        <div className="max-w-6xl mx-auto h-full rounded-3xl bg-white/70 border border-[#e5e7e2] animate-pulse" />
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen overflow-y-auto bg-[#f8f8f6] text-[#181c1a]">

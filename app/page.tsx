@@ -32,7 +32,13 @@ interface ImapApiMessage {
 }
 
 export default function BusinessMailPage() {
+  const [mounted, setMounted] = useState(false);
   const [emails, setEmails] = useState<EmailMessage[]>([]);
+
+  useEffect(() => {
+    const id = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(id);
+  }, []);
   const [labels] = useState<BusinessLabel[]>([]);
   const [loadingInbox, setLoadingInbox] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -532,6 +538,22 @@ export default function BusinessMailPage() {
     setEmails((prev) => [draftMsg, ...prev]);
     showToast("Draft saved");
   };
+
+  if (!mounted) {
+    return (
+      <div className="h-screen w-screen flex flex-col bg-[#f8f8f6] overflow-hidden">
+        <div className="h-16 px-4 flex items-center justify-between border-b border-[#e5e7e2]/70">
+          <div className="w-36 h-8 rounded-xl bg-[#e5e7e2]/60 animate-pulse" />
+          <div className="w-80 h-10 rounded-full bg-[#e5e7e2]/50 animate-pulse hidden sm:block" />
+          <div className="w-32 h-8 rounded-full bg-[#e5e7e2]/60 animate-pulse" />
+        </div>
+        <div className="flex-1 flex p-3 gap-3">
+          <div className="w-[240px] hidden sm:block rounded-2xl bg-[#f2f3ef]/70 animate-pulse" />
+          <div className="flex-1 rounded-3xl bg-white/80 border border-[#e5e7e2]/80 animate-pulse" />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <motion.div

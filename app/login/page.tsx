@@ -3,7 +3,10 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Server, Lock, Mail, ArrowLeft } from "lucide-react";
+import { motion } from "framer-motion";
+import { Lock, Mail, ArrowLeft } from "lucide-react";
+import BrandLogo from "../components/ui/BrandLogo";
+import { hoverScaleProps, pageVariants } from "../../lib/motion";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -35,83 +38,91 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f6f8fc] flex flex-col items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-md bg-white rounded-3xl border border-[#dadce0] shadow-sm p-8">
+    <div className="min-h-screen bg-[#f8f8f6] flex flex-col items-center justify-center p-4 overflow-y-auto">
+      <motion.div
+        variants={pageVariants}
+        initial="initial"
+        animate="animate"
+        className="w-full max-w-md bg-white rounded-3xl border border-[#e5e7e2] shadow-sm p-8"
+      >
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#1a73e8] to-[#0b57d0] flex items-center justify-center shadow-sm mb-3">
-            <Server className="w-6 h-6 text-white" />
-          </div>
-          <h1 className="text-2xl font-medium text-[#1f1f1f]">
-            Sign in to SMPTMail
+          <BrandLogo size="lg" showSubtitle className="mb-3" />
+          <h1 className="text-xl font-semibold text-[#181c1a]">
+            Sign in to KalpitMail
           </h1>
-          <p className="text-sm text-[#5f6368] mt-1">
+          <p className="text-sm text-[#5a655e] mt-1">
             Use your business mailbox account
           </p>
         </div>
 
         {error && (
-          <div className="mb-4 px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-4 px-4 py-2.5 rounded-xl bg-[#4a007e]/8 border border-[#4a007e]/25 text-xs font-medium text-[#4a007e]"
+          >
             {error}
-          </div>
+          </motion.div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-[#444746] mb-1.5">
+            <label className="block text-xs font-medium text-[#181c1a] mb-1.5">
               Business Email
             </label>
-            <div className="flex items-center px-3 py-2.5 rounded-xl border border-[#dadce0] focus-within:border-[#1a73e8] bg-white">
-              <Mail className="w-4 h-4 text-[#5f6368] mr-2.5 shrink-0" />
+            <div className="flex items-center px-3 py-2.5 rounded-xl border border-[#e5e7e2] focus-within:border-[#003298] bg-[#f8f8f6]/50 focus-within:bg-white transition-colors">
+              <Mail className="w-4 h-4 text-[#003298] mr-2.5 shrink-0" />
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@yourdomain.com"
-                className="w-full text-sm text-[#1f1f1f] focus:outline-none"
+                placeholder="you@kalpitevolution.in"
+                className="w-full text-sm text-[#181c1a] bg-transparent focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#444746] mb-1.5">
+            <label className="block text-xs font-medium text-[#181c1a] mb-1.5">
               Password
             </label>
-            <div className="flex items-center px-3 py-2.5 rounded-xl border border-[#dadce0] focus-within:border-[#1a73e8] bg-white">
-              <Lock className="w-4 h-4 text-[#5f6368] mr-2.5 shrink-0" />
+            <div className="flex items-center px-3 py-2.5 rounded-xl border border-[#e5e7e2] focus-within:border-[#003298] bg-[#f8f8f6]/50 focus-within:bg-white transition-colors">
+              <Lock className="w-4 h-4 text-[#046638] mr-2.5 shrink-0" />
               <input
                 type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full text-sm text-[#1f1f1f] focus:outline-none"
+                className="w-full text-sm text-[#181c1a] bg-transparent focus:outline-none"
               />
             </div>
           </div>
 
-          <button
+          <motion.button
+            {...hoverScaleProps}
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] disabled:opacity-50 text-white text-sm font-medium transition-colors cursor-pointer"
+            className="w-full py-2.5 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-50 text-white text-sm font-medium transition-colors cursor-pointer shadow-xs"
           >
             {loading ? "Signing in..." : "Sign in"}
-          </button>
+          </motion.button>
         </form>
 
-        <div className="mt-6 pt-5 border-t border-[#f1f3f4] flex items-center justify-between text-xs">
+        <div className="mt-6 pt-5 border-t border-[#f2f3ef] flex items-center justify-between text-xs">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-[#1a73e8] hover:underline"
+            className="inline-flex items-center gap-1.5 text-[#003298] font-medium hover:underline"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Webmail</span>
           </Link>
-          <Link href="/admin" className="text-[#5f6368] hover:text-[#1f1f1f]">
+          <Link href="/admin" className="text-[#4a007e] font-medium hover:underline">
             Admin Portal →
           </Link>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

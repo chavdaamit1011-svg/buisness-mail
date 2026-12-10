@@ -2,12 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import TopBar from "./components/TopBar";
 import Sidebar from "./components/Sidebar";
 import EmailList from "./components/EmailList";
 import EmailDetail from "./components/EmailDetail";
 import ComposeModal, { OutgoingAttachment } from "./components/ComposeModal";
 import SmtpSettingsModal from "./components/SmtpSettingsModal";
+import { pageVariants } from "../lib/motion";
 import {
   BusinessLabel,
   CategoryTab,
@@ -504,7 +506,12 @@ export default function BusinessMailPage() {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#f6f8fc] overflow-hidden">
+    <motion.div
+      variants={pageVariants}
+      initial="initial"
+      animate="animate"
+      className="h-screen w-screen flex flex-col bg-[#f8f8f6] overflow-hidden"
+    >
       <TopBar
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
@@ -522,19 +529,23 @@ export default function BusinessMailPage() {
       />
 
       {sessionChecked && !loggedInEmail && (
-        <div className="mx-3 sm:mx-4 mb-2 px-4 py-2.5 bg-[#e8f0fe] border border-[#c2e7ff] rounded-xl flex items-center justify-between gap-3 text-xs sm:text-[13px] text-[#0b57d0]">
+        <motion.div
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mx-3 sm:mx-4 mt-2 px-4 py-2.5 bg-white border border-[#003298]/25 rounded-xl flex items-center justify-between gap-3 text-xs sm:text-[13px] text-[#181c1a] shadow-xs"
+        >
           <span>
             Sign in with your KalpitMail account (e.g.{" "}
-            <strong>test@test.kalpitevolution.in</strong>) to load live IMAP mail
+            <strong className="text-[#003298]">test@test.kalpitevolution.in</strong>) to load live IMAP mail
             and send via Amazon SES.
           </span>
           <Link
             href="/login"
-            className="shrink-0 bg-[#0b57d0] hover:bg-[#0842a0] text-white font-medium px-3.5 py-1.5 rounded-full transition-colors"
+            className="shrink-0 bg-[#003298] hover:bg-[#4a007e] text-white font-medium px-3.5 py-1.5 rounded-full transition-colors"
           >
             Sign in
           </Link>
-        </div>
+        </motion.div>
       )}
 
       <div className="flex-1 flex min-h-0 pr-3 sm:pr-4 pb-3 gap-2">
@@ -580,94 +591,107 @@ export default function BusinessMailPage() {
             </div>
           )}
 
-          {activeEmail ? (
-            <div className={splitPane ? "w-1/2 h-full" : "w-full h-full"}>
-              <EmailDetail
-                email={activeEmail}
-                labels={labels}
-                onBack={() => setActiveEmailId(null)}
-                onToggleStar={(id) => handleToggleStar(id)}
-                onDelete={(id) => handleDeleteEmails([id])}
-                onArchive={(id) => handleArchiveEmails([id])}
-                onMarkUnread={(id) => handleMarkRead([id], false)}
-                onSendReply={async (to, subject, body) => {
-                  await dispatchEmail({
-                    from: smtpConfig.username || "",
-                    to,
-                    subject,
-                    body,
-                  });
-                }}
-                onForward={(email) => {
-                  setComposeDraft({
-                    to: "",
-                    subject: `Fwd: ${email.subject}`,
-                    body: `\n\n---------- Forwarded message ---------\nFrom: ${email.senderName} <${email.senderEmail}>\nSubject: ${email.subject}\n\n${email.body}`,
-                  });
-                  setComposeOpen(true);
-                }}
-                onDownloadAttachment={(fileName) =>
-                  showToast(`Downloading ${fileName}...`)
-                }
-                isSplitPane={splitPane}
-              />
-            </div>
-          ) : (
-            splitPane && (
-              <div className="w-1/2 h-full bg-white rounded-2xl border border-[#e1e3e1] flex flex-col items-center justify-center text-center p-8">
-                <p className="text-sm font-medium text-[#1f1f1f]">
-                  {loadingInbox ? "Loading inbox..." : "No message selected"}
-                </p>
-                <p className="text-xs text-[#5f6368] mt-1">
-                  Select an email from the list to read it here.
-                </p>
+          <AnimatePresence mode="wait">
+            {activeEmail ? (
+              <div className={splitPane ? "w-1/2 h-full" : "w-full h-full"}>
+                <EmailDetail
+                  email={activeEmail}
+                  labels={labels}
+                  onBack={() => setActiveEmailId(null)}
+                  onToggleStar={(id) => handleToggleStar(id)}
+                  onDelete={(id) => handleDeleteEmails([id])}
+                  onArchive={(id) => handleArchiveEmails([id])}
+                  onMarkUnread={(id) => handleMarkRead([id], false)}
+                  onSendReply={async (to, subject, body) => {
+                    await dispatchEmail({
+                      from: smtpConfig.username || "",
+                      to,
+                      subject,
+                      body,
+                    });
+                  }}
+                  onForward={(email) => {
+                    setComposeDraft({
+                      to: "",
+                      subject: `Fwd: ${email.subject}`,
+                      body: `\n\n---------- Forwarded message ---------\nFrom: ${email.senderName} <${email.senderEmail}>\nSubject: ${email.subject}\n\n${email.body}`,
+                    });
+                    setComposeOpen(true);
+                  }}
+                  onDownloadAttachment={(fileName) =>
+                    showToast(`Downloading ${fileName}...`)
+                  }
+                  isSplitPane={splitPane}
+                />
               </div>
-            )
-          )}
+            ) : (
+              splitPane && (
+                <div className="w-1/2 h-full bg-white rounded-2xl border border-[#e5e7e2] flex flex-col items-center justify-center text-center p-8">
+                  <p className="text-sm font-medium text-[#181c1a]">
+                    {loadingInbox ? "Loading inbox..." : "No message selected"}
+                  </p>
+                  <p className="text-xs text-[#5a655e] mt-1">
+                    Select an email from the list to read it here.
+                  </p>
+                </div>
+              )
+            )}
+          </AnimatePresence>
         </main>
       </div>
 
-      {/* Floating Gmail-style Compose Window */}
-      {composeOpen && (
-        <ComposeModal
-          initialTo={composeDraft.to}
-          initialSubject={composeDraft.subject}
-          initialBody={composeDraft.body}
-          smtpConfig={smtpConfig}
-          onClose={() => setComposeOpen(false)}
-          onSend={dispatchEmail}
-          onSaveDraft={handleSaveDraft}
-        />
-      )}
+      {/* Floating Compose Window */}
+      <AnimatePresence>
+        {composeOpen && (
+          <ComposeModal
+            initialTo={composeDraft.to}
+            initialSubject={composeDraft.subject}
+            initialBody={composeDraft.body}
+            smtpConfig={smtpConfig}
+            onClose={() => setComposeOpen(false)}
+            onSend={dispatchEmail}
+            onSaveDraft={handleSaveDraft}
+          />
+        )}
+      </AnimatePresence>
 
       {/* SMTP Configuration Modal */}
-      {smtpModalOpen && (
-        <SmtpSettingsModal
-          config={smtpConfig}
-          onSave={(updated) => {
-            setSmtpConfig(updated);
-            showToast(
-              updated.host
-                ? `SMTP settings saved (${updated.host}:${updated.port})`
-                : "SMTP settings updated"
-            );
-          }}
-          onClose={() => setSmtpModalOpen(false)}
-        />
-      )}
+      <AnimatePresence>
+        {smtpModalOpen && (
+          <SmtpSettingsModal
+            config={smtpConfig}
+            onSave={(updated) => {
+              setSmtpConfig(updated);
+              showToast(
+                updated.host
+                  ? `SMTP settings saved (${updated.host}:${updated.port})`
+                  : "SMTP settings updated"
+              );
+            }}
+            onClose={() => setSmtpModalOpen(false)}
+          />
+        )}
+      </AnimatePresence>
 
       {/* Bottom-Left Toast */}
-      {toast && (
-        <div className="fixed bottom-5 left-5 z-50 bg-[#1f1f1f] text-white text-xs sm:text-[13px] px-4 py-3 rounded-lg shadow-lg flex items-center gap-3">
-          <span>{toast}</span>
-          <button
-            onClick={() => setToast(null)}
-            className="text-[#8ab4f8] font-medium hover:underline cursor-pointer"
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            className="fixed bottom-5 left-5 z-50 bg-[#181c1a] text-white text-xs sm:text-[13px] px-4 py-3 rounded-xl shadow-lg border border-[#003298]/40 flex items-center gap-3"
           >
-            Dismiss
-          </button>
-        </div>
-      )}
-    </div>
+            <span>{toast}</span>
+            <button
+              onClick={() => setToast(null)}
+              className="text-[#046638] bg-white px-2 py-0.5 rounded-full text-[11px] font-semibold hover:opacity-90 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 }

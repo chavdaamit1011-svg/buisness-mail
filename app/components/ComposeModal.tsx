@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { motion } from "framer-motion";
 import {
   X,
   Minus,
@@ -16,6 +17,7 @@ import {
   List,
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
+import { hoverScaleProps, modalVariants, springTransition } from "../../lib/motion";
 
 export interface OutgoingAttachment {
   filename: string;
@@ -148,8 +150,14 @@ export default function ComposeModal({
   };
 
   return (
-    <div
-      className={`fixed z-50 bg-white shadow-2xl border border-[#dadce0] flex flex-col transition-all ${
+    <motion.div
+      variants={modalVariants}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      layout
+      transition={springTransition}
+      className={`fixed z-50 bg-white shadow-2xl border border-[#e5e7e2] flex flex-col ${
         expanded
           ? "inset-6 sm:inset-12 rounded-2xl"
           : minimized
@@ -160,9 +168,9 @@ export default function ComposeModal({
       {/* Header Bar */}
       <div
         onClick={() => minimized && setMinimized(false)}
-        className="h-11 px-4 bg-[#f2f6fc] rounded-t-2xl flex items-center justify-between border-b border-[#e1e3e1] cursor-pointer shrink-0"
+        className="h-11 px-4 bg-[#f8f8f6] rounded-t-2xl flex items-center justify-between border-b border-[#e5e7e2] cursor-pointer shrink-0"
       >
-        <span className="text-[13px] font-semibold text-[#1f1f1f] truncate">
+        <span className="text-[13px] font-semibold text-[#181c1a] truncate">
           {subject || "New Message"}
         </span>
         <div
@@ -319,14 +327,15 @@ export default function ComposeModal({
           {/* Formatting & Footer Toolbar */}
           <div className="px-4 py-2.5 border-t border-[#f1f3f4] flex items-center justify-between bg-white">
             <div className="flex items-center gap-1.5">
-              <button
+              <motion.button
+                {...hoverScaleProps}
                 type="submit"
                 disabled={sending}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] disabled:opacity-50 text-white text-[13px] font-medium shadow-sm transition-colors cursor-pointer mr-1"
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-50 text-white text-[13px] font-medium shadow-sm transition-colors cursor-pointer mr-1"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{sending ? "Sending..." : "Send"}</span>
-              </button>
+              </motion.button>
 
               <button
                 type="button"
@@ -378,8 +387,8 @@ export default function ComposeModal({
               </button>
 
               {smtpConfig.host && (
-                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#5f6368] ml-1">
-                  <Lock className="w-3 h-3 text-emerald-600" />
+                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#046638] ml-1">
+                  <Lock className="w-3 h-3 text-[#046638]" />
                   {smtpConfig.host}:{smtpConfig.port}
                 </span>
               )}
@@ -396,6 +405,6 @@ export default function ComposeModal({
           </div>
         </form>
       )}
-    </div>
+    </motion.div>
   );
 }

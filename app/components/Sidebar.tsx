@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { motion } from "framer-motion";
 import {
   Inbox,
   Star,
@@ -14,6 +15,7 @@ import {
   Server,
 } from "lucide-react";
 import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
+import { hoverLiftProps, springTransition } from "../../lib/motion";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -60,52 +62,65 @@ export default function Sidebar({
       : 0;
 
   return (
-    <aside
-      className={`h-full flex flex-col justify-between bg-[#f6f8fc] transition-all duration-200 shrink-0 ${
-        collapsed ? "w-[72px] px-2" : "w-[256px] px-3"
-      } py-2`}
+    <motion.aside
+      layout
+      transition={springTransition}
+      className={`h-full flex flex-col justify-between bg-[#f8f8f6] shrink-0 ${
+        collapsed ? "w-[74px] px-2" : "w-[252px] px-3"
+      } py-3`}
     >
       <div className="flex flex-col gap-4 overflow-y-auto">
-        {/* Gmail-style Compose FAB */}
+        {/* Compose Button (Logo Royal Blue + Purple Accent) */}
         <div>
-          <button
+          <motion.button
+            {...hoverLiftProps}
             onClick={onCompose}
-            className={`flex items-center justify-center gap-3 bg-[#c2e7ff] hover:bg-[#b2dcfa] hover:shadow-md text-[#001d35] font-medium transition-all cursor-pointer ${
+            className={`flex items-center justify-center gap-3 bg-[#003298] hover:bg-[#4a007e] text-white font-medium shadow-sm hover:shadow-md transition-colors cursor-pointer ${
               collapsed
-                ? "w-14 h-14 rounded-2xl mx-auto"
-                : "h-14 px-6 rounded-2xl shadow-sm"
+                ? "w-13 h-13 rounded-2xl mx-auto"
+                : "h-12 px-5 rounded-2xl w-full sm:w-auto"
             }`}
             title="Compose new business email (C)"
           >
-            <Pencil className="w-5 h-5 shrink-0" />
+            <Pencil className="w-4 h-4 shrink-0" />
             {!collapsed && <span className="text-[14px]">Compose</span>}
-          </button>
+          </motion.button>
         </div>
 
-        {/* Primary Folders */}
-        <nav className="flex flex-col gap-0.5">
+        {/* Primary Folders with Framer Motion layoutId */}
+        <nav className="flex flex-col gap-1">
           {FOLDER_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = !activeLabel && activeFolder === item.id;
             const count = unreadCounts[item.id] || 0;
 
             return (
-              <button
+              <motion.button
                 key={item.id}
+                whileHover={{ x: collapsed ? 0 : 3 }}
+                whileTap={{ scale: 0.98 }}
+                transition={{ duration: 0.14 }}
                 onClick={() => onSelectFolder(item.id)}
                 title={item.label}
-                className={`flex items-center justify-between h-9 rounded-full transition-colors cursor-pointer ${
+                className={`relative flex items-center justify-between h-9.5 rounded-full transition-colors cursor-pointer ${
                   collapsed ? "px-0 justify-center w-10 mx-auto" : "px-4"
                 } ${
                   isActive
-                    ? "bg-[#d3e3fd] text-[#001d35] font-semibold"
-                    : "text-[#444746] hover:bg-[#eaeef4]"
+                    ? "text-[#003298] font-semibold"
+                    : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                 }`}
               >
-                <div className="flex items-center gap-3.5 min-w-0">
+                {isActive && (
+                  <motion.span
+                    layoutId="sidebar-active-folder"
+                    transition={springTransition}
+                    className="absolute inset-0 rounded-full bg-[#003298]/10 border border-[#003298]/20"
+                  />
+                )}
+                <div className="relative z-10 flex items-center gap-3.5 min-w-0">
                   <Icon
                     className={`w-[18px] h-[18px] shrink-0 ${
-                      isActive ? "text-[#0b57d0]" : "text-[#444746]"
+                      isActive ? "text-[#003298]" : "text-[#5a655e]"
                     }`}
                   />
                   {!collapsed && (
@@ -114,31 +129,31 @@ export default function Sidebar({
                 </div>
                 {!collapsed && count > 0 && (
                   <span
-                    className={`text-xs ${
+                    className={`relative z-10 text-xs px-2 py-0.5 rounded-full ${
                       isActive
-                        ? "font-bold text-[#001d35]"
-                        : "font-medium text-[#444746]"
+                        ? "bg-[#003298] text-white font-semibold"
+                        : "text-[#046638] font-semibold"
                     }`}
                   >
                     {count}
                   </span>
                 )}
-              </button>
+              </motion.button>
             );
           })}
         </nav>
 
         {/* Business Labels Section */}
         {!collapsed && (
-          <div className="pt-2 border-t border-[#e1e5ea]">
+          <div className="pt-2 border-t border-[#e5e7e2]">
             <div className="px-4 py-1.5 flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#5f6368] uppercase tracking-wider">
+              <span className="text-xs font-semibold text-[#5a655e] uppercase tracking-wider">
                 Labels
               </span>
-              <Tag className="w-3.5 h-3.5 text-[#5f6368]" />
+              <Tag className="w-3.5 h-3.5 text-[#4a007e]" />
             </div>
             {labels.length === 0 ? (
-              <p className="px-4 py-2 text-xs text-[#5f6368]">
+              <p className="px-4 py-2 text-xs text-[#5a655e]">
                 No labels created yet
               </p>
             ) : (
@@ -146,21 +161,29 @@ export default function Sidebar({
                 {labels.map((lbl) => {
                   const isSelected = activeLabel === lbl.id;
                   return (
-                    <button
+                    <motion.button
                       key={lbl.id}
+                      whileHover={{ x: 3 }}
                       onClick={() => onSelectLabel(lbl.id)}
-                      className={`flex items-center gap-3 px-4 h-8 rounded-full text-[13px] transition-colors cursor-pointer ${
+                      className={`relative flex items-center gap-3 px-4 h-8 rounded-full text-[13px] transition-colors cursor-pointer ${
                         isSelected
-                          ? "bg-[#d3e3fd] text-[#001d35] font-semibold"
-                          : "text-[#444746] hover:bg-[#eaeef4]"
+                          ? "text-[#4a007e] font-semibold"
+                          : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                       }`}
                     >
+                      {isSelected && (
+                        <motion.span
+                          layoutId="sidebar-active-label"
+                          transition={springTransition}
+                          className="absolute inset-0 rounded-full bg-[#4a007e]/10"
+                        />
+                      )}
                       <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        className="relative z-10 w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: lbl.color }}
                       />
-                      <span className="truncate">{lbl.name}</span>
-                    </button>
+                      <span className="relative z-10 truncate">{lbl.name}</span>
+                    </motion.button>
                   );
                 })}
               </div>
@@ -171,40 +194,41 @@ export default function Sidebar({
 
       {/* Bottom SMTP Relay Card */}
       {!collapsed && (
-        <div
+        <motion.div
+          {...hoverLiftProps}
           onClick={onOpenSmtpSettings}
-          className="mt-3 p-3 rounded-2xl bg-white border border-[#e1e3e1] hover:border-[#c2d7fa] hover:shadow-sm transition-all cursor-pointer"
+          className="mt-3 p-3.5 rounded-2xl bg-white border border-[#e5e7e2] hover:border-[#046638]/40 hover:shadow-sm transition-all cursor-pointer"
         >
           <div className="flex items-center justify-between mb-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1f1f1f]">
-              <Server className="w-3.5 h-3.5 text-[#1a73e8]" />
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#181c1a]">
+              <Server className="w-3.5 h-3.5 text-[#046638]" />
               <span>SMTP Relay</span>
             </div>
             {smtpConfig.dailyLimit > 0 && (
-              <span className="text-[11px] font-medium text-[#188038]">
+              <span className="text-[11px] font-semibold text-[#046638]">
                 {quotaPercent}%
               </span>
             )}
           </div>
           {smtpConfig.host ? (
             <>
-              <div className="w-full h-1.5 bg-[#e8f0fe] rounded-full overflow-hidden mb-1.5">
+              <div className="w-full h-1.5 bg-[#f2f3ef] rounded-full overflow-hidden mb-1.5">
                 <div
-                  className="h-full bg-[#1a73e8] rounded-full transition-all"
+                  className="h-full bg-[#046638] rounded-full transition-all"
                   style={{ width: `${quotaPercent}%` }}
                 />
               </div>
-              <p className="text-[11px] text-[#5f6368] truncate">
+              <p className="text-[11px] text-[#5a655e] truncate">
                 {smtpConfig.host}:{smtpConfig.port}
               </p>
             </>
           ) : (
-            <p className="text-[11px] text-[#5f6368]">
+            <p className="text-[11px] text-[#5a655e]">
               Not configured — click to setup
             </p>
           )}
-        </div>
+        </motion.div>
       )}
-    </aside>
+    </motion.aside>
   );
 }

@@ -2,8 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import {
-  Server,
   Globe,
   UserPlus,
   CheckCircle2,
@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   Database,
 } from "lucide-react";
+import BrandLogo from "../components/ui/BrandLogo";
+import { hoverScaleProps, pageVariants } from "../../lib/motion";
 
 interface DomainRow {
   id: number;
@@ -170,42 +172,49 @@ export default function AdminPortalPage() {
   };
 
   return (
-    <div className="h-screen overflow-y-auto bg-[#f6f8fc] text-[#1f1f1f]">
+    <div className="h-screen overflow-y-auto bg-[#f8f8f6] text-[#181c1a]">
       {/* Top Header */}
-      <header className="h-16 px-6 bg-white border-b border-[#e1e3e1] flex items-center justify-between sticky top-0 z-20">
+      <header className="h-16 px-6 bg-white border-b border-[#e5e7e2] flex items-center justify-between sticky top-0 z-20">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#1a73e8] to-[#0b57d0] flex items-center justify-center">
-            <Server className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <h1 className="text-base font-semibold text-[#1f1f1f]">
-              SMPTMail Admin Portal
+          <BrandLogo size="sm" />
+          <div className="h-5 w-px bg-[#e5e7e2] hidden sm:block" />
+          <div className="hidden sm:block">
+            <h1 className="text-sm font-semibold text-[#181c1a]">
+              Admin Portal
             </h1>
-            <p className="text-xs text-[#5f6368]">
+            <p className="text-[11px] text-[#5a655e]">
               Domains, DNS Verification & Virtual Mailboxes
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <button
+          <motion.button
+            {...hoverScaleProps}
             onClick={loadAll}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#dadce0] text-xs font-medium hover:bg-[#f1f3f4] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] text-xs font-medium text-[#181c1a] hover:border-[#003298]/40 cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5 text-[#003298]" />
             <span>Refresh</span>
-          </button>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#c2e7ff] text-[#001d35] text-xs font-medium hover:bg-[#b2dcfa]"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Open Webmail</span>
-          </Link>
+          </motion.button>
+          <motion.div {...hoverScaleProps}>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#003298] text-white text-xs font-medium hover:bg-[#4a007e] transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Open Webmail</span>
+            </Link>
+          </motion.div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto p-6 space-y-6">
+      <motion.main
+        variants={pageVariants}
+        initial="initial"
+        animate="animate"
+        className="max-w-6xl mx-auto p-6 space-y-6"
+      >
         {/* Status Banners */}
         {statusMsg && (
           <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
@@ -439,7 +448,7 @@ export default function AdminPortalPage() {
             </div>
           </section>
         </div>
-      </main>
+      </motion.main>
     </div>
   );
 }

@@ -1,8 +1,14 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f6f8fc;
-  --foreground: #1f1f1f;
+  --background: #f8f8f6;
+  --surface: #ffffff;
+  --surface-muted: #f2f3ef;
+  --border-subtle: #e5e7e2;
+  --foreground: #181c1a;
+  --brand-blue: #003298;
+  --brand-green: #046638;
+  --brand-purple: #4a007e;
 }
 
 @theme inline {
@@ -16,7 +22,7 @@ body {
   font-family: "Google Sans", Roboto, "Segoe UI", Arial, sans-serif;
 }
 
-/* Custom subtle Gmail-like scrollbars */
+/* Subtle off-white scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -27,10 +33,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d3d7de;
+  background: #d5d9d2;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #b0b6c0;
+  background: #003298;
 }

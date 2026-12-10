@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
+import { MotionConfig } from "framer-motion";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SMPT-Server — Business Mail Workspace",
+  title: "KalpitMail — Business Mail Workspace",
   description:
-    "Enterprise Gmail-style business email client with integrated SMTP relay configuration and domain authentication.",
+    "Enterprise business email client for Kalpit Evolution with live IMAP/SMTP and Amazon SES delivery.",
+  icons: {
+    icon: "/logo.webp",
+  },
 };
 
 export default function RootLayout({
@@ -14,8 +18,8 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="h-full bg-[#f6f8fc] text-[#1f1f1f] overflow-hidden select-none sm:select-auto">
-        {children}
+      <body className="h-full bg-[#f8f8f6] text-[#181c1a] overflow-hidden select-none sm:select-auto">
+        <MotionConfig reducedMotion="user">{children}</MotionConfig>
       </body>
     </html>
   );

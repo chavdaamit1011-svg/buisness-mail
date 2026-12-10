@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
+import { motion } from "framer-motion";
 import { X, Server, Save } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
+import { backdropVariants, hoverScaleProps, modalVariants } from "../../lib/motion";
 
 interface SmtpSettingsModalProps {
   config: SmtpConfig;
@@ -27,29 +29,42 @@ export default function SmtpSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-[#dadce0] w-full max-w-xl overflow-hidden">
+    <motion.div
+      variants={backdropVariants}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4"
+    >
+      <motion.div
+        variants={modalVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        className="bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] w-full max-w-xl overflow-hidden"
+      >
         {/* Header */}
-        <div className="px-6 py-4 bg-[#f6f8fc] border-b border-[#e1e3e1] flex items-center justify-between">
+        <div className="px-6 py-4 bg-[#f8f8f6] border-b border-[#e5e7e2] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#e8f0fe] text-[#1a73e8] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-[#003298]/10 text-[#003298] flex items-center justify-center">
               <Server className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-[#1f1f1f]">
+              <h2 className="text-base font-semibold text-[#181c1a]">
                 SMTP Server Settings
               </h2>
-              <p className="text-xs text-[#5f6368]">
+              <p className="text-xs text-[#5a655e]">
                 Configure outbound business mail relay & domain
               </p>
             </div>
           </div>
-          <button
+          <motion.button
+            {...hoverScaleProps}
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-[#e1e5ea] text-[#444746] cursor-pointer"
+            className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
           >
             <X className="w-5 h-5" />
-          </button>
+          </motion.button>
         </div>
 
         <form onSubmit={handleSave} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
@@ -153,16 +168,17 @@ export default function SmtpSettingsModal({
             >
               Cancel
             </button>
-            <button
+            <motion.button
+              {...hoverScaleProps}
               type="submit"
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-xs font-medium cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#003298] hover:bg-[#046638] text-white text-xs font-medium cursor-pointer transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
               <span>Save Settings</span>
-            </button>
+            </motion.button>
           </div>
         </form>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

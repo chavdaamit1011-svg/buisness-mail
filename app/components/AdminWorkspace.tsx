@@ -1,0 +1,1107 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Globe,
+  UserPlus,
+  CheckCircle2,
+  XCircle,
+  RefreshCw,
+  ArrowLeft,
+  ShieldCheck,
+  Database,
+  AlertOctagon,
+  Eye,
+  EyeOff,
+  Trash2,
+  Inbox,
+  LayoutDashboard,
+  Users,
+  Server,
+  MailCheck,
+} from "lucide-react";
+import BrandLogo from "./ui/BrandLogo";
+import Tooltip from "./ui/Tooltip";
+import {
+  hoverScaleProps,
+  paneVariants,
+  springTransition,
+} from "../../lib/motion";
+
+export type AdminTab = "dashboard" | "domains" | "mailboxes" | "reports";
+
+interface DomainRow {
+  id: number;
+  name: string;
+  is_verified: boolean;
+  created_at: string;
+}
+
+interface UserRow {
+  id: number;
+  email: string;
+  display_name: string | null;
+  quota_mb: number;
+  is_active: boolean;
+  role: string;
+  domain_name: string;
+}
+
+interface DnsResult {
+  domain: string;
+  mx: { valid: boolean; records: string[] };
+  spf: { valid: boolean; record: string | null };
+  dmarc: { valid: boolean; record: string | null };
+  dkim: { valid: boolean; selector: string; record: string | null };
+}
+
+interface HealthData {
+  services?: {
+    postgres: string;
+    redis: string;
+    smtpHost: string;
+    smtpPort: number;
+    imapHost: string;
+    imapPort: number;
+  };
+}
+
+interface ReportItem {
+  id: string;
+  source: "imap-spam" | "imap-bounce" | "db-log" | "user-report";
+  uid?: number;
+  folder?: string;
+  type: "spam" | "bounce" | "failed" | "sent" | "phishing" | "block";
+  sender: string;
+  recipient: string;
+  subject: string;
+  snippet: string;
+  timestamp: string;
+}
+
+interface ReportSummary {
+  spamCount: number;
+  bounceCount: number;
+  sentCount: number;
+  userReportCount: number;
+}
+
+const ADMIN_TABS: {
+  id: AdminTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "domains", label: "Domains & DNS", icon: Globe },
+  { id: "mailboxes", label: "Mailboxes", icon: Users },
+  { id: "reports", label: "Spam & Reports", icon: AlertOctagon },
+];
+
+export default function AdminWorkspace({
+  initialTab = "dashboard",
+}: {
+  initialTab?: AdminTab;
+}) {
+  const router = useRouter();
+  const [mounted, setMounted] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const selectTab = (tab: AdminTab) => {
+    setActiveTab(tab);
+    router.push(`/admin/${tab}`);
+  };
+
+  const [health, setHealth] = useState<HealthData | null>(null);
+  const [domains, setDomains] = useState<DomainRow[]>([]);
+  const [users, setUsers] = useState<UserRow[]>([]);
+  const [newDomain, setNewDomain] = useState("");
+  const [dnsResult, setDnsResult] = useState<DnsResult | null>(null);
+  const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
+
+  const [userEmail, setUserEmail] = useState("");
+  const [userPassword, setUserPassword] = useState("");
+  const [showUserPassword, setShowUserPassword] = useState(false);
+  const [userDisplayName, setUserDisplayName] = useState("");
+  const [userQuotaMb, setUserQuotaMb] = useState(5120);
+  const [userRole, setUserRole] = useState<"user" | "admin">("user");
+
+  const [reports, setReports] = useState<ReportItem[]>([]);
+  const [reportSummary, setReportSummary] = useState<ReportSummary>({
+    spamCount: 0,
+    bounceCount: 0,
+    sentCount: 0,
+    userReportCount: 0,
+  });
+  const [reportFilter, setReportFilter] = useState<
+    "all" | "user" | "spam" | "bounce"
+  >("all");
+  const [reportAuth, setReportAuth] = useState(false);
+  const [reportAccount, setReportAccount] = useState<string | null>(null);
+
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(id);
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const [hRes, dRes, uRes, rRes] = await Promise.all([
+        fetch("/api/health"),
+        fetch("/api/domains"),
+        fetch("/api/users"),
+        fetch("/api/admin/reports"),
+      ]);
+      if (hRes.ok) setHealth(await hRes.json());
+      if (dRes.ok) {
+        const d = await dRes.json();
+        setDomains(d.domains || []);
+      }
+      if (uRes.ok) {
+        const u = await uRes.json();
+        setUsers(u.users || []);
+      }
+      if (rRes.ok) {
+        const r = await rRes.json();
+        setReports(r.reports || []);
+        if (r.summary) setReportSummary(r.summary);
+        setReportAuth(Boolean(r.authenticated));
+        setReportAccount(r.account || null);
+      }
+    } catch {
+      setErrorMsg("Failed to load live admin data.");
+    } finally {
+      setRefreshing(false);
+      setInitialLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadAll();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadAll]);
+
+  const handleAddDomain = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/domains", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newDomain }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Failed to add domain");
+      }
+      setNewDomain("");
+      setStatusMsg(`Domain '${data.domain.name}' added to PostgreSQL.`);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to add domain");
+    }
+  };
+
+  const handleVerifyDns = async (domainName: string) => {
+    setVerifyingDomain(domainName);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/domains/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domain: domainName }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "DNS check failed");
+      }
+      setDnsResult(data.dns);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "DNS check failed");
+    } finally {
+      setVerifyingDomain(null);
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: userEmail,
+          password: userPassword,
+          displayName: userDisplayName,
+          quotaMb: userQuotaMb,
+          role: userRole,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Failed to create mailbox");
+      }
+      setUserEmail("");
+      setUserPassword("");
+      setUserDisplayName("");
+      setStatusMsg(`Mailbox '${data.user.email}' created.`);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to create mailbox"
+      );
+    }
+  };
+
+  const handleReportAction = async (
+    item: ReportItem,
+    action: "trash" | "archive"
+  ) => {
+    if (!item.uid || !item.folder) return;
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/mail/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          folder: item.folder,
+          uids: [String(item.uid)],
+          action,
+        }),
+      });
+      if (res.ok) {
+        setReports((prev) => prev.filter((r) => r.id !== item.id));
+        setStatusMsg(
+          action === "trash"
+            ? "Report deleted from mail server."
+            : "Message moved out of Spam."
+        );
+        await loadAll();
+      }
+    } catch {
+      setErrorMsg("Failed to update message on server.");
+    }
+  };
+
+  const filteredReports = reports.filter((r) =>
+    reportFilter === "all"
+      ? true
+      : reportFilter === "user"
+      ? r.source === "user-report"
+      : reportFilter === "spam"
+      ? r.type === "spam"
+      : r.type === "bounce" || r.type === "failed"
+  );
+
+  const verifiedDomainsCount = domains.filter((d) => d.is_verified).length;
+
+  if (!mounted) {
+    return (
+      <div className="h-screen bg-[#f8f8f6] p-6">
+        <div className="max-w-7xl mx-auto h-full rounded-3xl bg-white/70 border border-[#e5e7e2] animate-pulse" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[#f8f8f6] text-[#181c1a] overflow-hidden">
+      {/* Top Header */}
+      <header className="h-16 px-4 sm:px-6 bg-white/90 backdrop-blur-md border-b border-[#e5e7e2] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-3">
+          <BrandLogo size="sm" />
+          <div className="h-5 w-px bg-[#e5e7e2] hidden sm:block" />
+          <div className="hidden sm:block">
+            <h1 className="text-sm font-semibold text-[#181c1a]">
+              Admin Portal
+            </h1>
+            <p className="text-[11px] text-[#5a655e]">
+              Live Domains, Mailboxes & Spam Reports
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Tooltip content="Refresh all live data" side="bottom">
+            <motion.button
+              {...hoverScaleProps}
+              onClick={loadAll}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] text-xs font-medium text-[#181c1a] hover:border-[#003298]/40 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-[#003298] ${
+                  refreshing ? "animate-spin" : ""
+                }`}
+              />
+              <span>Refresh</span>
+            </motion.button>
+          </Tooltip>
+          <motion.div {...hoverScaleProps}>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#003298] text-white text-xs font-medium hover:bg-[#4a007e] transition-colors shadow-xs"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Open Webmail</span>
+            </Link>
+          </motion.div>
+        </div>
+      </header>
+
+      {/* Main Layout: Sidebar + Tab Content */}
+      <div className="flex-1 flex min-h-0 p-3 sm:p-4 gap-3 sm:gap-4">
+        {/* Left Sidebar */}
+        <aside className="w-16 sm:w-60 shrink-0 flex flex-col justify-between bg-white/85 backdrop-blur-xl rounded-3xl border border-[#e5e7e2] shadow-xs p-2.5 sm:p-3.5">
+          <nav className="flex flex-col gap-1.5">
+            {ADMIN_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              const badgeCount =
+                tab.id === "reports"
+                  ? reportSummary.spamCount +
+                    reportSummary.bounceCount +
+                    reportSummary.userReportCount
+                  : tab.id === "domains"
+                  ? domains.length
+                  : tab.id === "mailboxes"
+                  ? users.length
+                  : 0;
+
+              return (
+                <Tooltip
+                  key={tab.id}
+                  content={tab.label}
+                  side="right"
+                  className="w-full"
+                >
+                  <button
+                    type="button"
+                    onClick={() => selectTab(tab.id)}
+                    className={`relative w-full flex items-center justify-center sm:justify-between px-2.5 sm:px-3.5 h-10 rounded-2xl text-[13px] font-medium transition-colors cursor-pointer ${
+                      isActive
+                        ? "text-[#003298] font-semibold"
+                        : "text-[#5a655e] hover:text-[#181c1a] hover:bg-[#f2f3ef]/80"
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="admin-active-tab"
+                        transition={springTransition}
+                        className="absolute inset-0 rounded-2xl bg-[#003298]/10 border border-[#003298]/20"
+                      />
+                    )}
+                    <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? "text-[#003298]" : "text-[#5a655e]"
+                        }`}
+                      />
+                      <span className="hidden sm:inline truncate">
+                        {tab.label}
+                      </span>
+                    </span>
+                    {badgeCount > 0 && (
+                      <span
+                        className={`relative z-10 hidden sm:inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          tab.id === "reports"
+                            ? "bg-[#4a007e]/10 text-[#4a007e]"
+                            : isActive
+                            ? "bg-[#003298] text-white"
+                            : "bg-[#f2f3ef] text-[#181c1a]"
+                        }`}
+                      >
+                        {badgeCount}
+                      </span>
+                    )}
+                  </button>
+                </Tooltip>
+              );
+            })}
+          </nav>
+
+          {/* Live Session Info */}
+          <div className="hidden sm:block p-3 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] text-[11px] space-y-1">
+            <p className="font-semibold text-[#181c1a]">Live Telemetry</p>
+            <p className="text-[#5a655e] truncate">
+              {reportAuth && reportAccount
+                ? `IMAP: ${reportAccount}`
+                : "Sign in on Webmail for IMAP"}
+            </p>
+          </div>
+        </aside>
+
+        {/* Right Tab Content Workspace */}
+        <main className="flex-1 min-w-0 overflow-y-auto pr-1 space-y-4">
+          {statusMsg && (
+            <div className="px-4 py-3 rounded-2xl bg-[#046638]/10 border border-[#046638]/25 text-xs font-medium text-[#046638]">
+              {statusMsg}
+            </div>
+          )}
+          {errorMsg && (
+            <div className="px-4 py-3 rounded-2xl bg-[#4a007e]/10 border border-[#4a007e]/25 text-xs font-medium text-[#4a007e]">
+              {errorMsg}
+            </div>
+          )}
+
+          <AnimatePresence mode="wait">
+            {/* TAB 1: DASHBOARD */}
+            {activeTab === "dashboard" && (
+              <motion.div
+                key="dashboard"
+                variants={paneVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="space-y-4"
+              >
+                {/* Top Summary KPI Cards */}
+                <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div
+                    onClick={() => selectTab("domains")}
+                    className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs hover:border-[#003298]/35 cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center justify-between text-xs font-medium text-[#5a655e] mb-2">
+                      <span>Domains</span>
+                      <Globe className="w-4 h-4 text-[#003298]" />
+                    </div>
+                    <p className="text-2xl font-semibold text-[#181c1a]">
+                      {domains.length}
+                    </p>
+                    <p className="text-[11px] text-[#046638] mt-1 font-medium">
+                      {verifiedDomainsCount} verified via DNS
+                    </p>
+                  </div>
+
+                  <div
+                    onClick={() => selectTab("mailboxes")}
+                    className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs hover:border-[#003298]/35 cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center justify-between text-xs font-medium text-[#5a655e] mb-2">
+                      <span>Mailboxes</span>
+                      <Users className="w-4 h-4 text-[#046638]" />
+                    </div>
+                    <p className="text-2xl font-semibold text-[#181c1a]">
+                      {users.length}
+                    </p>
+                    <p className="text-[11px] text-[#5a655e] mt-1">
+                      Active accounts in virtual_users
+                    </p>
+                  </div>
+
+                  <div
+                    onClick={() => {
+                      setReportFilter("spam");
+                      selectTab("reports");
+                    }}
+                    className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs hover:border-[#4a007e]/35 cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center justify-between text-xs font-medium text-[#5a655e] mb-2">
+                      <span>Spam & Bounces</span>
+                      <AlertOctagon className="w-4 h-4 text-[#4a007e]" />
+                    </div>
+                    <p className="text-2xl font-semibold text-[#4a007e]">
+                      {reportSummary.spamCount +
+                        reportSummary.bounceCount +
+                        reportSummary.userReportCount}
+                    </p>
+                    <p className="text-[11px] text-[#5a655e] mt-1">
+                      {reportSummary.userReportCount} user reports •{" "}
+                      {reportSummary.spamCount} spam •{" "}
+                      {reportSummary.bounceCount} bounces
+                    </p>
+                  </div>
+
+                  <div
+                    onClick={() => {
+                      setReportFilter("all");
+                      selectTab("reports");
+                    }}
+                    className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs hover:border-[#046638]/35 cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center justify-between text-xs font-medium text-[#5a655e] mb-2">
+                      <span>Sent Mail Logs</span>
+                      <MailCheck className="w-4 h-4 text-[#046638]" />
+                    </div>
+                    <p className="text-2xl font-semibold text-[#046638]">
+                      {reportSummary.sentCount}
+                    </p>
+                    <p className="text-[11px] text-[#5a655e] mt-1">
+                      Logged outbound deliveries
+                    </p>
+                  </div>
+                </section>
+
+                {/* Live Infrastructure Health */}
+                <section className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Server className="w-4 h-4 text-[#003298]" />
+                    <h2 className="text-sm font-semibold text-[#181c1a]">
+                      Live Infrastructure Health
+                    </h2>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="p-3.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                      <div className="flex items-center gap-2 text-xs text-[#5a655e] mb-1">
+                        <Database className="w-3.5 h-3.5 text-[#003298]" />
+                        <span>PostgreSQL (Neon)</span>
+                      </div>
+                      <p className="text-sm font-semibold capitalize text-[#181c1a]">
+                        {health?.services?.postgres || "Checking..."}
+                      </p>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                      <div className="flex items-center gap-2 text-xs text-[#5a655e] mb-1">
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#046638]" />
+                        <span>Redis (Upstash)</span>
+                      </div>
+                      <p className="text-sm font-semibold capitalize text-[#181c1a]">
+                        {health?.services?.redis || "Checking..."}
+                      </p>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                      <p className="text-xs text-[#5a655e] mb-1">Outbound SMTP</p>
+                      <p className="text-sm font-semibold truncate text-[#181c1a]">
+                        {health?.services
+                          ? `${health.services.smtpHost}:${health.services.smtpPort}`
+                          : "—"}
+                      </p>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                      <p className="text-xs text-[#5a655e] mb-1">Inbound IMAP</p>
+                      <p className="text-sm font-semibold truncate text-[#181c1a]">
+                        {health?.services
+                          ? `${health.services.imapHost}:${health.services.imapPort}`
+                          : "—"}
+                      </p>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Recent Live Reports Preview */}
+                <section className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <AlertOctagon className="w-4 h-4 text-[#4a007e]" />
+                      <h2 className="text-sm font-semibold text-[#181c1a]">
+                        Recent Spam & Delivery Events
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => selectTab("reports")}
+                      className="text-xs font-medium text-[#003298] hover:underline cursor-pointer"
+                    >
+                      View all →
+                    </button>
+                  </div>
+
+                  {reports.length === 0 ? (
+                    <p className="text-xs text-[#5a655e] py-4">
+                      No spam, bounce, or mail log events recorded yet.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl">
+                      {reports.slice(0, 5).map((r) => (
+                        <div
+                          key={r.id}
+                          className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0 flex items-center gap-2.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase shrink-0 ${
+                                r.type === "spam"
+                                  ? "bg-[#4a007e]/10 text-[#4a007e]"
+                                  : r.type === "bounce" || r.type === "failed"
+                                  ? "bg-[#003298]/10 text-[#003298]"
+                                  : "bg-[#046638]/10 text-[#046638]"
+                              }`}
+                            >
+                              {r.type}
+                            </span>
+                            <span className="font-medium text-[#181c1a] truncate">
+                              {r.subject}
+                            </span>
+                            <span className="text-[#5a655e] truncate hidden md:inline">
+                              ({r.sender})
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-[#5a655e] shrink-0">
+                            {r.timestamp
+                              ? new Date(r.timestamp).toLocaleString([], {
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : ""}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </motion.div>
+            )}
+
+            {/* TAB 2: DOMAINS & DNS */}
+            {activeTab === "domains" && (
+              <motion.section
+                key="domains"
+                variants={paneVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="bg-white/90 rounded-3xl border border-[#e5e7e2] shadow-xs p-5 sm:p-6 space-y-4"
+              >
+                <div className="flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-[#003298]" />
+                  <h2 className="text-sm font-semibold text-[#181c1a]">
+                    Virtual Domains & Live DNS Verification
+                  </h2>
+                </div>
+
+                <form onSubmit={handleAddDomain} className="flex gap-2 max-w-xl">
+                  <input
+                    type="text"
+                    required
+                    value={newDomain}
+                    onChange={(e) => setNewDomain(e.target.value)}
+                    placeholder="kalpitevolution.in"
+                    className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium cursor-pointer transition-colors"
+                  >
+                    Add Domain
+                  </button>
+                </form>
+
+                <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl">
+                  {initialLoading ? (
+                    <div className="p-4 space-y-2">
+                      {[0, 1].map((i) => (
+                        <div key={i} className="h-9 rounded-xl bg-[#f2f3ef] animate-pulse" />
+                      ))}
+                    </div>
+                  ) : domains.length === 0 ? (
+                    <p className="p-5 text-xs text-[#5a655e]">
+                      No domains registered yet. Add a domain above.
+                    </p>
+                  ) : (
+                    domains.map((d) => (
+                      <div
+                        key={d.id}
+                        className="px-4 py-3 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          {d.is_verified ? (
+                            <CheckCircle2 className="w-4 h-4 text-[#046638]" />
+                          ) : (
+                            <XCircle className="w-4 h-4 text-[#4a007e]" />
+                          )}
+                          <span className="text-sm font-medium text-[#181c1a]">
+                            {d.name}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyDns(d.name)}
+                          disabled={verifyingDomain === d.name}
+                          className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#003298]/40 bg-[#f8f8f6] text-xs font-medium text-[#181c1a] cursor-pointer"
+                        >
+                          {verifyingDomain === d.name
+                            ? "Checking..."
+                            : "Verify DNS"}
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {dnsResult && (
+                  <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] text-xs space-y-1.5">
+                    <p className="font-semibold text-[#181c1a]">
+                      Live DNS Results for {dnsResult.domain}
+                    </p>
+                    <p>
+                      MX:{" "}
+                      <span
+                        className={
+                          dnsResult.mx.valid
+                            ? "text-[#046638] font-medium"
+                            : "text-[#4a007e] font-medium"
+                        }
+                      >
+                        {dnsResult.mx.valid
+                          ? dnsResult.mx.records.join(", ")
+                          : "Missing"}
+                      </span>
+                    </p>
+                    <p>
+                      SPF:{" "}
+                      <span
+                        className={
+                          dnsResult.spf.valid
+                            ? "text-[#046638] font-medium"
+                            : "text-[#4a007e] font-medium"
+                        }
+                      >
+                        {dnsResult.spf.record || "Missing"}
+                      </span>
+                    </p>
+                    <p>
+                      DMARC:{" "}
+                      <span
+                        className={
+                          dnsResult.dmarc.valid
+                            ? "text-[#046638] font-medium"
+                            : "text-[#4a007e] font-medium"
+                        }
+                      >
+                        {dnsResult.dmarc.record || "Missing"}
+                      </span>
+                    </p>
+                    <p>
+                      DKIM ({dnsResult.dkim.selector}):{" "}
+                      <span
+                        className={
+                          dnsResult.dkim.valid
+                            ? "text-[#046638] font-medium"
+                            : "text-[#4a007e] font-medium"
+                        }
+                      >
+                        {dnsResult.dkim.valid ? "Found" : "Missing"}
+                      </span>
+                    </p>
+                  </div>
+                )}
+              </motion.section>
+            )}
+
+            {/* TAB 3: MAILBOXES */}
+            {activeTab === "mailboxes" && (
+              <motion.section
+                key="mailboxes"
+                variants={paneVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="bg-white/90 rounded-3xl border border-[#e5e7e2] shadow-xs p-5 sm:p-6 space-y-4"
+              >
+                <div className="flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-[#003298]" />
+                  <h2 className="text-sm font-semibold text-[#181c1a]">
+                    Create Business Mailbox (virtual_users)
+                  </h2>
+                </div>
+
+                <form onSubmit={handleCreateUser} className="space-y-3">
+                  {domains.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="text-[#5a655e]">Quick domain:</span>
+                      {domains.map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => {
+                            const local = (
+                              userEmail.split("@")[0] || "user"
+                            ).trim();
+                            setUserEmail(`${local}@${d.name}`);
+                          }}
+                          className="px-2.5 py-0.5 rounded-full bg-[#f2f3ef] hover:bg-[#003298]/10 text-[#003298] font-medium cursor-pointer transition-colors"
+                        >
+                          @{d.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="email"
+                      required
+                      value={userEmail}
+                      onChange={(e) => setUserEmail(e.target.value)}
+                      placeholder="user@kalpitevolution.in"
+                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                    />
+                    <div className="flex items-center px-3.5 py-2 rounded-xl border border-[#e5e7e2] focus-within:border-[#003298] bg-white">
+                      <input
+                        type={showUserPassword ? "text" : "password"}
+                        required
+                        value={userPassword}
+                        onChange={(e) => setUserPassword(e.target.value)}
+                        placeholder="Password (min 6 chars)"
+                        className="w-full text-sm focus:outline-none"
+                      />
+                      <Tooltip
+                        content={
+                          showUserPassword ? "Hide password" : "Show password"
+                        }
+                        side="top"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setShowUserPassword((v) => !v)}
+                          className="p-1 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#003298] cursor-pointer shrink-0"
+                        >
+                          {showUserPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input
+                      type="text"
+                      value={userDisplayName}
+                      onChange={(e) => setUserDisplayName(e.target.value)}
+                      placeholder="Display Name"
+                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                    />
+                    <input
+                      type="number"
+                      value={userQuotaMb}
+                      onChange={(e) =>
+                        setUserQuotaMb(Number(e.target.value) || 5120)
+                      }
+                      placeholder="Quota (MB)"
+                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                    />
+                    <select
+                      value={userRole}
+                      onChange={(e) =>
+                        setUserRole(
+                          e.target.value === "admin" ? "admin" : "user"
+                        )
+                      }
+                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] bg-white focus:border-[#003298] focus:outline-none"
+                    >
+                      <option value="user">User</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium cursor-pointer transition-colors"
+                  >
+                    Create Mailbox
+                  </button>
+                </form>
+
+                <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl max-h-80 overflow-y-auto">
+                  {initialLoading ? (
+                    <div className="p-4 space-y-2">
+                      {[0, 1, 2].map((i) => (
+                        <div key={i} className="h-11 rounded-xl bg-[#f2f3ef] animate-pulse" />
+                      ))}
+                    </div>
+                  ) : users.length === 0 ? (
+                    <p className="p-5 text-xs text-[#5a655e]">
+                      No mailboxes created yet. Add a domain first, then create
+                      a mailbox.
+                    </p>
+                  ) : (
+                    users.map((u) => (
+                      <div
+                        key={u.id}
+                        className="px-4 py-3 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#181c1a]">
+                            {u.email}
+                          </p>
+                          <p className="text-[#5a655e]">
+                            {u.display_name || "—"} • {u.quota_mb} MB
+                          </p>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#003298]/10 text-[#003298] font-semibold uppercase text-[10px]">
+                          {u.role}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </motion.section>
+            )}
+
+            {/* TAB 4: SPAM & REPORTS */}
+            {activeTab === "reports" && (
+              <motion.section
+                key="reports"
+                variants={paneVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="bg-white/90 rounded-3xl border border-[#e5e7e2] shadow-xs p-5 sm:p-6 space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <AlertOctagon className="w-4 h-4 text-[#4a007e]" />
+                    <div>
+                      <h2 className="text-sm font-semibold text-[#181c1a]">
+                        Live Spam, Bounce & Delivery Reports
+                      </h2>
+                      <p className="text-[11px] text-[#5a655e]">
+                        {reportAuth && reportAccount
+                          ? `Synced live from ${reportAccount} + PostgreSQL mail_logs`
+                          : "PostgreSQL mail_logs active (sign in on Webmail for live IMAP Spam/Bounce feed)"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#4a007e]/10 text-[#4a007e]">
+                      User Reports: {reportSummary.userReportCount}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#4a007e]/10 text-[#4a007e]">
+                      Spam: {reportSummary.spamCount}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#003298]/10 text-[#003298]">
+                      Bounces: {reportSummary.bounceCount}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#046638]/10 text-[#046638]">
+                      Sent Logs: {reportSummary.sentCount}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(["all", "user", "spam", "bounce"] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setReportFilter(f)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                        reportFilter === f
+                          ? "bg-[#003298] text-white"
+                          : "bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a]"
+                      }`}
+                    >
+                      {f === "all"
+                        ? "All Reports"
+                        : f === "user"
+                        ? "User Reports"
+                        : f === "spam"
+                        ? "Spam"
+                        : "Bounces & Failures"}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl max-h-[520px] overflow-y-auto">
+                  {initialLoading ? (
+                    <div className="p-4 space-y-2">
+                      {[0, 1, 2].map((i) => (
+                        <div key={i} className="h-14 rounded-xl bg-[#f2f3ef] animate-pulse" />
+                      ))}
+                    </div>
+                  ) : filteredReports.length === 0 ? (
+                    <p className="p-6 text-center text-xs text-[#5a655e]">
+                      No spam or bounce reports found.
+                    </p>
+                  ) : (
+                    filteredReports.map((r) => (
+                      <div
+                        key={r.id}
+                        className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs hover:bg-[#f8f8f6] transition-colors"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
+                                r.type === "spam"
+                                  ? "bg-[#4a007e]/10 text-[#4a007e]"
+                                  : r.type === "bounce" || r.type === "failed"
+                                  ? "bg-[#003298]/10 text-[#003298]"
+                                  : "bg-[#046638]/10 text-[#046638]"
+                              }`}
+                            >
+                              {r.type}
+                            </span>
+                            <span className="font-semibold text-[#181c1a] truncate">
+                              {r.subject}
+                            </span>
+                          </div>
+                          <p className="text-[#5a655e] truncate">
+                            From:{" "}
+                            <strong className="text-[#181c1a]">
+                              {r.sender}
+                            </strong>{" "}
+                            → To: {r.recipient}
+                          </p>
+                          <p className="text-[11px] text-[#5a655e] truncate">
+                            {r.snippet}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] text-[#5a655e]">
+                            {r.timestamp
+                              ? new Date(r.timestamp).toLocaleString([], {
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : ""}
+                          </span>
+                          {r.uid && r.folder && (
+                            <>
+                              {r.type === "spam" && (
+                                <Tooltip content="Move out of Spam" side="top">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleReportAction(r, "archive")
+                                    }
+                                    className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#046638] cursor-pointer"
+                                  >
+                                    <Inbox className="w-3.5 h-3.5" />
+                                  </button>
+                                </Tooltip>
+                              )}
+                              <Tooltip content="Delete" side="top">
+                                <button
+                                  type="button"
+                                  onClick={() => handleReportAction(r, "trash")}
+                                  className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </Tooltip>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </motion.section>
+            )}
+          </AnimatePresence>
+        </main>
+      </div>
+    </div>
+  );
+}

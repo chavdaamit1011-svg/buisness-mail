@@ -87,10 +87,10 @@ export default function EmailDetail({
       initial="initial"
       animate="animate"
       exit="exit"
-      className="flex flex-col h-full bg-white rounded-2xl border border-[#e5e7e2] shadow-xs overflow-hidden"
+      className="flex flex-col h-full bg-white/90 backdrop-blur-xl rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] overflow-hidden"
     >
-      {/* Top Action Bar */}
-      <div className="h-12 px-3 flex items-center justify-between border-b border-[#f2f3ef] shrink-0">
+      {/* Spatial Top Action Bar */}
+      <div className="h-14 px-4 flex items-center justify-between border-b border-[#e5e7e2]/70 bg-white/70 backdrop-blur-md shrink-0">
         <div className="flex items-center gap-1">
           {!isSplitPane && (
             <Tooltip content="Back to list" side="bottom">
@@ -168,8 +168,8 @@ export default function EmailDetail({
           })}
         </div>
 
-        {/* Sender Info + SMTP Auth Badge */}
-        <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#f2f3ef]">
+        {/* Sender Info Spatial Card + SMTP Auth Badge */}
+        <div className="flex flex-wrap items-start justify-between gap-4 p-4 rounded-2xl bg-[#f8f8f6]/90 border border-[#e5e7e2]/80">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-full bg-[#003298] text-white flex items-center justify-center text-sm font-semibold shrink-0">
               {initials}

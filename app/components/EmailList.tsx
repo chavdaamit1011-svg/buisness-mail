@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   Columns2,
   Rows3,
+  Pencil,
 } from "lucide-react";
 import { BusinessLabel, CategoryTab, EmailMessage, FolderId } from "../types/mail";
 import { hoverScaleProps, springTransition } from "../../lib/motion";
@@ -37,6 +38,7 @@ interface EmailListProps {
   onArchiveEmails: (ids: string[]) => void;
   onMarkRead: (ids: string[], read: boolean) => void;
   onRefresh: () => void;
+  onCompose?: () => void;
   splitPane: boolean;
   onToggleSplitPane: () => void;
 }
@@ -68,6 +70,7 @@ export default function EmailList({
   onArchiveEmails,
   onMarkRead,
   onRefresh,
+  onCompose,
   splitPane,
   onToggleSplitPane,
 }: EmailListProps) {
@@ -75,31 +78,31 @@ export default function EmailList({
     emails.length > 0 && selectedIds.length === emails.length;
 
   return (
-    <div className="flex flex-col h-full bg-white rounded-2xl border border-[#e5e7e2] shadow-xs overflow-hidden">
-      {/* Top Action Toolbar */}
-      <div className="h-12 px-3 flex items-center justify-between border-b border-[#f2f3ef] bg-white shrink-0">
-        <div className="flex items-center gap-1">
+    <div className="flex flex-col h-full bg-white/85 backdrop-blur-xl rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] overflow-hidden">
+      {/* Spatial Action Toolbar */}
+      <div className="h-14 px-4 flex items-center justify-between border-b border-[#e5e7e2]/70 bg-white/70 backdrop-blur-md shrink-0">
+        <div className="flex items-center gap-1.5">
           <Tooltip content={allSelected ? "Deselect all" : "Select all"} side="bottom">
             <button
               onClick={onToggleSelectAll}
-              className="p-2 rounded-lg hover:bg-[#f2f3ef] flex items-center cursor-pointer"
+              className="p-2 rounded-xl hover:bg-[#f2f3ef] flex items-center cursor-pointer transition-colors"
             >
               <input
                 type="checkbox"
                 checked={allSelected}
                 onChange={() => {}}
-                className="w-4 h-4 accent-[#003298] cursor-pointer"
+                className="w-4 h-4 accent-[#003298] cursor-pointer rounded"
               />
             </button>
           </Tooltip>
 
           {selectedIds.length > 0 ? (
-            <div className="flex items-center gap-1 ml-1">
+            <div className="flex items-center gap-1 ml-1 px-2 py-1 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
               <Tooltip content="Archive selected" side="bottom">
                 <motion.button
                   {...hoverScaleProps}
                   onClick={() => onArchiveEmails(selectedIds)}
-                  className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                  className="p-1.5 rounded-xl hover:bg-white text-[#046638] cursor-pointer"
                 >
                   <Archive className="w-4 h-4" />
                 </motion.button>
@@ -108,7 +111,7 @@ export default function EmailList({
                 <motion.button
                   {...hoverScaleProps}
                   onClick={() => onDeleteEmails(selectedIds)}
-                  className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
+                  className="p-1.5 rounded-xl hover:bg-white text-[#4a007e] cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                 </motion.button>
@@ -117,7 +120,7 @@ export default function EmailList({
                 <motion.button
                   {...hoverScaleProps}
                   onClick={() => onMarkRead(selectedIds, true)}
-                  className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#046638] cursor-pointer"
+                  className="p-1.5 rounded-xl hover:bg-white text-[#046638] cursor-pointer"
                 >
                   <MailOpen className="w-4 h-4" />
                 </motion.button>
@@ -126,21 +129,21 @@ export default function EmailList({
                 <motion.button
                   {...hoverScaleProps}
                   onClick={() => onMarkRead(selectedIds, false)}
-                  className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+                  className="p-1.5 rounded-xl hover:bg-white text-[#003298] cursor-pointer"
                 >
                   <Mail className="w-4 h-4" />
                 </motion.button>
               </Tooltip>
-              <span className="ml-2 text-xs font-semibold text-[#003298]">
+              <span className="ml-1.5 pr-1 text-xs font-semibold text-[#003298]">
                 {selectedIds.length} selected
               </span>
             </div>
           ) : (
-            <Tooltip content="Refresh" side="bottom">
+            <Tooltip content="Refresh mailbox" side="bottom">
               <motion.button
                 {...hoverScaleProps}
                 onClick={onRefresh}
-                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+                className="p-2 rounded-xl hover:bg-[#f2f3ef] text-[#003298] cursor-pointer transition-colors"
               >
                 <RotateCw className="w-4 h-4" />
               </motion.button>
@@ -148,8 +151,8 @@ export default function EmailList({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-[#5a655e] hidden sm:inline">
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-medium text-[#5a655e] bg-[#f2f3ef]/80 px-2.5 py-1 rounded-full hidden sm:inline">
             {emails.length === 0 ? "0" : `1–${emails.length}`} of {emails.length}
           </span>
           <Tooltip
@@ -159,10 +162,10 @@ export default function EmailList({
             <motion.button
               {...hoverScaleProps}
               onClick={onToggleSplitPane}
-              className={`p-2 rounded-lg transition-colors cursor-pointer ${
+              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
                 splitPane
-                  ? "bg-[#003298]/10 text-[#003298]"
-                  : "hover:bg-[#f2f3ef] text-[#5a655e]"
+                  ? "bg-[#003298] border-[#003298] text-white shadow-xs"
+                  : "bg-[#f8f8f6] border-[#e5e7e2] hover:bg-[#f2f3ef] text-[#5a655e]"
               }`}
             >
               {splitPane ? (
@@ -175,54 +178,84 @@ export default function EmailList({
         </div>
       </div>
 
-      {/* Category Tabs (Inbox only) with Framer Motion layoutId */}
+      {/* Spatial Segmented Category Pills (Inbox only) */}
       {activeFolder === "inbox" && (
-        <div className="grid grid-cols-4 border-b border-[#f2f3ef] bg-[#f8f8f6]/50 shrink-0">
-          {CATEGORY_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeCategory === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => onSelectCategory(tab.id)}
-                className={`relative flex items-center gap-2.5 px-4 py-3 text-[13px] font-medium transition-colors cursor-pointer truncate ${
-                  active
-                    ? "text-[#003298] font-semibold"
-                    : "text-[#5a655e] hover:bg-[#f2f3ef]"
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{tab.label}</span>
-                {active && (
-                  <motion.span
-                    layoutId="category-tab-indicator"
-                    transition={springTransition}
-                    className="absolute bottom-0 left-3 right-3 h-[3px] bg-[#003298] rounded-t-full"
-                  />
-                )}
-              </button>
-            );
-          })}
+        <div className="px-3.5 pt-3 pb-2 shrink-0">
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#f2f3ef]/85 border border-[#e5e7e2]/70">
+            {CATEGORY_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeCategory === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => onSelectCategory(tab.id)}
+                  className={`relative flex items-center justify-center sm:justify-start gap-2 px-3.5 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer truncate ${
+                    active
+                      ? "text-[#003298] font-semibold"
+                      : "text-[#5a655e] hover:text-[#181c1a]"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="category-tab-indicator"
+                      transition={springTransition}
+                      className="absolute inset-0 bg-white rounded-xl shadow-[0_2px_8px_rgba(0,50,152,0.08)] border border-[#e5e7e2]/80"
+                    />
+                  )}
+                  <Icon className="relative z-10 w-4 h-4 shrink-0" />
+                  <span className="relative z-10 truncate hidden sm:inline">
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* Email Rows */}
-      <div className="flex-1 overflow-y-auto divide-y divide-[#f2f3ef]">
+      {/* Spatial Email Cards List */}
+      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5">
         {emails.length === 0 ? (
           <motion.div
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="h-full flex flex-col items-center justify-center py-16 px-4 text-center"
+            transition={springTransition}
+            className="h-full flex flex-col items-center justify-center py-14 px-6 text-center"
           >
-            <div className="w-14 h-14 rounded-full bg-[#f2f3ef] border border-[#e5e7e2] flex items-center justify-center mb-3">
-              <Inbox className="w-7 h-7 text-[#003298]" />
+            <div className="relative mb-5">
+              <div className="w-18 h-18 rounded-3xl bg-gradient-to-br from-[#003298]/10 via-[#046638]/10 to-[#4a007e]/10 border border-[#e5e7e2] shadow-sm flex items-center justify-center">
+                <Inbox className="w-8 h-8 text-[#003298]" />
+              </div>
+              <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#046638] border-2 border-white" />
             </div>
-            <p className="text-sm font-semibold text-[#181c1a]">
-              Your {activeFolder} is empty
+
+            <h3 className="text-base font-semibold text-[#181c1a] capitalize">
+              Your {activeFolder} is clear
+            </h3>
+            <p className="text-xs sm:text-[13px] text-[#5a655e] mt-1.5 max-w-sm leading-relaxed">
+              No messages found here right now. Sync your live mailbox or start a new business conversation.
             </p>
-            <p className="text-xs text-[#5a655e] mt-1 max-w-xs">
-              Messages will appear here once your mailbox is synced.
-            </p>
+
+            <div className="flex flex-wrap items-center justify-center gap-2.5 mt-5">
+              <motion.button
+                {...hoverScaleProps}
+                onClick={onRefresh}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#e5e7e2] hover:border-[#003298]/40 text-xs font-medium text-[#181c1a] shadow-xs cursor-pointer transition-colors"
+              >
+                <RotateCw className="w-3.5 h-3.5 text-[#003298]" />
+                <span>Sync Mailbox</span>
+              </motion.button>
+              {onCompose && (
+                <motion.button
+                  {...hoverScaleProps}
+                  onClick={onCompose}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] text-xs font-medium text-white shadow-xs cursor-pointer transition-colors"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>New Email</span>
+                </motion.button>
+              )}
+            </div>
           </motion.div>
         ) : (
           emails.map((email) => {
@@ -233,21 +266,26 @@ export default function EmailList({
               <div
                 key={email.id}
                 onClick={() => onOpenEmail(email.id)}
-                className={`group flex items-center gap-2 sm:gap-3 px-3 py-2.5 cursor-pointer transition-colors relative ${
+                className={`group flex items-center gap-2.5 sm:gap-3.5 px-3.5 py-3 rounded-2xl border cursor-pointer transition-all relative ${
                   isActive
-                    ? "bg-[#003298]/8 border-l-3 border-l-[#003298]"
+                    ? "bg-[#003298]/7 border-[#003298]/30 shadow-[0_4px_16px_rgba(0,50,152,0.08)]"
                     : isSelected
-                    ? "bg-[#4a007e]/8"
+                    ? "bg-[#4a007e]/7 border-[#4a007e]/25"
                     : email.isRead
-                    ? "bg-[#f8f8f6]/60 hover:bg-[#f2f3ef]"
-                    : "bg-white hover:bg-[#f8f8f6]"
+                    ? "bg-[#f8f8f6]/75 border-transparent hover:bg-white hover:border-[#e5e7e2] hover:shadow-[0_2px_10px_rgba(24,28,26,0.04)]"
+                    : "bg-white border-[#e5e7e2]/90 shadow-[0_2px_8px_rgba(24,28,26,0.03)] hover:border-[#003298]/30 hover:shadow-[0_4px_14px_rgba(0,50,152,0.06)]"
                 }`}
               >
-                {/* Checkbox + Star */}
+                {/* Unread Indicator + Checkbox + Star */}
                 <div
                   className="flex items-center gap-1.5 shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 transition-opacity ${
+                      email.isRead ? "opacity-0" : "bg-[#003298] opacity-100"
+                    }`}
+                  />
                   <input
                     type="checkbox"
                     checked={isSelected}
@@ -264,7 +302,7 @@ export default function EmailList({
                         className={`w-4 h-4 transition-colors ${
                           email.isStarred
                             ? "fill-[#4a007e] text-[#4a007e]"
-                            : "text-[#5a655e]/60"
+                            : "text-[#5a655e]/55"
                         }`}
                       />
                     </motion.button>
@@ -278,13 +316,13 @@ export default function EmailList({
                       className={`text-[13px] truncate ${
                         email.isRead
                           ? "font-normal text-[#5a655e]"
-                          : "font-bold text-[#181c1a]"
+                          : "font-semibold text-[#181c1a]"
                       }`}
                     >
                       {email.senderName}
                     </span>
                     {email.threadCount && email.threadCount > 1 && (
-                      <span className="text-[11px] text-[#046638] font-semibold">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] font-semibold">
                         {email.threadCount}
                       </span>
                     )}
@@ -305,7 +343,7 @@ export default function EmailList({
                       return (
                         <span
                           key={lbl.id}
-                          className={`hidden md:inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium ${lbl.bgColor} ${lbl.textColor}`}
+                          className={`hidden md:inline-flex px-2 py-0.5 rounded-lg text-[10px] font-medium ${lbl.bgColor} ${lbl.textColor}`}
                         >
                           {lbl.name}
                         </span>
@@ -317,12 +355,12 @@ export default function EmailList({
                       className={
                         email.isRead
                           ? "font-normal text-[#181c1a]"
-                          : "font-bold text-[#181c1a]"
+                          : "font-semibold text-[#181c1a]"
                       }
                     >
                       {email.subject}
                     </span>
-                    <span className="mx-1.5 text-[#5a655e]/50">—</span>
+                    <span className="mx-1.5 text-[#5a655e]/45">—</span>
                     <span>{email.snippet}</span>
                   </p>
                 </div>
@@ -337,32 +375,32 @@ export default function EmailList({
                     className={`text-xs whitespace-nowrap group-hover:hidden ${
                       email.isRead
                         ? "text-[#5a655e] font-normal"
-                        : "text-[#003298] font-bold"
+                        : "text-[#003298] font-semibold"
                     }`}
                   >
                     {email.timestamp}
                   </span>
 
                   <div
-                    className="hidden group-hover:flex items-center gap-0.5"
+                    className="hidden group-hover:flex items-center gap-0.5 bg-white/90 px-1 py-0.5 rounded-xl border border-[#e5e7e2] shadow-xs"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <Tooltip content="Archive" side="top">
                       <motion.button
                         {...hoverScaleProps}
                         onClick={() => onArchiveEmails([email.id])}
-                        className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#046638] cursor-pointer"
+                        className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#046638] cursor-pointer"
                       >
-                        <Archive className="w-4 h-4" />
+                        <Archive className="w-3.5 h-3.5" />
                       </motion.button>
                     </Tooltip>
                     <Tooltip content="Delete" side="top">
                       <motion.button
                         {...hoverScaleProps}
                         onClick={() => onDeleteEmails([email.id])}
-                        className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
+                        className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </motion.button>
                     </Tooltip>
                     <Tooltip
@@ -372,12 +410,12 @@ export default function EmailList({
                       <motion.button
                         {...hoverScaleProps}
                         onClick={() => onMarkRead([email.id], !email.isRead)}
-                        className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#003298] cursor-pointer"
+                        className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
                       >
                         {email.isRead ? (
-                          <Mail className="w-4 h-4" />
+                          <Mail className="w-3.5 h-3.5" />
                         ) : (
-                          <MailOpen className="w-4 h-4" />
+                          <MailOpen className="w-3.5 h-3.5" />
                         )}
                       </motion.button>
                     </Tooltip>

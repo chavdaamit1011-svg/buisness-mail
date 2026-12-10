@@ -525,7 +525,7 @@ export default function BusinessMailPage() {
         onLogout={handleLogout}
       />
 
-      <div className="flex-1 flex min-h-0 pr-3 sm:pr-4 pb-3 gap-2">
+      <div className="flex-1 flex min-h-0 px-2 sm:pr-4 pb-3.5 pt-1 gap-3">
         <Sidebar
           collapsed={sidebarCollapsed}
           activeFolder={activeFolder}
@@ -562,6 +562,10 @@ export default function BusinessMailPage() {
                 onArchiveEmails={handleArchiveEmails}
                 onMarkRead={handleMarkRead}
                 onRefresh={() => loadHealthAndInbox(activeFolder, true)}
+                onCompose={() => {
+                  setComposeDraft({});
+                  setComposeOpen(true);
+                }}
                 splitPane={splitPane}
                 onToggleSplitPane={() => setSplitPane((v) => !v)}
               />
@@ -603,8 +607,8 @@ export default function BusinessMailPage() {
               </div>
             ) : (
               splitPane && (
-                <div className="w-1/2 h-full bg-white rounded-2xl border border-[#e5e7e2] flex flex-col items-center justify-center text-center p-8">
-                  <p className="text-sm font-medium text-[#181c1a]">
+                <div className="w-1/2 h-full bg-white/85 backdrop-blur-xl rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] flex flex-col items-center justify-center text-center p-8">
+                  <p className="text-sm font-semibold text-[#181c1a]">
                     {loadingInbox ? "Loading inbox..." : "No message selected"}
                   </p>
                   <p className="text-xs text-[#5a655e] mt-1">

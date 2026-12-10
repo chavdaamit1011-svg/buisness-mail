@@ -31,6 +31,45 @@ interface ImapApiMessage {
   body: string;
 }
 
+function normalizeThreadSubject(subject: string): string {
+  return (
+    subject
+      .replace(/^(?:re|fwd|fw):\s*/gi, "")
+      .trim()
+      .toLowerCase() || "(no subject)"
+  );
+}
+
+function mapImapMessages(
+  messages: ImapApiMessage[],
+  folder: FolderId
+): EmailMessage[] {
+  const mappedFolder: FolderId = folder === "starred" ? "inbox" : folder;
+  return messages.map((m) => ({
+    id: `imap-${mappedFolder}-${m.uid}`,
+    senderName: m.fromName || m.from || "Unknown",
+    senderEmail: m.from,
+    recipientEmail: m.to,
+    subject: m.subject,
+    snippet: m.snippet,
+    body: m.body,
+    timestamp: m.date
+      ? new Date(m.date).toLocaleString([], {
+          month: "short",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "",
+    folder: mappedFolder,
+    category: "primary",
+    isRead: m.seen,
+    isStarred: folder === "starred" ? true : m.flagged,
+    isImportant: false,
+    labels: [],
+  }));
+}
+
 export default function BusinessMailPage() {
   const [mounted, setMounted] = useState(false);
   const [emails, setEmails] = useState<EmailMessage[]>([]);
@@ -123,33 +162,7 @@ export default function BusinessMailPage() {
             }));
           }
           if (Array.isArray(data?.messages)) {
-            const mappedFolder: FolderId =
-              folder === "starred" ? "inbox" : folder;
-            const mapped: EmailMessage[] = data.messages.map(
-              (m: ImapApiMessage) => ({
-                id: `imap-${m.uid}`,
-                senderName: m.fromName || m.from || "Unknown",
-                senderEmail: m.from,
-                recipientEmail: m.to,
-                subject: m.subject,
-                snippet: m.snippet,
-                body: m.body,
-                timestamp: m.date
-                  ? new Date(m.date).toLocaleString([], {
-                      month: "short",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : "",
-                folder: mappedFolder,
-                category: "primary",
-                isRead: m.seen,
-                isStarred: folder === "starred" ? true : m.flagged,
-                isImportant: false,
-                labels: [],
-              })
-            );
+            const mapped = mapImapMessages(data.messages, folder);
             setEmails((prev) => {
               if (folder === "starred") {
                 const byId = new Map(prev.map((e) => [e.id, e]));
@@ -159,6 +172,20 @@ export default function BusinessMailPage() {
               const otherFolders = prev.filter((e) => e.folder !== folder);
               return [...mapped, ...otherFolders];
             });
+            if (folder === "inbox" && data?.account) {
+              fetch("/api/mail/inbox?folder=sent")
+                .then((r) => (r.ok ? r.json() : null))
+                .then((sentData) => {
+                  if (Array.isArray(sentData?.messages)) {
+                    const sentMapped = mapImapMessages(sentData.messages, "sent");
+                    setEmails((prev) => [
+                      ...prev.filter((e) => e.folder !== "sent"),
+                      ...sentMapped,
+                    ]);
+                  }
+                })
+                .catch(() => null);
+            }
             if (showSyncToast) {
               showToast(`Synced ${mapped.length} message(s) from ${folder}`);
             }
@@ -230,7 +257,7 @@ export default function BusinessMailPage() {
   ) => {
     if (!loggedInEmail) return;
     const uids = ids
-      .map((id) => id.replace(/^imap-/, ""))
+      .map((id) => id.replace(/^imap-(?:[a-z]+-)?/, ""))
       .filter((uid) => /^\d+$/.test(uid));
     if (uids.length === 0) return;
     try {
@@ -303,7 +330,7 @@ export default function BusinessMailPage() {
 
   const filteredEmails = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return emails.filter((m) => {
+    const matched = emails.filter((m) => {
       if (activeLabel) {
         if (!m.labels.includes(activeLabel) || m.folder === "trash") return false;
       } else if (activeFolder === "starred") {
@@ -327,6 +354,27 @@ export default function BusinessMailPage() {
 
       return true;
     });
+
+    // Group into Gmail-style conversation threads by normalized subject
+    const threadCounts = new Map<string, number>();
+    for (const m of emails) {
+      if (m.folder === "trash" || m.folder === "spam") continue;
+      const key = normalizeThreadSubject(m.subject);
+      threadCounts.set(key, (threadCounts.get(key) || 0) + 1);
+    }
+
+    const seenThreads = new Set<string>();
+    const threaded: EmailMessage[] = [];
+    for (const m of matched) {
+      const key = normalizeThreadSubject(m.subject);
+      if (seenThreads.has(key)) continue;
+      seenThreads.add(key);
+      threaded.push({
+        ...m,
+        threadCount: threadCounts.get(key) || 1,
+      });
+    }
+    return threaded;
   }, [
     emails,
     activeFolder,
@@ -341,6 +389,22 @@ export default function BusinessMailPage() {
     () => emails.find((m) => m.id === activeEmailId) || null,
     [emails, activeEmailId]
   );
+
+  const activeThreadEmails = useMemo(() => {
+    if (!activeEmail) return [];
+    if (activeEmail.folder === "trash" || activeEmail.folder === "spam") {
+      return [activeEmail];
+    }
+    const key = normalizeThreadSubject(activeEmail.subject);
+    return emails
+      .filter(
+        (m) =>
+          m.folder !== "trash" &&
+          m.folder !== "spam" &&
+          normalizeThreadSubject(m.subject) === key
+      )
+      .reverse();
+  }, [emails, activeEmail]);
 
   const handleSelectFolder = (folder: FolderId) => {
     setActiveLabel(null);
@@ -634,6 +698,7 @@ export default function BusinessMailPage() {
               <div className={splitPane ? "w-1/2 h-full" : "w-full h-full"}>
                 <EmailDetail
                   email={activeEmail}
+                  threadEmails={activeThreadEmails}
                   labels={labels}
                   onBack={() => setActiveEmailId(null)}
                   onToggleStar={(id) => handleToggleStar(id)}

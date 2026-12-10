@@ -39,6 +39,8 @@ interface EmailListProps {
   onMarkRead: (ids: string[], read: boolean) => void;
   onRefresh: () => void;
   onCompose?: () => void;
+  isSyncing?: boolean;
+  isLive?: boolean;
   splitPane: boolean;
   onToggleSplitPane: () => void;
 }
@@ -71,6 +73,8 @@ export default function EmailList({
   onMarkRead,
   onRefresh,
   onCompose,
+  isSyncing = false,
+  isLive = false,
   splitPane,
   onToggleSplitPane,
 }: EmailListProps) {
@@ -139,19 +143,25 @@ export default function EmailList({
               </span>
             </div>
           ) : (
-            <Tooltip content="Refresh mailbox" side="bottom">
+            <Tooltip content={isSyncing ? "Syncing..." : "Refresh mailbox"} side="bottom">
               <motion.button
                 {...hoverScaleProps}
                 onClick={onRefresh}
                 className="p-2 rounded-xl hover:bg-[#f2f3ef] text-[#003298] cursor-pointer transition-colors"
               >
-                <RotateCw className="w-4 h-4" />
+                <RotateCw className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`} />
               </motion.button>
             </Tooltip>
           )}
         </div>
 
         <div className="flex items-center gap-2.5">
+          {isLive && (
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium text-[#046638] bg-[#046638]/10 px-2.5 py-0.5 rounded-full">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#046638] animate-pulse" />
+              Live
+            </span>
+          )}
           <span className="text-xs font-medium text-[#5a655e] bg-[#f2f3ef]/80 px-2.5 py-1 rounded-full hidden sm:inline">
             {emails.length === 0 ? "0" : `1–${emails.length}`} of {emails.length}
           </span>

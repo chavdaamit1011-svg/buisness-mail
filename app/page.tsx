@@ -58,9 +58,11 @@ export default function BusinessMailPage() {
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfig>(EMPTY_SMTP_CONFIG);
   const [smtpModalOpen, setSmtpModalOpen] = useState(false);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const syncingRef = useRef(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -74,6 +76,9 @@ export default function BusinessMailPage() {
 
   const loadHealthAndInbox = useCallback(
     async (folder: FolderId = "inbox", showSyncToast = false) => {
+      if (syncingRef.current) return;
+      syncingRef.current = true;
+      setIsSyncing(true);
       try {
         const [sessionRes, healthRes, inboxRes] = await Promise.all([
           fetch("/api/auth/session"),
@@ -159,6 +164,8 @@ export default function BusinessMailPage() {
       } catch {
         if (showSyncToast) showToast("Network error while syncing inbox");
       } finally {
+        syncingRef.current = false;
+        setIsSyncing(false);
         setLoadingInbox(false);
       }
     },
@@ -171,6 +178,27 @@ export default function BusinessMailPage() {
     }, 0);
     return () => clearTimeout(timer);
   }, [activeFolder, loadHealthAndInbox]);
+
+  // Live background auto-sync every 15s + on tab focus/visibility change
+  useEffect(() => {
+    if (!loggedInEmail) return;
+
+    const syncIfVisible = () => {
+      if (document.visibilityState === "visible") {
+        void loadHealthAndInbox(activeFolder, false);
+      }
+    };
+
+    const intervalId = setInterval(syncIfVisible, 15000);
+    window.addEventListener("focus", syncIfVisible);
+    document.addEventListener("visibilitychange", syncIfVisible);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener("focus", syncIfVisible);
+      document.removeEventListener("visibilitychange", syncIfVisible);
+    };
+  }, [loggedInEmail, activeFolder, loadHealthAndInbox]);
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
@@ -505,7 +533,7 @@ export default function BusinessMailPage() {
   return (
     <motion.div
       variants={pageVariants}
-      initial="initial"
+      initial={false}
       animate="animate"
       className="h-screen w-screen flex flex-col bg-[#f8f8f6] overflow-hidden"
     >
@@ -566,6 +594,8 @@ export default function BusinessMailPage() {
                   setComposeDraft({});
                   setComposeOpen(true);
                 }}
+                isSyncing={isSyncing}
+                isLive={Boolean(loggedInEmail)}
                 splitPane={splitPane}
                 onToggleSplitPane={() => setSplitPane((v) => !v)}
               />

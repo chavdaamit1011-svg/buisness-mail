@@ -7,9 +7,12 @@ export const metadata: Metadata = {
   description:
     "Enterprise business email client for Kalpit Evolution with live IMAP/SMTP and Amazon SES delivery.",
   icons: {
-    icon: "/icon.png",
-    shortcut: "/icon.png",
-    apple: "/icon.png",
+    icon: [
+      { url: "/favicon.png?v=2", type: "image/png" },
+      { url: "/favicon.ico?v=2", sizes: "any" },
+    ],
+    shortcut: "/favicon.ico?v=2",
+    apple: "/favicon.png?v=2",
   },
 };
 

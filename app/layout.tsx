@@ -7,7 +7,9 @@ export const metadata: Metadata = {
   description:
     "Enterprise business email client for Kalpit Evolution with live IMAP/SMTP and Amazon SES delivery.",
   icons: {
-    icon: "/logo.webp",
+    icon: "/icon.png",
+    shortcut: "/icon.png",
+    apple: "/icon.png",
   },
 };
 

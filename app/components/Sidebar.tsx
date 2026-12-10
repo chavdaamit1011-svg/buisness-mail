@@ -103,7 +103,6 @@ export default function Sidebar({
                   key={item.id}
                   content={item.label}
                   side="right"
-                  disabled={!collapsed}
                   className={collapsed ? "w-full justify-center" : "w-full"}
                 >
                   <motion.button

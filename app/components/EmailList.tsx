@@ -230,10 +230,8 @@ export default function EmailList({
             const isActive = activeEmailId === email.id;
 
             return (
-              <motion.div
+              <div
                 key={email.id}
-                whileHover={{ x: 2 }}
-                transition={{ duration: 0.12 }}
                 onClick={() => onOpenEmail(email.id)}
                 className={`group flex items-center gap-2 sm:gap-3 px-3 py-2.5 cursor-pointer transition-colors relative ${
                   isActive
@@ -385,7 +383,7 @@ export default function EmailList({
                     </Tooltip>
                   </div>
                 </div>
-              </motion.div>
+              </div>
             );
           })
         )}

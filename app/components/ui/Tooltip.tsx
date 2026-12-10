@@ -9,6 +9,7 @@ export type TooltipSide = "top" | "bottom" | "left" | "right";
 interface TooltipProps {
   content: string;
   side?: TooltipSide;
+  disabled?: boolean;
   children: React.ReactNode;
   className?: string;
 }
@@ -16,6 +17,7 @@ interface TooltipProps {
 export default function Tooltip({
   content,
   side = "bottom",
+  disabled = false,
   children,
   className = "",
 }: TooltipProps) {
@@ -26,7 +28,7 @@ export default function Tooltip({
     left: 0,
   });
 
-  if (!content) {
+  if (!content || disabled) {
     return <>{children}</>;
   }
 

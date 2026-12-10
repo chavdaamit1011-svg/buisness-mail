@@ -90,7 +90,7 @@ export default function Sidebar({
         </div>
 
         {/* Scrollable Folders & Labels */}
-        <div className="flex flex-col gap-4 overflow-y-auto py-1 flex-1">
+        <div className="flex flex-col gap-4 overflow-y-auto py-1.5 pl-0.5 pr-2 flex-1">
           {/* Primary Folders with Framer Motion layoutId */}
           <nav className="flex flex-col gap-1">
             {FOLDER_ITEMS.map((item) => {
@@ -103,6 +103,7 @@ export default function Sidebar({
                   key={item.id}
                   content={item.label}
                   side="right"
+                  disabled={!collapsed}
                   className={collapsed ? "w-full justify-center" : "w-full"}
                 >
                   <motion.button

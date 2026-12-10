@@ -34,16 +34,57 @@ function createImapClient(creds: ImapCredentials) {
   });
 }
 
+function decodeQuotedPrintable(input: string): string {
+  const unwrapped = input.replace(/=\r?\n/g, "");
+  const bytes: number[] = [];
+  for (let i = 0; i < unwrapped.length; i++) {
+    if (
+      unwrapped[i] === "=" &&
+      i + 2 < unwrapped.length &&
+      /^[0-9A-Fa-f]{2}$/.test(unwrapped.slice(i + 1, i + 3))
+    ) {
+      bytes.push(parseInt(unwrapped.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      const chunk = Buffer.from(unwrapped[i], "utf8");
+      for (const b of chunk) bytes.push(b);
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+function decodeTransferEncoding(rawBody: string, encodingHeader: string): string {
+  const enc = encodingHeader.toLowerCase();
+  if (enc.includes("quoted-printable")) {
+    return decodeQuotedPrintable(rawBody);
+  }
+  if (enc.includes("base64")) {
+    try {
+      return Buffer.from(rawBody.replace(/\s+/g, ""), "base64").toString("utf8");
+    } catch {
+      return rawBody;
+    }
+  }
+  return rawBody;
+}
+
 function extractBodyFromRaw(raw: string): string {
   const splitIdx = raw.search(/\r?\n\r?\n/);
   if (splitIdx === -1) return raw.trim();
+  const topHeaders = raw.slice(0, splitIdx);
   let body = raw.slice(splitIdx).trim();
 
   const plainMatch = body.match(
-    /Content-Type:\s*text\/plain[^\r\n]*[\r\n]+(?:Content-Transfer-Encoding:[^\r\n]*[\r\n]+)?[\r\n]+([\s\S]*?)(?:\r?\n--|\s*$)/i
+    /Content-Type:\s*text\/plain[^\r\n]*([\r\n]+(?:(?!\r?\n\r?\n)[\s\S])*?)\r?\n\r?\n([\s\S]*?)(?:\r?\n--|\s*$)/i
   );
-  if (plainMatch && plainMatch[1]) {
-    body = plainMatch[1].trim();
+  if (plainMatch && plainMatch[2]) {
+    const partHeaders = plainMatch[1] || "";
+    body = decodeTransferEncoding(plainMatch[2].trim(), partHeaders);
+  } else {
+    const encMatch = topHeaders.match(/Content-Transfer-Encoding:\s*([^\r\n]+)/i);
+    if (encMatch && encMatch[1]) {
+      body = decodeTransferEncoding(body, encMatch[1]);
+    }
   }
 
   if (/<[a-z][\s\S]*>/i.test(body)) {

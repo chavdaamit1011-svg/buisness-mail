@@ -1,6 +1,6 @@
+import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
-import MailWorkspace from "../components/MailWorkspace";
-import { FolderId } from "../types/mail";
+import { FolderId } from "../../types/mail";
 
 const VALID_FOLDERS: FolderId[] = [
   "inbox",
@@ -16,7 +16,7 @@ export function generateStaticParams() {
   return VALID_FOLDERS.map((folder) => ({ folder }));
 }
 
-export default async function FolderPage({
+async function FolderValidator({
   params,
 }: {
   params: Promise<{ folder: string }>;
@@ -25,5 +25,17 @@ export default async function FolderPage({
   if (!VALID_FOLDERS.includes(folder as FolderId)) {
     notFound();
   }
-  return <MailWorkspace initialFolder={folder as FolderId} />;
+  return null;
+}
+
+export default function FolderPage({
+  params,
+}: {
+  params: Promise<{ folder: string }>;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <FolderValidator params={params} />
+    </Suspense>
+  );
 }

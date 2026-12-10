@@ -1,5 +1,6 @@
+import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
-import AdminWorkspace, { AdminTab } from "../../components/AdminWorkspace";
+import type { AdminTab } from "../../components/AdminWorkspace";
 
 const VALID_TABS: AdminTab[] = ["dashboard", "domains", "mailboxes", "reports"];
 
@@ -7,7 +8,7 @@ export function generateStaticParams() {
   return VALID_TABS.map((tab) => ({ tab }));
 }
 
-export default async function AdminTabPage({
+async function AdminTabValidator({
   params,
 }: {
   params: Promise<{ tab: string }>;
@@ -16,5 +17,17 @@ export default async function AdminTabPage({
   if (!VALID_TABS.includes(tab as AdminTab)) {
     notFound();
   }
-  return <AdminWorkspace initialTab={tab as AdminTab} />;
+  return null;
+}
+
+export default function AdminTabPage({
+  params,
+}: {
+  params: Promise<{ tab: string }>;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <AdminTabValidator params={params} />
+    </Suspense>
+  );
 }

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Globe,
@@ -99,37 +100,25 @@ const ADMIN_TABS: {
   { id: "reports", label: "Spam & Reports", icon: AlertOctagon },
 ];
 
+const VALID_TABS: AdminTab[] = ["dashboard", "domains", "mailboxes", "reports"];
+
 export default function AdminWorkspace({
   initialTab = "dashboard",
 }: {
   initialTab?: AdminTab;
 }) {
+  const router = useRouter();
+  const params = useParams<{ tab?: string }>();
   const [mounted, setMounted] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+  const activeTab: AdminTab = VALID_TABS.includes(params?.tab as AdminTab)
+    ? (params.tab as AdminTab)
+    : initialTab;
   const [refreshing, setRefreshing] = useState(false);
 
   const selectTab = (tab: AdminTab) => {
-    setActiveTab(tab);
-    if (
-      typeof window !== "undefined" &&
-      window.location.pathname !== `/admin/${tab}`
-    ) {
-      window.history.pushState(null, "", `/admin/${tab}`);
-    }
+    router.push(`/admin/${tab}`);
   };
-
-  useEffect(() => {
-    const onPopState = () => {
-      const seg = window.location.pathname.replace(/^\/admin\/?/, "").split("/")[0];
-      const valid: AdminTab[] = ["dashboard", "domains", "mailboxes", "reports"];
-      if (valid.includes(seg as AdminTab)) {
-        setActiveTab(seg as AdminTab);
-      }
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
 
   const [health, setHealth] = useState<HealthData | null>(null);
   const [domains, setDomains] = useState<DomainRow[]>([]);

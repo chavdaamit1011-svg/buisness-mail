@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import TopBar from "./TopBar";
 import Sidebar from "./Sidebar";
@@ -74,11 +75,23 @@ function mapImapMessages(
   });
 }
 
+const VALID_FOLDERS: FolderId[] = [
+  "inbox",
+  "starred",
+  "snoozed",
+  "sent",
+  "drafts",
+  "spam",
+  "trash",
+];
+
 export default function MailWorkspace({
   initialFolder = "inbox",
 }: {
   initialFolder?: FolderId;
 }) {
+  const router = useRouter();
+  const params = useParams<{ folder?: string }>();
   const [mounted, setMounted] = useState(false);
   const [emails, setEmails] = useState<EmailMessage[]>([]);
 
@@ -89,7 +102,9 @@ export default function MailWorkspace({
   const [labels] = useState<BusinessLabel[]>([]);
   const [loadedFolders, setLoadedFolders] = useState<Record<string, boolean>>({});
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [activeFolder, setActiveFolder] = useState<FolderId>(initialFolder);
+  const activeFolder: FolderId = VALID_FOLDERS.includes(params?.folder as FolderId)
+    ? (params.folder as FolderId)
+    : initialFolder;
   const [activeCategory, setActiveCategory] = useState<CategoryTab>("primary");
   const [activeLabel, setActiveLabel] = useState<string | null>(null);
 
@@ -416,33 +431,10 @@ export default function MailWorkspace({
 
   const handleSelectFolder = (folder: FolderId) => {
     setActiveLabel(null);
-    setActiveFolder(folder);
     setSelectedIds([]);
     if (!splitPane) setActiveEmailId(null);
-    if (typeof window !== "undefined" && window.location.pathname !== `/${folder}`) {
-      window.history.pushState(null, "", `/${folder}`);
-    }
+    router.push(`/${folder}`);
   };
-
-  useEffect(() => {
-    const onPopState = () => {
-      const seg = window.location.pathname.replace(/^\//, "").split("/")[0];
-      const valid: FolderId[] = [
-        "inbox",
-        "starred",
-        "snoozed",
-        "sent",
-        "drafts",
-        "spam",
-        "trash",
-      ];
-      if (valid.includes(seg as FolderId)) {
-        setActiveFolder(seg as FolderId);
-      }
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
 
   const handleSelectLabel = (labelId: string) => {
     setActiveLabel(labelId);

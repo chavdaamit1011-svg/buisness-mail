@@ -70,8 +70,8 @@ async function resolveFolderPath(
   const candidates: Record<string, string[]> = {
     sent: ["sent items", "sent", "sent messages"],
     drafts: ["drafts", "draft"],
-    spam: ["junk", "spam", "junk e-mail"],
-    trash: ["trash", "deleted items", "deleted"],
+    spam: ["junk mail", "junk", "spam", "junk e-mail"],
+    trash: ["deleted items", "trash", "deleted"],
     snoozed: ["archive", "snoozed"],
   };
 

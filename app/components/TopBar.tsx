@@ -9,7 +9,6 @@ import {
   SlidersHorizontal,
   Settings,
   X,
-  Building2,
   Shield,
   LogIn,
   LogOut,
@@ -212,14 +211,13 @@ export default function TopBar({
 
         {/* Business Account Badge */}
         <Tooltip content={loggedInEmail || "Not signed in"} side="bottom">
-          <div className="ml-1 flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-white border border-[#e5e7e2]">
+          <div className="ml-1 flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-white border border-[#e5e7e2]">
             <div className="w-7 h-7 rounded-full bg-[#003298] text-white flex items-center justify-center text-xs font-semibold">
               {(loggedInEmail?.[0] || "K").toUpperCase()}
             </div>
-            <div className="hidden xl:flex items-center gap-1 text-xs font-medium text-[#181c1a] max-w-[160px] truncate">
-              <Building2 className="w-3.5 h-3.5 text-[#046638] shrink-0" />
-              <span className="truncate">{loggedInEmail || "Guest"}</span>
-            </div>
+            <span className="hidden xl:inline text-xs font-medium text-[#181c1a] max-w-[160px] truncate">
+              {loggedInEmail || "Guest"}
+            </span>
           </div>
         </Tooltip>
       </div>

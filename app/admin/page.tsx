@@ -12,8 +12,14 @@ import {
   ArrowLeft,
   ShieldCheck,
   Database,
+  AlertOctagon,
+  Eye,
+  EyeOff,
+  Trash2,
+  Inbox,
 } from "lucide-react";
 import BrandLogo from "../components/ui/BrandLogo";
+import Tooltip from "../components/ui/Tooltip";
 import { hoverScaleProps, pageVariants } from "../../lib/motion";
 
 interface DomainRow {
@@ -52,6 +58,25 @@ interface HealthData {
   };
 }
 
+interface ReportItem {
+  id: string;
+  source: "imap-spam" | "imap-bounce" | "db-log";
+  uid?: number;
+  folder?: string;
+  type: "spam" | "bounce" | "failed" | "sent";
+  sender: string;
+  recipient: string;
+  subject: string;
+  snippet: string;
+  timestamp: string;
+}
+
+interface ReportSummary {
+  spamCount: number;
+  bounceCount: number;
+  sentCount: number;
+}
+
 export default function AdminPortalPage() {
   const [mounted, setMounted] = useState(false);
   const [health, setHealth] = useState<HealthData | null>(null);
@@ -68,19 +93,30 @@ export default function AdminPortalPage() {
 
   const [userEmail, setUserEmail] = useState("");
   const [userPassword, setUserPassword] = useState("");
+  const [showUserPassword, setShowUserPassword] = useState(false);
   const [userDisplayName, setUserDisplayName] = useState("");
   const [userQuotaMb, setUserQuotaMb] = useState(5120);
   const [userRole, setUserRole] = useState<"user" | "admin">("user");
+
+  const [reports, setReports] = useState<ReportItem[]>([]);
+  const [reportSummary, setReportSummary] = useState<ReportSummary>({
+    spamCount: 0,
+    bounceCount: 0,
+    sentCount: 0,
+  });
+  const [reportFilter, setReportFilter] = useState<"all" | "spam" | "bounce">("all");
+  const [reportAuth, setReportAuth] = useState(false);
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
-      const [hRes, dRes, uRes] = await Promise.all([
+      const [hRes, dRes, uRes, rRes] = await Promise.all([
         fetch("/api/health"),
         fetch("/api/domains"),
         fetch("/api/users"),
+        fetch("/api/admin/reports"),
       ]);
       if (hRes.ok) setHealth(await hRes.json());
       if (dRes.ok) {
@@ -91,10 +127,44 @@ export default function AdminPortalPage() {
         const u = await uRes.json();
         setUsers(u.users || []);
       }
+      if (rRes.ok) {
+        const r = await rRes.json();
+        setReports(r.reports || []);
+        if (r.summary) setReportSummary(r.summary);
+        setReportAuth(Boolean(r.authenticated));
+      }
     } catch {
       setErrorMsg("Failed to load admin data.");
     }
   }, []);
+
+  const handleReportAction = async (
+    item: ReportItem,
+    action: "trash" | "archive"
+  ) => {
+    if (!item.uid || !item.folder) return;
+    try {
+      const res = await fetch("/api/mail/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          folder: item.folder,
+          uids: [String(item.uid)],
+          action,
+        }),
+      });
+      if (res.ok) {
+        setReports((prev) => prev.filter((r) => r.id !== item.id));
+        setStatusMsg(
+          action === "trash"
+            ? "Report deleted from mail server."
+            : "Message moved out of Spam."
+        );
+      }
+    } catch {
+      setErrorMsg("Failed to update message on server.");
+    }
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -384,23 +454,59 @@ export default function AdminPortalPage() {
             </div>
 
             <form onSubmit={handleCreateUser} className="space-y-3">
+              {domains.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-[#5a655e]">Quick domain:</span>
+                  {domains.map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => {
+                        const local = (userEmail.split("@")[0] || "user").trim();
+                        setUserEmail(`${local}@${d.name}`);
+                      }}
+                      className="px-2 py-0.5 rounded-full bg-[#f2f3ef] hover:bg-[#003298]/10 text-[#003298] font-medium cursor-pointer transition-colors"
+                    >
+                      @{d.name}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="email"
                   required
                   value={userEmail}
                   onChange={(e) => setUserEmail(e.target.value)}
-                  placeholder="user@yourdomain.com"
-                  className="px-3 py-2 text-sm rounded-xl border border-[#dadce0] focus:border-[#1a73e8] focus:outline-none"
+                  placeholder="user@kalpitevolution.in"
+                  className="px-3 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
                 />
-                <input
-                  type="password"
-                  required
-                  value={userPassword}
-                  onChange={(e) => setUserPassword(e.target.value)}
-                  placeholder="Password (min 6 chars)"
-                  className="px-3 py-2 text-sm rounded-xl border border-[#dadce0] focus:border-[#1a73e8] focus:outline-none"
-                />
+                <div className="flex items-center px-3 py-2 rounded-xl border border-[#e5e7e2] focus-within:border-[#003298] bg-white">
+                  <input
+                    type={showUserPassword ? "text" : "password"}
+                    required
+                    value={userPassword}
+                    onChange={(e) => setUserPassword(e.target.value)}
+                    placeholder="Password (min 6 chars)"
+                    className="w-full text-sm focus:outline-none"
+                  />
+                  <Tooltip
+                    content={showUserPassword ? "Hide password" : "Show password"}
+                    side="top"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowUserPassword((v) => !v)}
+                      className="p-1 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#003298] cursor-pointer shrink-0"
+                    >
+                      {showUserPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </Tooltip>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input
@@ -408,21 +514,21 @@ export default function AdminPortalPage() {
                   value={userDisplayName}
                   onChange={(e) => setUserDisplayName(e.target.value)}
                   placeholder="Display Name"
-                  className="px-3 py-2 text-sm rounded-xl border border-[#dadce0] focus:border-[#1a73e8] focus:outline-none"
+                  className="px-3 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
                 />
                 <input
                   type="number"
                   value={userQuotaMb}
                   onChange={(e) => setUserQuotaMb(Number(e.target.value) || 5120)}
                   placeholder="Quota (MB)"
-                  className="px-3 py-2 text-sm rounded-xl border border-[#dadce0] focus:border-[#1a73e8] focus:outline-none"
+                  className="px-3 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
                 />
                 <select
                   value={userRole}
                   onChange={(e) =>
                     setUserRole(e.target.value === "admin" ? "admin" : "user")
                   }
-                  className="px-3 py-2 text-sm rounded-xl border border-[#dadce0] bg-white focus:border-[#1a73e8] focus:outline-none"
+                  className="px-3 py-2 text-sm rounded-xl border border-[#e5e7e2] bg-white focus:border-[#003298] focus:outline-none"
                 >
                   <option value="user">User</option>
                   <option value="admin">Admin</option>
@@ -430,7 +536,7 @@ export default function AdminPortalPage() {
               </div>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-xs font-medium cursor-pointer"
+                className="px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium cursor-pointer transition-colors"
               >
                 Create Mailbox
               </button>
@@ -462,6 +568,146 @@ export default function AdminPortalPage() {
             </div>
           </section>
         </div>
+
+        {/* Spam, Bounce & Delivery Reports */}
+        <section className="bg-white rounded-3xl border border-[#e5e7e2] shadow-xs p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertOctagon className="w-4 h-4 text-[#4a007e]" />
+              <div>
+                <h2 className="text-sm font-semibold text-[#181c1a]">
+                  Spam, Bounce & Delivery Reports
+                </h2>
+                <p className="text-[11px] text-[#5a655e]">
+                  {reportAuth
+                    ? "Showing live Spam, Bounce & Delivery logs"
+                    : "Showing database mail logs (sign in on Webmail for live IMAP Spam/Bounce reports)"}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#4a007e]/10 text-[#4a007e]">
+                Spam: {reportSummary.spamCount}
+              </span>
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#003298]/10 text-[#003298]">
+                Bounces: {reportSummary.bounceCount}
+              </span>
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#046638]/10 text-[#046638]">
+                Sent Logs: {reportSummary.sentCount}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {(["all", "spam", "bounce"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setReportFilter(f)}
+                className={`px-3 py-1 rounded-full text-xs font-medium capitalize cursor-pointer transition-colors ${
+                  reportFilter === f
+                    ? "bg-[#003298] text-white"
+                    : "bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a]"
+                }`}
+              >
+                {f === "all" ? "All Reports" : f === "spam" ? "Spam" : "Bounces & Failures"}
+              </button>
+            ))}
+          </div>
+
+          <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl max-h-80 overflow-y-auto">
+            {reports.filter((r) =>
+              reportFilter === "all"
+                ? true
+                : reportFilter === "spam"
+                ? r.type === "spam"
+                : r.type === "bounce" || r.type === "failed"
+            ).length === 0 ? (
+              <p className="p-6 text-center text-xs text-[#5a655e]">
+                No spam or bounce reports found.
+              </p>
+            ) : (
+              reports
+                .filter((r) =>
+                  reportFilter === "all"
+                    ? true
+                    : reportFilter === "spam"
+                    ? r.type === "spam"
+                    : r.type === "bounce" || r.type === "failed"
+                )
+                .map((r) => (
+                  <div
+                    key={r.id}
+                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs hover:bg-[#f8f8f6] transition-colors"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
+                            r.type === "spam"
+                              ? "bg-[#4a007e]/10 text-[#4a007e]"
+                              : r.type === "bounce" || r.type === "failed"
+                              ? "bg-[#003298]/10 text-[#003298]"
+                              : "bg-[#046638]/10 text-[#046638]"
+                          }`}
+                        >
+                          {r.type}
+                        </span>
+                        <span className="font-semibold text-[#181c1a] truncate">
+                          {r.subject}
+                        </span>
+                      </div>
+                      <p className="text-[#5a655e] truncate">
+                        From: <strong className="text-[#181c1a]">{r.sender}</strong> → To:{" "}
+                        {r.recipient}
+                      </p>
+                      <p className="text-[11px] text-[#5a655e] truncate">
+                        {r.snippet}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] text-[#5a655e]">
+                        {r.timestamp
+                          ? new Date(r.timestamp).toLocaleString([], {
+                              month: "short",
+                              day: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : ""}
+                      </span>
+                      {r.uid && r.folder && (
+                        <>
+                          {r.type === "spam" && (
+                            <Tooltip content="Move out of Spam" side="top">
+                              <button
+                                type="button"
+                                onClick={() => handleReportAction(r, "archive")}
+                                className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#046638] cursor-pointer"
+                              >
+                                <Inbox className="w-3.5 h-3.5" />
+                              </button>
+                            </Tooltip>
+                          )}
+                          <Tooltip content="Delete" side="top">
+                            <button
+                              type="button"
+                              onClick={() => handleReportAction(r, "trash")}
+                              className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </Tooltip>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))
+            )}
+          </div>
+        </section>
       </motion.main>
     </div>
   );

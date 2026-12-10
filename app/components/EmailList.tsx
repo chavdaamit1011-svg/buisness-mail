@@ -276,7 +276,7 @@ export default function EmailList({
               <div
                 key={email.id}
                 onClick={() => onOpenEmail(email.id)}
-                className={`group flex items-center gap-2.5 sm:gap-3.5 px-3.5 py-3 rounded-2xl border cursor-pointer transition-all relative ${
+                className={`group flex items-center gap-2.5 sm:gap-3.5 px-3.5 py-3 rounded-2xl border cursor-pointer transition-[background-color,border-color,box-shadow] duration-150 ease-out relative ${
                   isActive
                     ? "bg-[#003298]/7 border-[#003298]/30 shadow-[0_4px_16px_rgba(0,50,152,0.08)]"
                     : isSelected
@@ -375,14 +375,14 @@ export default function EmailList({
                   </p>
                 </div>
 
-                {/* Attachment Icon + Timestamp + Hover Actions */}
-                <div className="flex items-center gap-2 shrink-0 ml-2">
+                {/* Attachment Icon + Smooth Crossfade Timestamp / Hover Actions */}
+                <div className="relative flex items-center justify-end gap-2 shrink-0 ml-2 min-w-[116px] h-7">
                   {email.attachments && email.attachments.length > 0 && (
-                    <Paperclip className="w-3.5 h-3.5 text-[#046638]" />
+                    <Paperclip className="w-3.5 h-3.5 text-[#046638] shrink-0" />
                   )}
 
                   <span
-                    className={`text-xs whitespace-nowrap group-hover:hidden ${
+                    className={`text-xs whitespace-nowrap transition-opacity duration-150 group-hover:opacity-0 group-hover:pointer-events-none ${
                       email.isRead
                         ? "text-[#5a655e] font-normal"
                         : "text-[#003298] font-semibold"
@@ -392,7 +392,7 @@ export default function EmailList({
                   </span>
 
                   <div
-                    className="hidden group-hover:flex items-center gap-0.5 bg-white/90 px-1 py-0.5 rounded-xl border border-[#e5e7e2] shadow-xs"
+                    className="absolute right-0 flex items-center gap-0.5 bg-white/95 px-1 py-0.5 rounded-xl border border-[#e5e7e2] shadow-xs opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity duration-150"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <Tooltip content="Archive" side="top">

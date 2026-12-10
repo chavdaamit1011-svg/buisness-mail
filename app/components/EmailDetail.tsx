@@ -439,9 +439,29 @@ export default function EmailDetail({
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs text-[#5a655e] whitespace-nowrap shrink-0">
-                    {msg.timestamp}
-                  </span>
+                  <div
+                    className="flex items-center gap-2 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="text-xs text-[#5a655e] whitespace-nowrap">
+                      {msg.timestamp}
+                    </span>
+                    <Tooltip content={msg.isStarred ? "Unstar" : "Star"} side="top">
+                      <button
+                        type="button"
+                        onClick={() => onToggleStar(msg.id)}
+                        className="p-1 rounded-full hover:bg-[#e5e7e2]/70 cursor-pointer"
+                      >
+                        <Star
+                          className={`w-3.5 h-3.5 ${
+                            msg.isStarred
+                              ? "fill-[#4a007e] text-[#4a007e]"
+                              : "text-[#5a655e]/60"
+                          }`}
+                        />
+                      </button>
+                    </Tooltip>
+                  </div>
                 </div>
               );
             }
@@ -489,10 +509,39 @@ export default function EmailDetail({
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-end gap-1.5">
-                    <span className="text-xs text-[#5a655e]">
-                      {msg.timestamp}
-                    </span>
+                  <div
+                    className="flex flex-col items-end gap-1.5 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs text-[#5a655e] whitespace-nowrap mr-1">
+                        {msg.timestamp}
+                      </span>
+                      <Tooltip content={msg.isStarred ? "Unstar" : "Star"} side="top">
+                        <button
+                          type="button"
+                          onClick={() => onToggleStar(msg.id)}
+                          className="p-1.5 rounded-full hover:bg-[#f2f3ef] cursor-pointer transition-colors"
+                        >
+                          <Star
+                            className={`w-3.5 h-3.5 ${
+                              msg.isStarred
+                                ? "fill-[#4a007e] text-[#4a007e]"
+                                : "text-[#5a655e]/65"
+                            }`}
+                          />
+                        </button>
+                      </Tooltip>
+                      <Tooltip content="Reply" side="top">
+                        <button
+                          type="button"
+                          onClick={() => openInlineComposer("reply")}
+                          className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer transition-colors"
+                        >
+                          <Reply className="w-3.5 h-3.5" />
+                        </button>
+                      </Tooltip>
+                    </div>
                     {sec && (
                       <div
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium ${

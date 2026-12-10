@@ -45,29 +45,33 @@ function mapImapMessages(
   folder: FolderId
 ): EmailMessage[] {
   const mappedFolder: FolderId = folder === "starred" ? "inbox" : folder;
-  return messages.map((m) => ({
-    id: `imap-${mappedFolder}-${m.uid}`,
-    senderName: m.fromName || m.from || "Unknown",
-    senderEmail: m.from,
-    recipientEmail: m.to,
-    subject: m.subject,
-    snippet: m.snippet,
-    body: m.body,
-    timestamp: m.date
-      ? new Date(m.date).toLocaleString([], {
-          month: "short",
-          day: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : "",
-    folder: mappedFolder,
-    category: "primary",
-    isRead: m.seen,
-    isStarred: folder === "starred" ? true : m.flagged,
-    isImportant: false,
-    labels: [],
-  }));
+  return messages.map((m) => {
+    const parsedTime = m.date ? new Date(m.date).getTime() : 0;
+    return {
+      id: `imap-${mappedFolder}-${m.uid}`,
+      senderName: m.fromName || m.from || "Unknown",
+      senderEmail: m.from,
+      recipientEmail: m.to,
+      subject: m.subject,
+      snippet: m.snippet,
+      body: m.body,
+      timestamp: m.date
+        ? new Date(m.date).toLocaleString([], {
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "",
+      dateMs: Number.isNaN(parsedTime) ? 0 : parsedTime,
+      folder: mappedFolder,
+      category: "primary",
+      isRead: m.seen,
+      isStarred: folder === "starred" ? true : m.flagged,
+      isImportant: false,
+      labels: [],
+    };
+  });
 }
 
 export default function BusinessMailPage() {
@@ -403,7 +407,7 @@ export default function BusinessMailPage() {
           m.folder !== "spam" &&
           normalizeThreadSubject(m.subject) === key
       )
-      .reverse();
+      .sort((a, b) => (a.dateMs || 0) - (b.dateMs || 0));
   }, [emails, activeEmail]);
 
   const handleSelectFolder = (folder: FolderId) => {
@@ -554,6 +558,7 @@ export default function BusinessMailPage() {
         type: a.contentType,
       })),
       timestamp: "Just now",
+      dateMs: Date.now(),
       folder: "sent",
       category: "primary",
       isRead: true,

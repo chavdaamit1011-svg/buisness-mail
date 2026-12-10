@@ -35,6 +35,7 @@ export interface EmailMessage {
   snippet: string;
   body: string;
   timestamp: string;
+  dateMs?: number;
   folder: FolderId;
   category: CategoryTab;
   isRead: boolean;

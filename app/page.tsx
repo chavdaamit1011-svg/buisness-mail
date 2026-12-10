@@ -721,6 +721,10 @@ export default function BusinessMailPage() {
                       attachments: payload.attachments,
                     });
                   }}
+                  onFilterSender={(senderEmail) => {
+                    setSearchQuery(senderEmail);
+                    setActiveEmailId(null);
+                  }}
                   onDownloadAttachment={(fileName) =>
                     showToast(`Downloading ${fileName}...`)
                   }

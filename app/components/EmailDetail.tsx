@@ -24,6 +24,9 @@ import {
   Undo2,
   Redo2,
   X,
+  Smile,
+  MoreVertical,
+  Filter,
 } from "lucide-react";
 import { BusinessLabel, EmailMessage } from "../types/mail";
 import { OutgoingAttachment } from "./ComposeModal";
@@ -49,9 +52,12 @@ interface EmailDetailProps {
   onArchive: (id: string) => void;
   onMarkUnread: (id: string) => void;
   onSendReply: (payload: InlineSendPayload) => Promise<void>;
+  onFilterSender?: (senderEmail: string) => void;
   onDownloadAttachment: (fileName: string) => void;
   isSplitPane: boolean;
 }
+
+const REACTION_EMOJIS = ["👍", "❤️", "😆", "🎉", "🙏", "🔥"];
 
 interface ParsedBody {
   main: string;
@@ -137,6 +143,7 @@ export default function EmailDetail({
   onArchive,
   onMarkUnread,
   onSendReply,
+  onFilterSender,
   onDownloadAttachment,
   isSplitPane,
 }: EmailDetailProps) {
@@ -150,6 +157,9 @@ export default function EmailDetail({
 
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [shownQuotes, setShownQuotes] = useState<Record<string, boolean>>({});
+  const [emojiMenuForId, setEmojiMenuForId] = useState<string | null>(null);
+  const [moreMenuForId, setMoreMenuForId] = useState<string | null>(null);
+  const [reactionsByMsg, setReactionsByMsg] = useState<Record<string, Record<string, number>>>({});
 
   // Inline Reply / Forward composer state
   const [composeMode, setComposeMode] = useState<"reply" | "forward" | null>(null);
@@ -191,6 +201,35 @@ export default function EmailDetail({
       ...prev,
       [id]: !prev[id],
     }));
+  };
+
+  const handleReact = async (msg: EmailMessage, emoji: string) => {
+    setEmojiMenuForId(null);
+    setReactionsByMsg((prev) => {
+      const current = prev[msg.id] || {};
+      const nextCount = (current[emoji] || 0) + 1;
+      return {
+        ...prev,
+        [msg.id]: { ...current, [emoji]: nextCount },
+      };
+    });
+
+    const target =
+      msg.folder === "sent" ? msg.recipientEmail : msg.senderEmail;
+    const subject = msg.subject.startsWith("Re:")
+      ? msg.subject
+      : `Re: ${msg.subject}`;
+    try {
+      await onSendReply({
+        to: target,
+        subject,
+        body: `${emoji} Reacted via KalpitMail\n\nOn ${msg.timestamp}, ${msg.senderName} <${msg.senderEmail}> wrote:\n> ${msg.snippet}`,
+        html: `<p style="font-size:15px;">${emoji} <strong>Reacted via KalpitMail</strong></p><blockquote style="border-left:2px solid #d5d9d2;padding-left:10px;color:#5a655e;">${msg.snippet}</blockquote>`,
+        attachments: [],
+      });
+    } catch {
+      // Optimistic badge remains visible; error toast handled by parent if needed
+    }
   };
 
   const openInlineComposer = (mode: "reply" | "forward") => {
@@ -532,6 +571,45 @@ export default function EmailDetail({
                           />
                         </button>
                       </Tooltip>
+                      <Tooltip content="Add reaction" side="top">
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMoreMenuForId(null);
+                              setEmojiMenuForId((prev) =>
+                                prev === msg.id ? null : msg.id
+                              );
+                            }}
+                            className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#4a007e] cursor-pointer transition-colors"
+                          >
+                            <Smile className="w-3.5 h-3.5" />
+                          </button>
+
+                          <AnimatePresence>
+                            {emojiMenuForId === msg.id && (
+                              <motion.div
+                                initial={{ opacity: 0, scale: 0.92, y: -4 }}
+                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.94, y: -4 }}
+                                transition={{ duration: 0.14 }}
+                                className="absolute right-0 top-9 z-40 flex items-center gap-1 px-2 py-1.5 rounded-full bg-white border border-[#e5e7e2] shadow-xl"
+                              >
+                                {REACTION_EMOJIS.map((emoji) => (
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    onClick={() => handleReact(msg, emoji)}
+                                    className="w-7 h-7 rounded-full hover:bg-[#f2f3ef] hover:scale-115 transition-transform flex items-center justify-center text-base cursor-pointer"
+                                  >
+                                    {emoji}
+                                  </button>
+                                ))}
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
+                      </Tooltip>
                       <Tooltip content="Reply" side="top">
                         <button
                           type="button"
@@ -540,6 +618,107 @@ export default function EmailDetail({
                         >
                           <Reply className="w-3.5 h-3.5" />
                         </button>
+                      </Tooltip>
+                      <Tooltip content="More actions" side="top">
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEmojiMenuForId(null);
+                              setMoreMenuForId((prev) =>
+                                prev === msg.id ? null : msg.id
+                              );
+                            }}
+                            className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a] cursor-pointer transition-colors"
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+
+                          <AnimatePresence>
+                            {moreMenuForId === msg.id && (
+                              <motion.div
+                                initial={{ opacity: 0, scale: 0.95, y: -6 }}
+                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.95, y: -6 }}
+                                transition={{ duration: 0.15 }}
+                                className="absolute right-0 top-9 z-40 w-52 py-1.5 rounded-2xl bg-white border border-[#e5e7e2] shadow-xl text-xs text-[#181c1a]"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMoreMenuForId(null);
+                                    openInlineComposer("reply");
+                                  }}
+                                  className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                >
+                                  <Reply className="w-3.5 h-3.5 text-[#003298]" />
+                                  <span>Reply</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMoreMenuForId(null);
+                                    openInlineComposer("forward");
+                                  }}
+                                  className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                >
+                                  <Forward className="w-3.5 h-3.5 text-[#4a007e]" />
+                                  <span>Forward</span>
+                                </button>
+                                <div className="my-1 border-t border-[#f2f3ef]" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMoreMenuForId(null);
+                                    onDelete(msg.id);
+                                  }}
+                                  className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-[#4a007e]" />
+                                  <span>Delete this message</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMoreMenuForId(null);
+                                    onMarkUnread(msg.id);
+                                  }}
+                                  className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                >
+                                  <Mail className="w-3.5 h-3.5 text-[#003298]" />
+                                  <span>Mark as unread</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMoreMenuForId(null);
+                                    onArchive(msg.id);
+                                  }}
+                                  className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                >
+                                  <Archive className="w-3.5 h-3.5 text-[#046638]" />
+                                  <span>Archive</span>
+                                </button>
+                                {onFilterSender && (
+                                  <>
+                                    <div className="my-1 border-t border-[#f2f3ef]" />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setMoreMenuForId(null);
+                                        onFilterSender(msg.senderEmail);
+                                      }}
+                                      className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                    >
+                                      <Filter className="w-3.5 h-3.5 text-[#5a655e]" />
+                                      <span>Filter messages like this</span>
+                                    </button>
+                                  </>
+                                )}
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
                       </Tooltip>
                     </div>
                     {sec && (
@@ -568,6 +747,24 @@ export default function EmailDetail({
                 <div className="pt-4 text-[14px] leading-relaxed text-[#181c1a] whitespace-pre-line">
                   {main}
                 </div>
+
+                {/* Emoji Reaction Badges */}
+                {reactionsByMsg[msg.id] &&
+                  Object.keys(reactionsByMsg[msg.id]).length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      {Object.entries(reactionsByMsg[msg.id]).map(([emoji, count]) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => handleReact(msg, emoji)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#f8f8f6] border border-[#003298]/25 hover:bg-[#003298]/10 text-xs font-semibold text-[#003298] cursor-pointer transition-colors"
+                        >
+                          <span className="text-sm leading-none">{emoji}</span>
+                          <span>{count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                 {/* Gmail-style ••• Toggle for Quoted History */}
                 {quoted && (

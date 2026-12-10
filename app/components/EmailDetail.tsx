@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -132,6 +132,18 @@ export default function EmailDetail({
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
+  const replyFormRef = useRef<HTMLFormElement | null>(null);
+
+  useEffect(() => {
+    if (!replyOpen) return;
+    const id = setTimeout(() => {
+      replyFormRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "end",
+      });
+    }, 60);
+    return () => clearTimeout(id);
+  }, [replyOpen]);
 
   const isExpanded = (id: string) =>
     expandedIds[id] !== undefined ? expandedIds[id] : id === latestId;
@@ -474,6 +486,7 @@ export default function EmailDetail({
           </div>
         ) : (
           <motion.form
+            ref={replyFormRef}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             onSubmit={handleReplySubmit}

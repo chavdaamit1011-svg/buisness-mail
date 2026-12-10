@@ -4,8 +4,9 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Lock, Mail, ArrowLeft } from "lucide-react";
+import { Lock, Mail, ArrowLeft, Eye, EyeOff } from "lucide-react";
 import BrandLogo from "../components/ui/BrandLogo";
+import Tooltip from "../components/ui/Tooltip";
 import { hoverScaleProps, pageVariants } from "../../lib/motion";
 
 export default function LoginPage() {
@@ -18,6 +19,7 @@ export default function LoginPage() {
     return () => clearTimeout(id);
   }, []);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -104,13 +106,29 @@ export default function LoginPage() {
             <div className="flex items-center px-3 py-2.5 rounded-xl border border-[#e5e7e2] focus-within:border-[#003298] bg-[#f8f8f6]/50 focus-within:bg-white transition-colors">
               <Lock className="w-4 h-4 text-[#046638] mr-2.5 shrink-0" />
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
                 className="w-full text-sm text-[#181c1a] bg-transparent focus:outline-none"
               />
+              <Tooltip
+                content={showPassword ? "Hide password" : "Show password"}
+                side="top"
+              >
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="p-1 rounded-full hover:bg-[#e5e7e2]/70 text-[#5a655e] hover:text-[#003298] transition-colors cursor-pointer ml-1.5 shrink-0"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </Tooltip>
             </div>
           </div>
 

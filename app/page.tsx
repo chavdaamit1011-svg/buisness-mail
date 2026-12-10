@@ -705,21 +705,16 @@ export default function BusinessMailPage() {
                   onDelete={(id) => handleDeleteEmails([id])}
                   onArchive={(id) => handleArchiveEmails([id])}
                   onMarkUnread={(id) => handleMarkRead([id], false)}
-                  onSendReply={async (to, subject, body) => {
+                  onSendReply={async (payload) => {
                     await dispatchEmail({
                       from: smtpConfig.username || "",
-                      to,
-                      subject,
-                      body,
+                      to: payload.to,
+                      cc: payload.cc,
+                      subject: payload.subject,
+                      body: payload.body,
+                      html: payload.html,
+                      attachments: payload.attachments,
                     });
-                  }}
-                  onForward={(email) => {
-                    setComposeDraft({
-                      to: "",
-                      subject: `Fwd: ${email.subject}`,
-                      body: `\n\n---------- Forwarded message ---------\nFrom: ${email.senderName} <${email.senderEmail}>\nSubject: ${email.subject}\n\n${email.body}`,
-                    });
-                    setComposeOpen(true);
                   }}
                   onDownloadAttachment={(fileName) =>
                     showToast(`Downloading ${fileName}...`)

@@ -17,10 +17,27 @@ import {
   Send,
   Lock,
   MoreHorizontal,
+  Bold,
+  Italic,
+  Underline,
+  List,
+  Undo2,
+  Redo2,
+  X,
 } from "lucide-react";
 import { BusinessLabel, EmailMessage } from "../types/mail";
+import { OutgoingAttachment } from "./ComposeModal";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
+
+export interface InlineSendPayload {
+  to: string;
+  cc?: string;
+  subject: string;
+  body: string;
+  html: string;
+  attachments: OutgoingAttachment[];
+}
 
 interface EmailDetailProps {
   email: EmailMessage;
@@ -31,8 +48,7 @@ interface EmailDetailProps {
   onDelete: (id: string) => void;
   onArchive: (id: string) => void;
   onMarkUnread: (id: string) => void;
-  onSendReply: (to: string, subject: string, body: string) => Promise<void>;
-  onForward: (email: EmailMessage) => void;
+  onSendReply: (payload: InlineSendPayload) => Promise<void>;
   onDownloadAttachment: (fileName: string) => void;
   isSplitPane: boolean;
 }
@@ -41,6 +57,8 @@ interface ParsedBody {
   main: string;
   quoted: string | null;
 }
+
+const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 
 function splitQuotedBody(rawBody: string): ParsedBody {
   const normalized = rawBody.replace(/\r\n/g, "\n").trim();
@@ -51,7 +69,9 @@ function splitQuotedBody(rawBody: string): ParsedBody {
     const line = lines[i].trim();
     if (
       /^On .+wrote:\s*$/i.test(line) ||
-      /^On .+at .+$/i.test(line) && i + 1 < lines.length && /^wrote:\s*$/i.test(lines[i + 1].trim()) ||
+      (/^On .+at .+$/i.test(line) &&
+        i + 1 < lines.length &&
+        /^wrote:\s*$/i.test(lines[i + 1].trim())) ||
       /^-{5,}\s*Forwarded message\s*-{5,}$/i.test(line) ||
       (i > 0 && line.startsWith(">"))
     ) {
@@ -117,7 +137,6 @@ export default function EmailDetail({
   onArchive,
   onMarkUnread,
   onSendReply,
-  onForward,
   onDownloadAttachment,
   isSplitPane,
 }: EmailDetailProps) {
@@ -127,23 +146,35 @@ export default function EmailDetail({
   );
 
   const latestId = messages[messages.length - 1]?.id || email.id;
+  const latestMsg = messages[messages.length - 1] || email;
+
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [shownQuotes, setShownQuotes] = useState<Record<string, boolean>>({});
-  const [replyOpen, setReplyOpen] = useState(false);
-  const [replyText, setReplyText] = useState("");
+
+  // Inline Reply / Forward composer state
+  const [composeMode, setComposeMode] = useState<"reply" | "forward" | null>(null);
+  const [inlineTo, setInlineTo] = useState("");
+  const [inlineCc, setInlineCc] = useState("");
+  const [showCc, setShowCc] = useState(false);
+  const [attachments, setAttachments] = useState<OutgoingAttachment[]>([]);
   const [sending, setSending] = useState(false);
+  const [inlineError, setInlineError] = useState("");
+
   const replyFormRef = useRef<HTMLFormElement | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (!replyOpen) return;
+    if (!composeMode) return;
     const id = setTimeout(() => {
       replyFormRef.current?.scrollIntoView({
         behavior: "smooth",
         block: "end",
       });
+      editorRef.current?.focus();
     }, 60);
     return () => clearTimeout(id);
-  }, [replyOpen]);
+  }, [composeMode]);
 
   const isExpanded = (id: string) =>
     expandedIds[id] !== undefined ? expandedIds[id] : id === latestId;
@@ -162,26 +193,117 @@ export default function EmailDetail({
     }));
   };
 
-  const latestMsg = messages[messages.length - 1] || email;
+  const openInlineComposer = (mode: "reply" | "forward") => {
+    setInlineError("");
+    setAttachments([]);
+    setInlineCc("");
+    setShowCc(false);
 
-  const handleReplySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!replyText.trim()) return;
-    setSending(true);
-    try {
-      const targetEmail =
+    if (mode === "reply") {
+      const target =
         latestMsg.folder === "sent"
           ? latestMsg.recipientEmail
           : latestMsg.senderEmail;
-      await onSendReply(
-        targetEmail,
-        latestMsg.subject.startsWith("Re:")
+      setInlineTo(target);
+      setComposeMode("reply");
+      setTimeout(() => {
+        if (editorRef.current) {
+          editorRef.current.innerText = "";
+        }
+      }, 0);
+    } else {
+      setInlineTo("");
+      setComposeMode("forward");
+      const fwdHeader = `\n\n---------- Forwarded message ---------\nFrom: ${latestMsg.senderName} <${latestMsg.senderEmail}>\nDate: ${latestMsg.timestamp}\nSubject: ${latestMsg.subject}\nTo: <${latestMsg.recipientEmail}>\n\n${latestMsg.body}`;
+      setTimeout(() => {
+        if (editorRef.current) {
+          editorRef.current.innerText = fwdHeader;
+        }
+      }, 0);
+    }
+  };
+
+  const applyFormat = (cmd: string) => {
+    editorRef.current?.focus();
+    document.execCommand(cmd, false);
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const existingSize = attachments.reduce((sum, a) => sum + a.sizeBytes, 0);
+    const addedSize = files.reduce((sum, f) => sum + f.size, 0);
+    if (existingSize + addedSize > MAX_TOTAL_BYTES) {
+      setInlineError("Total attachment size cannot exceed 25 MB.");
+      return;
+    }
+
+    const encoded = await Promise.all(
+      files.map(
+        (file) =>
+          new Promise<OutgoingAttachment>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const result = String(reader.result || "");
+              const base64 = result.includes(",") ? result.split(",")[1] : result;
+              resolve({
+                filename: file.name,
+                content: base64,
+                contentType: file.type || "application/octet-stream",
+                sizeBytes: file.size,
+              });
+            };
+            reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+            reader.readAsDataURL(file);
+          })
+      )
+    );
+
+    setInlineError("");
+    setAttachments((prev) => [...prev, ...encoded]);
+    e.target.value = "";
+  };
+
+  const handleInlineSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInlineError("");
+
+    const text = (editorRef.current?.innerText || "").trim();
+    const html = (editorRef.current?.innerHTML || "").trim();
+
+    if (!inlineTo.trim()) {
+      setInlineError("Recipient email is required.");
+      return;
+    }
+    if (!text && attachments.length === 0) {
+      setInlineError("Write a message or attach a file before sending.");
+      return;
+    }
+
+    const subject =
+      composeMode === "forward"
+        ? latestMsg.subject.startsWith("Fwd:")
           ? latestMsg.subject
-          : `Re: ${latestMsg.subject}`,
-        replyText
-      );
-      setReplyText("");
-      setReplyOpen(false);
+          : `Fwd: ${latestMsg.subject}`
+        : latestMsg.subject.startsWith("Re:")
+        ? latestMsg.subject
+        : `Re: ${latestMsg.subject}`;
+
+    setSending(true);
+    try {
+      await onSendReply({
+        to: inlineTo.trim(),
+        cc: inlineCc.trim() || undefined,
+        subject,
+        body: text,
+        html,
+        attachments,
+      });
+      setComposeMode(null);
+      setAttachments([]);
+    } catch (err) {
+      setInlineError(err instanceof Error ? err.message : "Failed to send.");
     } finally {
       setSending(false);
     }
@@ -329,7 +451,7 @@ export default function EmailDetail({
                 key={msg.id}
                 className="rounded-2xl bg-white border border-[#e5e7e2]/90 shadow-xs p-4 sm:p-5"
               >
-                {/* Sender Row (click header to collapse when multiple messages) */}
+                {/* Sender Row */}
                 <div
                   onClick={() => messages.length > 1 && toggleExpand(msg.id)}
                   className={`flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[#f2f3ef] ${
@@ -464,12 +586,12 @@ export default function EmailDetail({
           })}
         </div>
 
-        {/* Reply / Forward Actions */}
-        {!replyOpen ? (
+        {/* Reply / Forward Actions OR Gmail-Style Inline Composer */}
+        {!composeMode ? (
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <motion.button
               {...hoverScaleProps}
-              onClick={() => setReplyOpen(true)}
+              onClick={() => openInlineComposer("reply")}
               className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-[#003298]/30 bg-[#003298]/5 text-sm font-medium text-[#003298] hover:bg-[#003298] hover:text-white transition-colors cursor-pointer"
             >
               <Reply className="w-4 h-4" />
@@ -477,7 +599,7 @@ export default function EmailDetail({
             </motion.button>
             <motion.button
               {...hoverScaleProps}
-              onClick={() => onForward(latestMsg)}
+              onClick={() => openInlineComposer("forward")}
               className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-[#4a007e]/30 bg-[#4a007e]/5 text-sm font-medium text-[#4a007e] hover:bg-[#4a007e] hover:text-white transition-colors cursor-pointer"
             >
               <Forward className="w-4 h-4" />
@@ -489,47 +611,213 @@ export default function EmailDetail({
             ref={replyFormRef}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            onSubmit={handleReplySubmit}
-            className="mt-4 rounded-2xl border border-[#e5e7e2] bg-white shadow-sm overflow-hidden"
+            onSubmit={handleInlineSubmit}
+            className="mt-4 rounded-2xl border border-[#e5e7e2] bg-white shadow-[0_8px_28px_rgba(24,28,26,0.07)] overflow-hidden"
           >
-            <div className="px-4 py-2.5 bg-[#f8f8f6] border-b border-[#e5e7e2] text-xs text-[#5a655e] flex items-center justify-between">
-              <span>
-                Replying to{" "}
-                <strong className="text-[#181c1a]">
-                  {latestMsg.folder === "sent"
-                    ? latestMsg.recipientEmail
-                    : latestMsg.senderEmail}
-                </strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => setReplyOpen(false)}
-                className="text-[#4a007e] hover:underline cursor-pointer"
-              >
-                Cancel
-              </button>
+            {/* Header Row (Reply recipient or Forward To + Cc) */}
+            <div className="px-4 py-2.5 bg-[#f8f8f6] border-b border-[#e5e7e2] flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 flex-1 min-w-0">
+                {composeMode === "reply" ? (
+                  <Reply className="w-4 h-4 text-[#003298] shrink-0" />
+                ) : (
+                  <Forward className="w-4 h-4 text-[#4a007e] shrink-0" />
+                )}
+                {composeMode === "reply" ? (
+                  <span className="text-[#181c1a] font-medium truncate">
+                    {inlineTo}
+                  </span>
+                ) : (
+                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                    <span className="text-[#5a655e] shrink-0">To</span>
+                    <input
+                      type="email"
+                      value={inlineTo}
+                      onChange={(e) => setInlineTo(e.target.value)}
+                      placeholder="recipient@company.com"
+                      className="flex-1 bg-transparent text-[13px] text-[#181c1a] focus:outline-none"
+                      autoFocus
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {!showCc && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCc(true)}
+                    className="text-xs text-[#5a655e] hover:text-[#003298] cursor-pointer"
+                  >
+                    Cc
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setComposeMode(null)}
+                  className="text-xs text-[#4a007e] hover:underline cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
-            <textarea
-              rows={5}
-              value={replyText}
-              onChange={(e) => setReplyText(e.target.value)}
-              placeholder="Write your business reply..."
-              className="w-full p-4 text-sm text-[#181c1a] focus:outline-none resize-none"
-              autoFocus
+
+            {showCc && (
+              <div className="px-4 py-2 border-b border-[#f2f3ef] flex items-center gap-2 text-xs">
+                <span className="text-[#5a655e] shrink-0">Cc</span>
+                <input
+                  type="text"
+                  value={inlineCc}
+                  onChange={(e) => setInlineCc(e.target.value)}
+                  placeholder="cc@company.com"
+                  className="flex-1 text-[13px] text-[#181c1a] focus:outline-none"
+                />
+              </div>
+            )}
+
+            {inlineError && (
+              <div className="px-4 py-2 bg-[#4a007e]/8 text-[#4a007e] text-xs border-b border-[#4a007e]/20">
+                {inlineError}
+              </div>
+            )}
+
+            {/* Rich Text Editor */}
+            <div
+              ref={editorRef}
+              contentEditable
+              suppressContentEditableWarning
+              data-placeholder={
+                composeMode === "reply"
+                  ? "Write your reply..."
+                  : "Add a note before forwarding..."
+              }
+              className="min-h-[140px] max-h-[320px] overflow-y-auto p-4 text-[14px] leading-relaxed text-[#181c1a] focus:outline-none whitespace-pre-wrap"
             />
-            <div className="px-4 py-3 bg-[#f8f8f6] border-t border-[#e5e7e2] flex items-center justify-between">
-              <span className="text-[11px] text-[#046638] font-medium">
-                Reply via SMTP
-              </span>
-              <motion.button
-                {...hoverScaleProps}
-                type="submit"
-                disabled={sending || !replyText.trim()}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-50 text-white text-sm font-medium transition-colors cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{sending ? "Sending..." : "Send"}</span>
-              </motion.button>
+
+            {/* Attachment Preview Chips */}
+            {attachments.length > 0 && (
+              <div className="px-4 py-2 border-t border-[#f2f3ef] flex flex-wrap gap-2 bg-[#f8f8f6]">
+                {attachments.map((att, idx) => (
+                  <div
+                    key={`${att.filename}-${idx}`}
+                    className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-[#e5e7e2] text-xs"
+                  >
+                    <span className="font-medium text-[#181c1a] truncate max-w-[160px]">
+                      {att.filename}
+                    </span>
+                    <span className="text-[#5a655e]">
+                      ({Math.max(1, Math.round(att.sizeBytes / 1024))} KB)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAttachments((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="text-[#5a655e] hover:text-[#4a007e] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Gmail-style Formatting & Send Toolbar */}
+            <div className="px-4 py-2.5 bg-[#f8f8f6] border-t border-[#e5e7e2] flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1 flex-wrap">
+                <motion.button
+                  {...hoverScaleProps}
+                  type="submit"
+                  disabled={sending}
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer mr-1.5 shadow-xs"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{sending ? "Sending..." : "Send"}</span>
+                </motion.button>
+
+                <div className="flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white border border-[#e5e7e2]">
+                  <Tooltip content="Bold" side="top">
+                    <button
+                      type="button"
+                      onClick={() => applyFormat("bold")}
+                      className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                    >
+                      <Bold className="w-3.5 h-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Italic" side="top">
+                    <button
+                      type="button"
+                      onClick={() => applyFormat("italic")}
+                      className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                    >
+                      <Italic className="w-3.5 h-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Underline" side="top">
+                    <button
+                      type="button"
+                      onClick={() => applyFormat("underline")}
+                      className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                    >
+                      <Underline className="w-3.5 h-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Bulleted list" side="top">
+                    <button
+                      type="button"
+                      onClick={() => applyFormat("insertUnorderedList")}
+                      className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                    >
+                      <List className="w-3.5 h-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Undo" side="top">
+                    <button
+                      type="button"
+                      onClick={() => applyFormat("undo")}
+                      className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Redo" side="top">
+                    <button
+                      type="button"
+                      onClick={() => applyFormat("redo")}
+                      className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                    >
+                      <Redo2 className="w-3.5 h-3.5" />
+                    </button>
+                  </Tooltip>
+                </div>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <Tooltip content="Attach files (max 25 MB)" side="top">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="p-2 rounded-full hover:bg-white border border-transparent hover:border-[#e5e7e2] text-[#003298] cursor-pointer transition-colors"
+                  >
+                    <Paperclip className="w-4 h-4" />
+                  </button>
+                </Tooltip>
+              </div>
+
+              <Tooltip content="Discard draft" side="top">
+                <button
+                  type="button"
+                  onClick={() => setComposeMode(null)}
+                  className="p-2 rounded-full hover:bg-white text-[#4a007e] cursor-pointer transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </Tooltip>
             </div>
           </motion.form>
         )}

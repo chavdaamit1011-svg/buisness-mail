@@ -31,6 +31,7 @@ interface TopBarProps {
   onOpenSmtpSettings: () => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   loggedInEmail: string | null;
+  authLoading?: boolean;
   onLogout: () => void;
 }
 
@@ -45,6 +46,7 @@ export default function TopBar({
   onOpenSmtpSettings,
   searchInputRef,
   loggedInEmail,
+  authLoading = false,
   onLogout,
 }: TopBarProps) {
   const [showFilters, setShowFilters] = React.useState(false);
@@ -174,7 +176,9 @@ export default function TopBar({
           </motion.div>
         </Tooltip>
 
-        {loggedInEmail ? (
+        {authLoading ? (
+          <div className="hidden sm:block w-20 h-8 rounded-full bg-[#e5e7e2]/70 animate-pulse" />
+        ) : loggedInEmail ? (
           <Tooltip content={`Sign out (${loggedInEmail})`} side="bottom">
             <motion.button
               {...hoverScaleProps}
@@ -210,16 +214,20 @@ export default function TopBar({
         </Tooltip>
 
         {/* Business Account Badge */}
-        <Tooltip content={loggedInEmail || "Not signed in"} side="bottom">
-          <div className="ml-1 flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-white border border-[#e5e7e2]">
-            <div className="w-7 h-7 rounded-full bg-[#003298] text-white flex items-center justify-center text-xs font-semibold">
-              {(loggedInEmail?.[0] || "K").toUpperCase()}
+        {authLoading ? (
+          <div className="ml-1 w-28 h-9 rounded-full bg-[#e5e7e2]/70 animate-pulse" />
+        ) : (
+          <Tooltip content={loggedInEmail || "Not signed in"} side="bottom">
+            <div className="ml-1 flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-white border border-[#e5e7e2]">
+              <div className="w-7 h-7 rounded-full bg-[#003298] text-white flex items-center justify-center text-xs font-semibold">
+                {(loggedInEmail?.[0] || "K").toUpperCase()}
+              </div>
+              <span className="hidden xl:inline text-xs font-medium text-[#181c1a] max-w-[160px] truncate">
+                {loggedInEmail || "Guest"}
+              </span>
             </div>
-            <span className="hidden xl:inline text-xs font-medium text-[#181c1a] max-w-[160px] truncate">
-              {loggedInEmail || "Guest"}
-            </span>
-          </div>
-        </Tooltip>
+          </Tooltip>
+        )}
       </div>
     </header>
   );

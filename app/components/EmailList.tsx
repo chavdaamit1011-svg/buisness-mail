@@ -39,6 +39,7 @@ interface EmailListProps {
   onMarkRead: (ids: string[], read: boolean) => void;
   onRefresh: () => void;
   onCompose?: () => void;
+  isLoading?: boolean;
   isSyncing?: boolean;
   isLive?: boolean;
   splitPane: boolean;
@@ -73,6 +74,7 @@ export default function EmailList({
   onMarkRead,
   onRefresh,
   onCompose,
+  isLoading = false,
   isSyncing = false,
   isLive = false,
   splitPane,
@@ -225,7 +227,22 @@ export default function EmailList({
 
       {/* Spatial Email Cards List */}
       <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5">
-        {emails.length === 0 ? (
+        {isLoading && emails.length === 0 ? (
+          <div className="space-y-2 py-1">
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <div
+                key={idx}
+                className="flex items-center gap-3.5 px-3.5 py-3.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]/70 animate-pulse"
+              >
+                <div className="w-4 h-4 rounded bg-[#e5e7e2]" />
+                <div className="w-4 h-4 rounded-full bg-[#e5e7e2]" />
+                <div className="w-32 h-3.5 rounded-full bg-[#e5e7e2]" />
+                <div className="flex-1 h-3.5 rounded-full bg-[#e5e7e2]/80" />
+                <div className="w-20 h-3 rounded-full bg-[#e5e7e2]" />
+              </div>
+            ))}
+          </div>
+        ) : emails.length === 0 ? (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}

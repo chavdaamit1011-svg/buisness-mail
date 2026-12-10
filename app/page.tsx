@@ -58,6 +58,7 @@ export default function BusinessMailPage() {
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfig>(EMPTY_SMTP_CONFIG);
   const [smtpModalOpen, setSmtpModalOpen] = useState(false);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -90,6 +91,7 @@ export default function BusinessMailPage() {
           const s = await sessionRes.json();
           setLoggedInEmail(s?.authenticated ? s.user?.email || null : null);
         }
+        setAuthLoading(false);
 
         if (healthRes.ok) {
           const h = await healthRes.json();
@@ -165,6 +167,7 @@ export default function BusinessMailPage() {
         if (showSyncToast) showToast("Network error while syncing inbox");
       } finally {
         syncingRef.current = false;
+        setAuthLoading(false);
         setIsSyncing(false);
         setLoadingInbox(false);
       }
@@ -550,6 +553,7 @@ export default function BusinessMailPage() {
         onOpenSmtpSettings={() => setSmtpModalOpen(true)}
         searchInputRef={searchInputRef}
         loggedInEmail={loggedInEmail}
+        authLoading={authLoading}
         onLogout={handleLogout}
       />
 
@@ -594,6 +598,7 @@ export default function BusinessMailPage() {
                   setComposeDraft({});
                   setComposeOpen(true);
                 }}
+                isLoading={loadingInbox}
                 isSyncing={isSyncing}
                 isLive={Boolean(loggedInEmail)}
                 splitPane={splitPane}

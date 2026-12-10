@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
 import BrandLogo from "./ui/BrandLogo";
+import Tooltip from "./ui/Tooltip";
 import { hoverScaleProps, modalVariants, springTransition } from "../../lib/motion";
 
 interface TopBarProps {
@@ -56,14 +57,15 @@ export default function TopBar({
     <header className="h-16 px-3 sm:px-4 flex items-center justify-between gap-3 bg-[#f8f8f6] border-b border-[#e5e7e2]/70 shrink-0">
       {/* Left: Hamburger + KalpitMail Brand Logo */}
       <div className="flex items-center gap-2 min-w-[200px]">
-        <motion.button
-          {...hoverScaleProps}
-          onClick={onToggleSidebar}
-          title="Main menu"
-          className="p-2.5 rounded-full hover:bg-[#e5e7e2]/70 text-[#181c1a] transition-colors cursor-pointer"
-        >
-          <Menu className="w-5 h-5" />
-        </motion.button>
+        <Tooltip content="Main menu" side="bottom">
+          <motion.button
+            {...hoverScaleProps}
+            onClick={onToggleSidebar}
+            className="p-2.5 rounded-full hover:bg-[#e5e7e2]/70 text-[#181c1a] transition-colors cursor-pointer"
+          >
+            <Menu className="w-5 h-5" />
+          </motion.button>
+        </Tooltip>
 
         <div className="flex items-center gap-2.5 pl-1">
           <BrandLogo size="md" />
@@ -86,27 +88,29 @@ export default function TopBar({
             className="w-full bg-transparent px-3 py-1.5 text-[14px] text-[#181c1a] placeholder-[#5a655e] focus:outline-none"
           />
           {searchQuery && (
+            <Tooltip content="Clear search" side="bottom">
+              <motion.button
+                {...hoverScaleProps}
+                onClick={() => onSearchChange("")}
+                className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </motion.button>
+            </Tooltip>
+          )}
+          <Tooltip content="Show search options" side="bottom">
             <motion.button
               {...hoverScaleProps}
-              onClick={() => onSearchChange("")}
-              title="Clear search"
-              className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
+              onClick={() => setShowFilters((v) => !v)}
+              className={`p-2 rounded-full transition-colors cursor-pointer ${
+                showFilters || onlyUnread || onlyAttachments
+                  ? "bg-[#003298] text-white"
+                  : "hover:bg-[#e5e7e2] text-[#181c1a]"
+              }`}
             >
-              <X className="w-4 h-4" />
+              <SlidersHorizontal className="w-4 h-4" />
             </motion.button>
-          )}
-          <motion.button
-            {...hoverScaleProps}
-            onClick={() => setShowFilters((v) => !v)}
-            title="Show search options"
-            className={`p-2 rounded-full transition-colors cursor-pointer ${
-              showFilters || onlyUnread || onlyAttachments
-                ? "bg-[#003298] text-white"
-                : "hover:bg-[#e5e7e2] text-[#181c1a]"
-            }`}
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-          </motion.button>
+          </Tooltip>
         </div>
 
         {/* Quick Filter Dropdown */}
@@ -162,84 +166,88 @@ export default function TopBar({
 
       {/* Right: SMTP Status Pill + Admin + Auth + Settings */}
       <div className="flex items-center gap-1.5 sm:gap-2">
-        <motion.button
-          {...hoverScaleProps}
-          onClick={onOpenSmtpSettings}
-          title="Configure SMTP Relay & DNS"
-          className={`hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-            smtpConfig.connected && smtpConfig.host
-              ? "bg-[#046638]/10 border-[#046638]/30 text-[#046638] hover:bg-[#046638]/15"
-              : "bg-white border-[#e5e7e2] text-[#181c1a] hover:bg-[#f2f3ef]"
-          }`}
-        >
-          {smtpConfig.connected && smtpConfig.host ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#046638]" />
-          ) : (
-            <AlertCircle className="w-3.5 h-3.5 text-[#5a655e]" />
-          )}
-          <span>
-            {smtpConfig.host
-              ? `SMTP: ${smtpConfig.host}:${smtpConfig.port}`
-              : "Configure SMTP"}
-          </span>
-        </motion.button>
-
-        <motion.div {...hoverScaleProps}>
-          <Link
-            href="/admin"
-            title="Open Admin Portal (Domains, DNS & Mailboxes)"
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#4a007e]/40 hover:text-[#4a007e] transition-colors"
-          >
-            <Shield className="w-3.5 h-3.5 text-[#4a007e]" />
-            <span>Admin</span>
-          </Link>
-        </motion.div>
-
-        {loggedInEmail ? (
+        <Tooltip content="Configure SMTP Relay & DNS" side="bottom">
           <motion.button
             {...hoverScaleProps}
-            onClick={onLogout}
-            title={`Sign out (${loggedInEmail})`}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#4a007e] hover:text-[#4a007e] transition-colors cursor-pointer"
+            onClick={onOpenSmtpSettings}
+            className={`hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+              smtpConfig.connected && smtpConfig.host
+                ? "bg-[#046638]/10 border-[#046638]/30 text-[#046638] hover:bg-[#046638]/15"
+                : "bg-white border-[#e5e7e2] text-[#181c1a] hover:bg-[#f2f3ef]"
+            }`}
           >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign out</span>
+            {smtpConfig.connected && smtpConfig.host ? (
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#046638]" />
+            ) : (
+              <AlertCircle className="w-3.5 h-3.5 text-[#5a655e]" />
+            )}
+            <span>
+              {smtpConfig.host
+                ? `SMTP: ${smtpConfig.host}:${smtpConfig.port}`
+                : "Configure SMTP"}
+            </span>
           </motion.button>
-        ) : (
+        </Tooltip>
+
+        <Tooltip content="Open Admin Portal (Domains, DNS & Mailboxes)" side="bottom">
           <motion.div {...hoverScaleProps}>
             <Link
-              href="/login"
-              title="Mailbox Login"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#003298] text-white hover:bg-[#003298]/90 transition-colors shadow-xs"
+              href="/admin"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#4a007e]/40 hover:text-[#4a007e] transition-colors"
             >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Sign in</span>
+              <Shield className="w-3.5 h-3.5 text-[#4a007e]" />
+              <span>Admin</span>
             </Link>
           </motion.div>
+        </Tooltip>
+
+        {loggedInEmail ? (
+          <Tooltip content={`Sign out (${loggedInEmail})`} side="bottom">
+            <motion.button
+              {...hoverScaleProps}
+              onClick={onLogout}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#4a007e] hover:text-[#4a007e] transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign out</span>
+            </motion.button>
+          </Tooltip>
+        ) : (
+          <Tooltip content="Mailbox Login" side="bottom">
+            <motion.div {...hoverScaleProps}>
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#003298] text-white hover:bg-[#003298]/90 transition-colors shadow-xs"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign in</span>
+              </Link>
+            </motion.div>
+          </Tooltip>
         )}
 
-        <motion.button
-          {...hoverScaleProps}
-          onClick={onOpenSmtpSettings}
-          title="SMTP & Workspace Settings"
-          className="p-2.5 rounded-full hover:bg-[#e5e7e2]/70 text-[#181c1a] transition-colors cursor-pointer"
-        >
-          <Settings className="w-5 h-5" />
-        </motion.button>
+        <Tooltip content="SMTP & Workspace Settings" side="bottom">
+          <motion.button
+            {...hoverScaleProps}
+            onClick={onOpenSmtpSettings}
+            className="p-2.5 rounded-full hover:bg-[#e5e7e2]/70 text-[#181c1a] transition-colors cursor-pointer"
+          >
+            <Settings className="w-5 h-5" />
+          </motion.button>
+        </Tooltip>
 
         {/* Business Account Badge */}
-        <div
-          title={loggedInEmail || "Not signed in"}
-          className="ml-1 flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-white border border-[#e5e7e2]"
-        >
-          <div className="w-7 h-7 rounded-full bg-[#003298] text-white flex items-center justify-center text-xs font-semibold">
-            {(loggedInEmail?.[0] || "K").toUpperCase()}
+        <Tooltip content={loggedInEmail || "Not signed in"} side="bottom">
+          <div className="ml-1 flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-white border border-[#e5e7e2]">
+            <div className="w-7 h-7 rounded-full bg-[#003298] text-white flex items-center justify-center text-xs font-semibold">
+              {(loggedInEmail?.[0] || "K").toUpperCase()}
+            </div>
+            <div className="hidden xl:flex items-center gap-1 text-xs font-medium text-[#181c1a] max-w-[160px] truncate">
+              <Building2 className="w-3.5 h-3.5 text-[#046638] shrink-0" />
+              <span className="truncate">{loggedInEmail || "Guest"}</span>
+            </div>
           </div>
-          <div className="hidden xl:flex items-center gap-1 text-xs font-medium text-[#181c1a] max-w-[160px] truncate">
-            <Building2 className="w-3.5 h-3.5 text-[#046638] shrink-0" />
-            <span className="truncate">{loggedInEmail || "Guest"}</span>
-          </div>
-        </div>
+        </Tooltip>
       </div>
     </header>
   );

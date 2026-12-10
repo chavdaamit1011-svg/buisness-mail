@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import { hoverLiftProps, springTransition } from "../../lib/motion";
+import Tooltip from "./ui/Tooltip";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -69,47 +70,54 @@ export default function Sidebar({
         collapsed ? "w-[74px] px-2" : "w-[252px] px-3"
       } py-3`}
     >
-      <div className="flex flex-col gap-4 overflow-y-auto">
-        {/* Compose Button (Logo Royal Blue + Purple Accent) */}
-        <div>
-          <motion.button
-            {...hoverLiftProps}
-            onClick={onCompose}
-            className={`flex items-center justify-center gap-3 bg-[#003298] hover:bg-[#4a007e] text-white font-medium shadow-sm hover:shadow-md transition-colors cursor-pointer ${
-              collapsed
-                ? "w-13 h-13 rounded-2xl mx-auto"
-                : "h-12 px-5 rounded-2xl w-full sm:w-auto"
-            }`}
-            title="Compose new business email (C)"
-          >
-            <Pencil className="w-4 h-4 shrink-0" />
-            {!collapsed && <span className="text-[14px]">Compose</span>}
-          </motion.button>
+      <div className="flex flex-col gap-3 min-h-0 flex-1">
+        {/* Compose Button (outside scroll container so hover lift never clips) */}
+        <div className="pt-1 shrink-0">
+          <Tooltip content="Compose new business email (C)" side="right">
+            <motion.button
+              {...hoverLiftProps}
+              onClick={onCompose}
+              className={`flex items-center justify-center gap-3 bg-[#003298] hover:bg-[#4a007e] text-white font-medium shadow-sm hover:shadow-md transition-colors cursor-pointer ${
+                collapsed
+                  ? "w-13 h-13 rounded-2xl mx-auto"
+                  : "h-12 px-5 rounded-2xl w-full sm:w-auto"
+              }`}
+            >
+              <Pencil className="w-4 h-4 shrink-0" />
+              {!collapsed && <span className="text-[14px]">Compose</span>}
+            </motion.button>
+          </Tooltip>
         </div>
 
-        {/* Primary Folders with Framer Motion layoutId */}
-        <nav className="flex flex-col gap-1">
-          {FOLDER_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = !activeLabel && activeFolder === item.id;
-            const count = unreadCounts[item.id] || 0;
+        {/* Scrollable Folders & Labels */}
+        <div className="flex flex-col gap-4 overflow-y-auto py-1 flex-1">
+          {/* Primary Folders with Framer Motion layoutId */}
+          <nav className="flex flex-col gap-1">
+            {FOLDER_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = !activeLabel && activeFolder === item.id;
+              const count = unreadCounts[item.id] || 0;
 
-            return (
-              <motion.button
-                key={item.id}
-                whileHover={{ x: collapsed ? 0 : 3 }}
-                whileTap={{ scale: 0.98 }}
-                transition={{ duration: 0.14 }}
-                onClick={() => onSelectFolder(item.id)}
-                title={item.label}
-                className={`relative flex items-center justify-between h-9.5 rounded-full transition-colors cursor-pointer ${
-                  collapsed ? "px-0 justify-center w-10 mx-auto" : "px-4"
-                } ${
-                  isActive
-                    ? "text-[#003298] font-semibold"
-                    : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
-                }`}
-              >
+              return (
+                <Tooltip
+                  key={item.id}
+                  content={item.label}
+                  side="right"
+                  className={collapsed ? "w-full justify-center" : "w-full"}
+                >
+                  <motion.button
+                    whileHover={{ x: collapsed ? 0 : 3 }}
+                    whileTap={{ scale: 0.98 }}
+                    transition={{ duration: 0.14 }}
+                    onClick={() => onSelectFolder(item.id)}
+                    className={`relative flex items-center justify-between h-9.5 rounded-full transition-colors cursor-pointer ${
+                      collapsed ? "px-0 justify-center w-10 mx-auto" : "px-4 w-full"
+                    } ${
+                      isActive
+                        ? "text-[#003298] font-semibold"
+                        : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
+                    }`}
+                  >
                 {isActive && (
                   <motion.span
                     layoutId="sidebar-active-folder"
@@ -139,6 +147,7 @@ export default function Sidebar({
                   </span>
                 )}
               </motion.button>
+              </Tooltip>
             );
           })}
         </nav>
@@ -190,6 +199,7 @@ export default function Sidebar({
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* Bottom SMTP Relay Card */}

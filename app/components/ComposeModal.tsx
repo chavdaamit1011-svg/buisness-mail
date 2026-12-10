@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
 import { hoverScaleProps, modalVariants, springTransition } from "../../lib/motion";
+import Tooltip from "./ui/Tooltip";
 
 export interface OutgoingAttachment {
   filename: string;
@@ -177,43 +178,46 @@ export default function ComposeModal({
           className="flex items-center gap-1"
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            onClick={() => setMinimized((v) => !v)}
-            title={minimized ? "Restore" : "Minimize"}
-            className="p-1.5 rounded hover:bg-[#e1e5ea] text-[#444746] cursor-pointer"
-          >
-            <Minus className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMinimized(false);
-              setExpanded((v) => !v);
-            }}
-            title={expanded ? "Exit full screen" : "Full screen"}
-            className="p-1.5 rounded hover:bg-[#e1e5ea] text-[#444746] cursor-pointer"
-          >
-            {expanded ? (
-              <Minimize2 className="w-3.5 h-3.5" />
-            ) : (
-              <Maximize2 className="w-3.5 h-3.5" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const text = editorRef.current?.innerText || "";
-              if (to || subject || text.trim()) {
-                onSaveDraft({ from, to, subject, body: text });
-              }
-              onClose();
-            }}
-            title="Save & Close"
-            className="p-1.5 rounded hover:bg-[#e1e5ea] text-[#444746] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <Tooltip content={minimized ? "Restore" : "Minimize"} side="top">
+            <button
+              type="button"
+              onClick={() => setMinimized((v) => !v)}
+              className="p-1.5 rounded hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip content={expanded ? "Exit full screen" : "Full screen"} side="top">
+            <button
+              type="button"
+              onClick={() => {
+                setMinimized(false);
+                setExpanded((v) => !v);
+              }}
+              className="p-1.5 rounded hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
+            >
+              {expanded ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </Tooltip>
+          <Tooltip content="Save & Close" side="top">
+            <button
+              type="button"
+              onClick={() => {
+                const text = editorRef.current?.innerText || "";
+                if (to || subject || text.trim()) {
+                  onSaveDraft({ from, to, subject, body: text });
+                }
+                onClose();
+              }}
+              className="p-1.5 rounded hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -337,38 +341,42 @@ export default function ComposeModal({
                 <span>{sending ? "Sending..." : "Send"}</span>
               </motion.button>
 
-              <button
-                type="button"
-                onClick={() => applyFormat("bold")}
-                title="Bold"
-                className="p-1.5 rounded hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
-              >
-                <Bold className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => applyFormat("italic")}
-                title="Italic"
-                className="p-1.5 rounded hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
-              >
-                <Italic className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => applyFormat("underline")}
-                title="Underline"
-                className="p-1.5 rounded hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
-              >
-                <Underline className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => applyFormat("insertUnorderedList")}
-                title="Bulleted list"
-                className="p-1.5 rounded hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
-              >
-                <List className="w-4 h-4" />
-              </button>
+              <Tooltip content="Bold" side="top">
+                <button
+                  type="button"
+                  onClick={() => applyFormat("bold")}
+                  className="p-1.5 rounded hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                >
+                  <Bold className="w-4 h-4" />
+                </button>
+              </Tooltip>
+              <Tooltip content="Italic" side="top">
+                <button
+                  type="button"
+                  onClick={() => applyFormat("italic")}
+                  className="p-1.5 rounded hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                >
+                  <Italic className="w-4 h-4" />
+                </button>
+              </Tooltip>
+              <Tooltip content="Underline" side="top">
+                <button
+                  type="button"
+                  onClick={() => applyFormat("underline")}
+                  className="p-1.5 rounded hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                >
+                  <Underline className="w-4 h-4" />
+                </button>
+              </Tooltip>
+              <Tooltip content="Bulleted list" side="top">
+                <button
+                  type="button"
+                  onClick={() => applyFormat("insertUnorderedList")}
+                  className="p-1.5 rounded hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                >
+                  <List className="w-4 h-4" />
+                </button>
+              </Tooltip>
 
               <input
                 ref={fileInputRef}
@@ -377,14 +385,15 @@ export default function ComposeModal({
                 onChange={handleFileChange}
                 className="hidden"
               />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title="Attach files (max 25 MB)"
-                className="p-1.5 rounded hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
-              >
-                <Paperclip className="w-4 h-4" />
-              </button>
+              <Tooltip content="Attach files (max 25 MB)" side="top">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="p-1.5 rounded hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+                >
+                  <Paperclip className="w-4 h-4" />
+                </button>
+              </Tooltip>
 
               {smtpConfig.host && (
                 <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#046638] ml-1">
@@ -394,14 +403,15 @@ export default function ComposeModal({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              title="Discard draft"
-              className="p-2 rounded-full hover:bg-[#f1f3f4] text-[#444746] cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
+            <Tooltip content="Discard draft" side="top">
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </Tooltip>
           </div>
         </form>
       )}

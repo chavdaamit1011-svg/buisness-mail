@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { BusinessLabel, CategoryTab, EmailMessage, FolderId } from "../types/mail";
 import { hoverScaleProps, springTransition } from "../../lib/motion";
+import Tooltip from "./ui/Tooltip";
 
 interface EmailListProps {
   emails: EmailMessage[];
@@ -78,66 +79,72 @@ export default function EmailList({
       {/* Top Action Toolbar */}
       <div className="h-12 px-3 flex items-center justify-between border-b border-[#f2f3ef] bg-white shrink-0">
         <div className="flex items-center gap-1">
-          <button
-            onClick={onToggleSelectAll}
-            title={allSelected ? "Deselect all" : "Select all"}
-            className="p-2 rounded-lg hover:bg-[#f2f3ef] flex items-center cursor-pointer"
-          >
-            <input
-              type="checkbox"
-              checked={allSelected}
-              onChange={() => {}}
-              className="w-4 h-4 accent-[#003298] cursor-pointer"
-            />
-          </button>
+          <Tooltip content={allSelected ? "Deselect all" : "Select all"} side="bottom">
+            <button
+              onClick={onToggleSelectAll}
+              className="p-2 rounded-lg hover:bg-[#f2f3ef] flex items-center cursor-pointer"
+            >
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={() => {}}
+                className="w-4 h-4 accent-[#003298] cursor-pointer"
+              />
+            </button>
+          </Tooltip>
 
           {selectedIds.length > 0 ? (
             <div className="flex items-center gap-1 ml-1">
-              <motion.button
-                {...hoverScaleProps}
-                onClick={() => onArchiveEmails(selectedIds)}
-                title="Archive selected"
-                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
-              >
-                <Archive className="w-4 h-4" />
-              </motion.button>
-              <motion.button
-                {...hoverScaleProps}
-                onClick={() => onDeleteEmails(selectedIds)}
-                title="Delete selected"
-                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </motion.button>
-              <motion.button
-                {...hoverScaleProps}
-                onClick={() => onMarkRead(selectedIds, true)}
-                title="Mark as read"
-                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#046638] cursor-pointer"
-              >
-                <MailOpen className="w-4 h-4" />
-              </motion.button>
-              <motion.button
-                {...hoverScaleProps}
-                onClick={() => onMarkRead(selectedIds, false)}
-                title="Mark as unread"
-                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
-              >
-                <Mail className="w-4 h-4" />
-              </motion.button>
+              <Tooltip content="Archive selected" side="bottom">
+                <motion.button
+                  {...hoverScaleProps}
+                  onClick={() => onArchiveEmails(selectedIds)}
+                  className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                >
+                  <Archive className="w-4 h-4" />
+                </motion.button>
+              </Tooltip>
+              <Tooltip content="Delete selected" side="bottom">
+                <motion.button
+                  {...hoverScaleProps}
+                  onClick={() => onDeleteEmails(selectedIds)}
+                  className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </motion.button>
+              </Tooltip>
+              <Tooltip content="Mark as read" side="bottom">
+                <motion.button
+                  {...hoverScaleProps}
+                  onClick={() => onMarkRead(selectedIds, true)}
+                  className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#046638] cursor-pointer"
+                >
+                  <MailOpen className="w-4 h-4" />
+                </motion.button>
+              </Tooltip>
+              <Tooltip content="Mark as unread" side="bottom">
+                <motion.button
+                  {...hoverScaleProps}
+                  onClick={() => onMarkRead(selectedIds, false)}
+                  className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+                >
+                  <Mail className="w-4 h-4" />
+                </motion.button>
+              </Tooltip>
               <span className="ml-2 text-xs font-semibold text-[#003298]">
                 {selectedIds.length} selected
               </span>
             </div>
           ) : (
-            <motion.button
-              {...hoverScaleProps}
-              onClick={onRefresh}
-              title="Refresh"
-              className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
-            >
-              <RotateCw className="w-4 h-4" />
-            </motion.button>
+            <Tooltip content="Refresh" side="bottom">
+              <motion.button
+                {...hoverScaleProps}
+                onClick={onRefresh}
+                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+              >
+                <RotateCw className="w-4 h-4" />
+              </motion.button>
+            </Tooltip>
           )}
         </div>
 
@@ -145,22 +152,26 @@ export default function EmailList({
           <span className="text-xs text-[#5a655e] hidden sm:inline">
             {emails.length === 0 ? "0" : `1–${emails.length}`} of {emails.length}
           </span>
-          <motion.button
-            {...hoverScaleProps}
-            onClick={onToggleSplitPane}
-            title={splitPane ? "Switch to full list view" : "Switch to split-pane view"}
-            className={`p-2 rounded-lg transition-colors cursor-pointer ${
-              splitPane
-                ? "bg-[#003298]/10 text-[#003298]"
-                : "hover:bg-[#f2f3ef] text-[#5a655e]"
-            }`}
+          <Tooltip
+            content={splitPane ? "Switch to full list view" : "Switch to split-pane view"}
+            side="bottom"
           >
-            {splitPane ? (
-              <Rows3 className="w-4 h-4" />
-            ) : (
-              <Columns2 className="w-4 h-4" />
-            )}
-          </motion.button>
+            <motion.button
+              {...hoverScaleProps}
+              onClick={onToggleSplitPane}
+              className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                splitPane
+                  ? "bg-[#003298]/10 text-[#003298]"
+                  : "hover:bg-[#f2f3ef] text-[#5a655e]"
+              }`}
+            >
+              {splitPane ? (
+                <Rows3 className="w-4 h-4" />
+              ) : (
+                <Columns2 className="w-4 h-4" />
+              )}
+            </motion.button>
+          </Tooltip>
         </div>
       </div>
 
@@ -245,20 +256,21 @@ export default function EmailList({
                     onChange={() => onToggleSelect(email.id)}
                     className="w-4 h-4 accent-[#003298] cursor-pointer"
                   />
-                  <motion.button
-                    whileTap={{ scale: 0.8 }}
-                    onClick={(e) => onToggleStar(email.id, e)}
-                    title={email.isStarred ? "Unstar" : "Star"}
-                    className="p-1 rounded-full hover:bg-[#e5e7e2]/70 cursor-pointer"
-                  >
-                    <Star
-                      className={`w-4 h-4 transition-colors ${
-                        email.isStarred
-                          ? "fill-[#4a007e] text-[#4a007e]"
-                          : "text-[#5a655e]/60"
-                      }`}
-                    />
-                  </motion.button>
+                  <Tooltip content={email.isStarred ? "Unstar" : "Star"} side="top">
+                    <motion.button
+                      whileTap={{ scale: 0.8 }}
+                      onClick={(e) => onToggleStar(email.id, e)}
+                      className="p-1 rounded-full hover:bg-[#e5e7e2]/70 cursor-pointer"
+                    >
+                      <Star
+                        className={`w-4 h-4 transition-colors ${
+                          email.isStarred
+                            ? "fill-[#4a007e] text-[#4a007e]"
+                            : "text-[#5a655e]/60"
+                        }`}
+                      />
+                    </motion.button>
+                  </Tooltip>
                 </div>
 
                 {/* Sender + Company */}
@@ -337,34 +349,40 @@ export default function EmailList({
                     className="hidden group-hover:flex items-center gap-0.5"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <motion.button
-                      {...hoverScaleProps}
-                      onClick={() => onArchiveEmails([email.id])}
-                      title="Archive"
-                      className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#046638] cursor-pointer"
+                    <Tooltip content="Archive" side="top">
+                      <motion.button
+                        {...hoverScaleProps}
+                        onClick={() => onArchiveEmails([email.id])}
+                        className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#046638] cursor-pointer"
+                      >
+                        <Archive className="w-4 h-4" />
+                      </motion.button>
+                    </Tooltip>
+                    <Tooltip content="Delete" side="top">
+                      <motion.button
+                        {...hoverScaleProps}
+                        onClick={() => onDeleteEmails([email.id])}
+                        className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </motion.button>
+                    </Tooltip>
+                    <Tooltip
+                      content={email.isRead ? "Mark as unread" : "Mark as read"}
+                      side="top"
                     >
-                      <Archive className="w-4 h-4" />
-                    </motion.button>
-                    <motion.button
-                      {...hoverScaleProps}
-                      onClick={() => onDeleteEmails([email.id])}
-                      title="Delete"
-                      className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </motion.button>
-                    <motion.button
-                      {...hoverScaleProps}
-                      onClick={() => onMarkRead([email.id], !email.isRead)}
-                      title={email.isRead ? "Mark as unread" : "Mark as read"}
-                      className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#003298] cursor-pointer"
-                    >
-                      {email.isRead ? (
-                        <Mail className="w-4 h-4" />
-                      ) : (
-                        <MailOpen className="w-4 h-4" />
-                      )}
-                    </motion.button>
+                      <motion.button
+                        {...hoverScaleProps}
+                        onClick={() => onMarkRead([email.id], !email.isRead)}
+                        className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#003298] cursor-pointer"
+                      >
+                        {email.isRead ? (
+                          <Mail className="w-4 h-4" />
+                        ) : (
+                          <MailOpen className="w-4 h-4" />
+                        )}
+                      </motion.button>
+                    </Tooltip>
                   </div>
                 </div>
               </motion.div>

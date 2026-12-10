@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { BusinessLabel, EmailMessage } from "../types/mail";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
+import Tooltip from "./ui/Tooltip";
 
 interface EmailDetailProps {
   email: EmailMessage;
@@ -92,53 +93,58 @@ export default function EmailDetail({
       <div className="h-12 px-3 flex items-center justify-between border-b border-[#f2f3ef] shrink-0">
         <div className="flex items-center gap-1">
           {!isSplitPane && (
+            <Tooltip content="Back to list" side="bottom">
+              <motion.button
+                {...hoverScaleProps}
+                onClick={onBack}
+                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </motion.button>
+            </Tooltip>
+          )}
+          <Tooltip content="Archive" side="bottom">
             <motion.button
               {...hoverScaleProps}
-              onClick={onBack}
-              title="Back to list"
+              onClick={() => onArchive(email.id)}
+              className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#046638] cursor-pointer"
+            >
+              <Archive className="w-4 h-4" />
+            </motion.button>
+          </Tooltip>
+          <Tooltip content="Delete" side="bottom">
+            <motion.button
+              {...hoverScaleProps}
+              onClick={() => onDelete(email.id)}
+              className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </motion.button>
+          </Tooltip>
+          <Tooltip content="Mark as unread" side="bottom">
+            <motion.button
+              {...hoverScaleProps}
+              onClick={() => onMarkUnread(email.id)}
               className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <Mail className="w-4 h-4" />
             </motion.button>
-          )}
-          <motion.button
-            {...hoverScaleProps}
-            onClick={() => onArchive(email.id)}
-            title="Archive"
-            className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#046638] cursor-pointer"
-          >
-            <Archive className="w-4 h-4" />
-          </motion.button>
-          <motion.button
-            {...hoverScaleProps}
-            onClick={() => onDelete(email.id)}
-            title="Delete"
-            className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-          </motion.button>
-          <motion.button
-            {...hoverScaleProps}
-            onClick={() => onMarkUnread(email.id)}
-            title="Mark as unread"
-            className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
-          >
-            <Mail className="w-4 h-4" />
-          </motion.button>
+          </Tooltip>
         </div>
 
-        <motion.button
-          {...hoverScaleProps}
-          onClick={() => onToggleStar(email.id)}
-          title={email.isStarred ? "Unstar" : "Star"}
-          className="p-2 rounded-full hover:bg-[#f2f3ef] cursor-pointer"
-        >
-          <Star
-            className={`w-4 h-4 ${
-              email.isStarred ? "fill-[#4a007e] text-[#4a007e]" : "text-[#5a655e]"
-            }`}
-          />
-        </motion.button>
+        <Tooltip content={email.isStarred ? "Unstar" : "Star"} side="bottom">
+          <motion.button
+            {...hoverScaleProps}
+            onClick={() => onToggleStar(email.id)}
+            className="p-2 rounded-full hover:bg-[#f2f3ef] cursor-pointer"
+          >
+            <Star
+              className={`w-4 h-4 ${
+                email.isStarred ? "fill-[#4a007e] text-[#4a007e]" : "text-[#5a655e]"
+              }`}
+            />
+          </motion.button>
+        </Tooltip>
       </div>
 
       {/* Scrollable Email Content */}

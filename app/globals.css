@@ -40,3 +40,15 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #003298;
 }
+
+/* Override browser autofill ice-blue background to keep off-white theme clean */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  -webkit-text-fill-color: #181c1a !important;
+  caret-color: #181c1a;
+  transition: background-color 5000s ease-in-out 0s;
+}

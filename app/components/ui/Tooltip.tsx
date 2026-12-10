@@ -34,7 +34,7 @@ export default function Tooltip({
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const gap = 8;
+    const gap = 10;
 
     let top = rect.bottom + gap;
     let left = rect.left + rect.width / 2;
@@ -85,6 +85,20 @@ export default function Tooltip({
     }
   };
 
+  const getArrowClass = () => {
+    switch (side) {
+      case "top":
+        return "left-1/2 -bottom-1 -translate-x-1/2";
+      case "left":
+        return "top-1/2 -right-1 -translate-y-1/2";
+      case "right":
+        return "top-1/2 -left-1 -translate-y-1/2";
+      case "bottom":
+      default:
+        return "left-1/2 -top-1 -translate-x-1/2";
+    }
+  };
+
   return (
     <>
       <span
@@ -114,9 +128,12 @@ export default function Tooltip({
                   transform: getTransform(),
                   zIndex: 9999,
                 }}
-                className="pointer-events-none px-2.5 py-1.5 rounded-lg bg-[#003298] text-white text-[11px] font-medium tracking-wide whitespace-nowrap shadow-lg border border-white/15"
+                className="pointer-events-none relative px-2.5 py-1.5 rounded-md bg-[#2d2f31] text-[#f1f3f4] text-[11px] font-medium tracking-wide whitespace-nowrap shadow-md"
               >
-                {content}
+                <span
+                  className={`absolute w-2 h-2 bg-[#2d2f31] rotate-45 ${getArrowClass()}`}
+                />
+                <span className="relative z-10">{content}</span>
               </motion.div>
             )}
           </AnimatePresence>,

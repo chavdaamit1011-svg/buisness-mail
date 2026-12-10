@@ -10,8 +10,6 @@ import {
   Settings,
   X,
   Building2,
-  CheckCircle2,
-  AlertCircle,
   Shield,
   LogIn,
   LogOut,
@@ -45,7 +43,6 @@ export default function TopBar({
   onToggleOnlyUnread,
   onlyAttachments,
   onToggleOnlyAttachments,
-  smtpConfig,
   onOpenSmtpSettings,
   searchInputRef,
   loggedInEmail,
@@ -164,31 +161,8 @@ export default function TopBar({
         </AnimatePresence>
       </div>
 
-      {/* Right: SMTP Status Pill + Admin + Auth + Settings */}
+      {/* Right: Admin + Auth + Settings */}
       <div className="flex items-center gap-1.5 sm:gap-2">
-        <Tooltip content="Configure SMTP Relay & DNS" side="bottom">
-          <motion.button
-            {...hoverScaleProps}
-            onClick={onOpenSmtpSettings}
-            className={`hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-              smtpConfig.connected && smtpConfig.host
-                ? "bg-[#046638]/10 border-[#046638]/30 text-[#046638] hover:bg-[#046638]/15"
-                : "bg-white border-[#e5e7e2] text-[#181c1a] hover:bg-[#f2f3ef]"
-            }`}
-          >
-            {smtpConfig.connected && smtpConfig.host ? (
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#046638]" />
-            ) : (
-              <AlertCircle className="w-3.5 h-3.5 text-[#5a655e]" />
-            )}
-            <span>
-              {smtpConfig.host
-                ? `SMTP: ${smtpConfig.host}:${smtpConfig.port}`
-                : "Configure SMTP"}
-            </span>
-          </motion.button>
-        </Tooltip>
-
         <Tooltip content="Open Admin Portal (Domains, DNS & Mailboxes)" side="bottom">
           <motion.div {...hoverScaleProps}>
             <Link

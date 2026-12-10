@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import TopBar from "./components/TopBar";
 import Sidebar from "./components/Sidebar";
@@ -59,7 +58,6 @@ export default function BusinessMailPage() {
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfig>(EMPTY_SMTP_CONFIG);
   const [smtpModalOpen, setSmtpModalOpen] = useState(false);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
-  const [sessionChecked, setSessionChecked] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -87,7 +85,6 @@ export default function BusinessMailPage() {
           const s = await sessionRes.json();
           setLoggedInEmail(s?.authenticated ? s.user?.email || null : null);
         }
-        setSessionChecked(true);
 
         if (healthRes.ok) {
           const h = await healthRes.json();
@@ -527,26 +524,6 @@ export default function BusinessMailPage() {
         loggedInEmail={loggedInEmail}
         onLogout={handleLogout}
       />
-
-      {sessionChecked && !loggedInEmail && (
-        <motion.div
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mx-3 sm:mx-4 mt-2 px-4 py-2.5 bg-white border border-[#003298]/25 rounded-xl flex items-center justify-between gap-3 text-xs sm:text-[13px] text-[#181c1a] shadow-xs"
-        >
-          <span>
-            Sign in with your KalpitMail account (e.g.{" "}
-            <strong className="text-[#003298]">test@test.kalpitevolution.in</strong>) to load live IMAP mail
-            and send via Amazon SES.
-          </span>
-          <Link
-            href="/login"
-            className="shrink-0 bg-[#003298] hover:bg-[#4a007e] text-white font-medium px-3.5 py-1.5 rounded-full transition-colors"
-          >
-            Sign in
-          </Link>
-        </motion.div>
-      )}
 
       <div className="flex-1 flex min-h-0 pr-3 sm:pr-4 pb-3 gap-2">
         <Sidebar

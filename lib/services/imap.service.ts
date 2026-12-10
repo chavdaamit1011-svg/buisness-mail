@@ -212,7 +212,7 @@ export async function performImapAction(
   creds: ImapCredentials,
   folder: string,
   uids: number[],
-  action: "read" | "unread" | "star" | "unstar" | "trash" | "archive"
+  action: "read" | "unread" | "star" | "unstar" | "trash" | "archive" | "spam"
 ): Promise<void> {
   if (uids.length === 0) return;
   const client = createImapClient(creds);
@@ -232,10 +232,10 @@ export async function performImapAction(
         await client.messageFlagsAdd(uidRange, ["\\Flagged"], { uid: true });
       } else if (action === "unstar") {
         await client.messageFlagsRemove(uidRange, ["\\Flagged"], { uid: true });
-      } else if (action === "trash" || action === "archive") {
+      } else if (action === "trash" || action === "archive" || action === "spam") {
         const target = await resolveFolderPath(
           client,
-          action === "trash" ? "trash" : "snoozed"
+          action === "trash" ? "trash" : action === "spam" ? "spam" : "snoozed"
         );
         if (target && target !== sourceBox) {
           await client.messageMove(uidRange, target, { uid: true });

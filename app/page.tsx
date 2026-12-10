@@ -257,7 +257,7 @@ export default function BusinessMailPage() {
   const runImapAction = async (
     folder: FolderId,
     ids: string[],
-    action: "read" | "unread" | "star" | "unstar" | "trash" | "archive"
+    action: "read" | "unread" | "star" | "unstar" | "trash" | "archive" | "spam"
   ) => {
     if (!loggedInEmail) return;
     const uids = ids
@@ -502,6 +502,48 @@ export default function BusinessMailPage() {
     showToast(`Marked as ${read ? "read" : "unread"}`);
   };
 
+  const handleReportMessage = async (
+    msg: EmailMessage,
+    reportType: "spam" | "phishing" | "block"
+  ) => {
+    try {
+      const res = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reportType,
+          reportedSender: msg.senderEmail,
+          subject: msg.subject,
+          snippet: msg.snippet,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Failed to submit report");
+        return;
+      }
+
+      if (reportType === "spam" || reportType === "phishing") {
+        setEmails((prev) =>
+          prev.map((m) => (m.id === msg.id ? { ...m, folder: "spam" } : m))
+        );
+        if (activeEmailId === msg.id) {
+          setActiveEmailId(null);
+        }
+        void runImapAction(msg.folder || activeFolder, [msg.id], "spam");
+        showToast(
+          reportType === "spam"
+            ? `Reported spam from ${msg.senderEmail} & moved to Spam`
+            : `Reported phishing from ${msg.senderEmail} to Admin`
+        );
+      } else {
+        showToast(`Blocked sender ${msg.senderEmail} & logged for Admin`);
+      }
+    } catch {
+      showToast("Network error while submitting report");
+    }
+  };
+
   const dispatchEmail = async (payload: {
     from: string;
     to: string;
@@ -725,6 +767,7 @@ export default function BusinessMailPage() {
                     setSearchQuery(senderEmail);
                     setActiveEmailId(null);
                   }}
+                  onReportMessage={handleReportMessage}
                   onDownloadAttachment={(fileName) =>
                     showToast(`Downloading ${fileName}...`)
                   }

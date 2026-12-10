@@ -5,10 +5,10 @@ import { fetchImapInbox } from "@/lib/services/imap.service";
 
 export interface AdminReportItem {
   id: string;
-  source: "imap-spam" | "imap-bounce" | "db-log";
+  source: "imap-spam" | "imap-bounce" | "db-log" | "user-report";
   uid?: number;
   folder?: string;
-  type: "spam" | "bounce" | "failed" | "sent";
+  type: "spam" | "bounce" | "failed" | "sent" | "phishing" | "block";
   sender: string;
   recipient: string;
   subject: string;
@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
   let spamCount = 0;
   let bounceCount = 0;
   let sentCount = 0;
+  let userReportCount = 0;
 
   // 1. Live IMAP Spam & Bounce Reports (for signed-in session)
   const session = getSessionFromRequest(req);
@@ -80,8 +81,49 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // 2. PostgreSQL mail_logs (if configured)
+  // 2. PostgreSQL user_reports & mail_logs (if configured)
   if (isDatabaseConfigured()) {
+    try {
+      const userRepRes = await query<{
+        id: number;
+        report_type: string;
+        reported_by: string;
+        reported_sender: string;
+        subject: string | null;
+        snippet: string | null;
+        created_at: string;
+      }>(
+        `SELECT id, report_type, reported_by, reported_sender, subject, snippet, created_at
+         FROM user_reports
+         ORDER BY created_at DESC
+         LIMIT 50`
+      );
+
+      for (const row of userRepRes.rows) {
+        userReportCount += 1;
+        const rType: AdminReportItem["type"] =
+          row.report_type === "phishing"
+            ? "phishing"
+            : row.report_type === "block"
+            ? "block"
+            : "spam";
+        reports.push({
+          id: `user-report-${row.id}`,
+          source: "user-report",
+          type: rType,
+          sender: row.reported_sender,
+          recipient: row.reported_by,
+          subject: row.subject || "(No subject)",
+          snippet: row.snippet
+            ? `Reported by ${row.reported_by}: ${row.snippet}`
+            : `Reported (${row.report_type}) by ${row.reported_by}`,
+          timestamp: row.created_at,
+        });
+      }
+    } catch {
+      // user_reports table may not exist yet before first report
+    }
+
     try {
       const res = await query<{
         id: number;
@@ -130,7 +172,7 @@ export async function GET(req: NextRequest) {
     ok: true,
     authenticated: Boolean(session?.password),
     account: session?.email || null,
-    summary: { spamCount, bounceCount, sentCount },
+    summary: { spamCount, bounceCount, sentCount, userReportCount },
     reports,
   });
 }

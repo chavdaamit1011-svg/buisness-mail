@@ -27,6 +27,8 @@ import {
   Smile,
   MoreVertical,
   Filter,
+  AlertOctagon,
+  Ban,
 } from "lucide-react";
 import { BusinessLabel, EmailMessage } from "../types/mail";
 import { OutgoingAttachment } from "./ComposeModal";
@@ -52,6 +54,10 @@ interface EmailDetailProps {
   onArchive: (id: string) => void;
   onMarkUnread: (id: string) => void;
   onSendReply: (payload: InlineSendPayload) => Promise<void>;
+  onReportMessage?: (
+    msg: EmailMessage,
+    reportType: "spam" | "phishing" | "block"
+  ) => Promise<void> | void;
   onFilterSender?: (senderEmail: string) => void;
   onDownloadAttachment: (fileName: string) => void;
   isSplitPane: boolean;
@@ -143,6 +149,7 @@ export default function EmailDetail({
   onArchive,
   onMarkUnread,
   onSendReply,
+  onReportMessage,
   onFilterSender,
   onDownloadAttachment,
   isSplitPane,
@@ -699,6 +706,44 @@ export default function EmailDetail({
                                   <Archive className="w-3.5 h-3.5 text-[#046638]" />
                                   <span>Archive</span>
                                 </button>
+                                {onReportMessage && (
+                                  <>
+                                    <div className="my-1 border-t border-[#f2f3ef]" />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setMoreMenuForId(null);
+                                        void onReportMessage(msg, "spam");
+                                      }}
+                                      className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                    >
+                                      <AlertOctagon className="w-3.5 h-3.5 text-[#4a007e]" />
+                                      <span>Report spam</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setMoreMenuForId(null);
+                                        void onReportMessage(msg, "phishing");
+                                      }}
+                                      className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                    >
+                                      <ShieldAlert className="w-3.5 h-3.5 text-[#4a007e]" />
+                                      <span>Report phishing</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setMoreMenuForId(null);
+                                        void onReportMessage(msg, "block");
+                                      }}
+                                      className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                    >
+                                      <Ban className="w-3.5 h-3.5 text-[#4a007e]" />
+                                      <span>Block sender</span>
+                                    </button>
+                                  </>
+                                )}
                                 {onFilterSender && (
                                   <>
                                     <div className="my-1 border-t border-[#f2f3ef]" />

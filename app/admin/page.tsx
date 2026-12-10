@@ -70,10 +70,10 @@ interface HealthData {
 
 interface ReportItem {
   id: string;
-  source: "imap-spam" | "imap-bounce" | "db-log";
+  source: "imap-spam" | "imap-bounce" | "db-log" | "user-report";
   uid?: number;
   folder?: string;
-  type: "spam" | "bounce" | "failed" | "sent";
+  type: "spam" | "bounce" | "failed" | "sent" | "phishing" | "block";
   sender: string;
   recipient: string;
   subject: string;
@@ -85,6 +85,7 @@ interface ReportSummary {
   spamCount: number;
   bounceCount: number;
   sentCount: number;
+  userReportCount: number;
 }
 
 const ADMIN_TABS: {
@@ -122,10 +123,11 @@ export default function AdminPortalPage() {
     spamCount: 0,
     bounceCount: 0,
     sentCount: 0,
+    userReportCount: 0,
   });
-  const [reportFilter, setReportFilter] = useState<"all" | "spam" | "bounce">(
-    "all"
-  );
+  const [reportFilter, setReportFilter] = useState<
+    "all" | "user" | "spam" | "bounce"
+  >("all");
   const [reportAuth, setReportAuth] = useState(false);
   const [reportAccount, setReportAccount] = useState<string | null>(null);
 
@@ -285,6 +287,8 @@ export default function AdminPortalPage() {
   const filteredReports = reports.filter((r) =>
     reportFilter === "all"
       ? true
+      : reportFilter === "user"
+      ? r.source === "user-report"
       : reportFilter === "spam"
       ? r.type === "spam"
       : r.type === "bounce" || r.type === "failed"
@@ -354,7 +358,9 @@ export default function AdminPortalPage() {
               const isActive = activeTab === tab.id;
               const badgeCount =
                 tab.id === "reports"
-                  ? reportSummary.spamCount + reportSummary.bounceCount
+                  ? reportSummary.spamCount +
+                    reportSummary.bounceCount +
+                    reportSummary.userReportCount
                   : tab.id === "domains"
                   ? domains.length
                   : tab.id === "mailboxes"
@@ -494,10 +500,14 @@ export default function AdminPortalPage() {
                       <AlertOctagon className="w-4 h-4 text-[#4a007e]" />
                     </div>
                     <p className="text-2xl font-semibold text-[#4a007e]">
-                      {reportSummary.spamCount + reportSummary.bounceCount}
+                      {reportSummary.spamCount +
+                        reportSummary.bounceCount +
+                        reportSummary.userReportCount}
                     </p>
                     <p className="text-[11px] text-[#5a655e] mt-1">
-                      {reportSummary.spamCount} spam • {reportSummary.bounceCount} bounces
+                      {reportSummary.userReportCount} user reports •{" "}
+                      {reportSummary.spamCount} spam •{" "}
+                      {reportSummary.bounceCount} bounces
                     </p>
                   </div>
 
@@ -937,6 +947,9 @@ export default function AdminPortalPage() {
 
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#4a007e]/10 text-[#4a007e]">
+                      User Reports: {reportSummary.userReportCount}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#4a007e]/10 text-[#4a007e]">
                       Spam: {reportSummary.spamCount}
                     </span>
                     <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#003298]/10 text-[#003298]">
@@ -948,8 +961,8 @@ export default function AdminPortalPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  {(["all", "spam", "bounce"] as const).map((f) => (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(["all", "user", "spam", "bounce"] as const).map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -962,6 +975,8 @@ export default function AdminPortalPage() {
                     >
                       {f === "all"
                         ? "All Reports"
+                        : f === "user"
+                        ? "User Reports"
                         : f === "spam"
                         ? "Spam"
                         : "Bounces & Failures"}

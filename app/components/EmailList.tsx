@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   RotateCw,
   Trash2,
@@ -19,6 +19,13 @@ import {
   Pencil,
   Tag,
   Check,
+  Reply,
+  Forward,
+  FolderInput,
+  ChevronRight,
+  Search,
+  Plus,
+  AlertOctagon,
 } from "lucide-react";
 import { BusinessLabel, CategoryTab, EmailMessage, FolderId } from "../types/mail";
 import { hoverScaleProps, springTransition } from "../../lib/motion";
@@ -40,6 +47,12 @@ interface EmailListProps {
   onArchiveEmails: (ids: string[]) => void;
   onMarkRead: (ids: string[], read: boolean) => void;
   onToggleMessageLabel?: (messageIds: string[], labelId: string) => void;
+  onReplyEmail?: (email: EmailMessage) => void;
+  onForwardEmail?: (email: EmailMessage) => void;
+  onMoveToLabel?: (messageIds: string[], labelId: string) => void;
+  onMoveToFolder?: (messageIds: string[], folder: "spam" | "trash") => void;
+  onCreateLabel?: () => void;
+  onFindFromSender?: (senderEmail: string) => void;
   onRefresh: () => void;
   onCompose?: () => void;
   isLoading?: boolean;
@@ -76,6 +89,12 @@ export default function EmailList({
   onArchiveEmails,
   onMarkRead,
   onToggleMessageLabel,
+  onReplyEmail,
+  onForwardEmail,
+  onMoveToLabel,
+  onMoveToFolder,
+  onCreateLabel,
+  onFindFromSender,
   onRefresh,
   onCompose,
   isLoading = false,
@@ -86,6 +105,15 @@ export default function EmailList({
 }: EmailListProps) {
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
   const labelMenuRef = useRef<HTMLDivElement | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    email: EmailMessage;
+    targetIds: string[];
+    x: number;
+    y: number;
+  } | null>(null);
+  const [contextSubmenu, setContextSubmenu] = useState<"move" | "label" | null>(null);
+  const [submenuSearch, setSubmenuSearch] = useState("");
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!labelMenuOpen) return;
@@ -100,6 +128,52 @@ export default function EmailList({
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
   }, [labelMenuOpen]);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => {
+      setContextMenu(null);
+      setContextSubmenu(null);
+      setSubmenuSearch("");
+    };
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        contextMenuRef.current &&
+        !contextMenuRef.current.contains(e.target as Node)
+      ) {
+        close();
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [contextMenu]);
+
+  const handleRowContextMenu = (e: React.MouseEvent, email: EmailMessage) => {
+    e.preventDefault();
+    const targetIds = selectedIds.includes(email.id) ? selectedIds : [email.id];
+    const x = Math.min(e.clientX, window.innerWidth - 256);
+    const y = Math.min(e.clientY, window.innerHeight - 360);
+    setContextMenu({ email, targetIds, x: Math.max(8, x), y: Math.max(8, y) });
+    setContextSubmenu(null);
+    setSubmenuSearch("");
+  };
+
+  const closeContextMenu = () => {
+    setContextMenu(null);
+    setContextSubmenu(null);
+    setSubmenuSearch("");
+  };
+
+  const filteredSubmenuLabels = labels.filter((l) =>
+    l.name.toLowerCase().includes(submenuSearch.trim().toLowerCase())
+  );
 
   const allSelected =
     emails.length > 0 && selectedIds.length === emails.length;
@@ -364,6 +438,7 @@ export default function EmailList({
               <div
                 key={email.id}
                 onClick={() => onOpenEmail(email.id)}
+                onContextMenu={(e) => handleRowContextMenu(e, email)}
                 className={`group flex items-center gap-2.5 sm:gap-3.5 px-3.5 py-3 rounded-2xl border cursor-pointer transition-[background-color,border-color,box-shadow] duration-150 ease-out relative ${
                   isActive
                     ? "bg-[#003298]/7 border-[#003298]/30 shadow-[0_4px_16px_rgba(0,50,152,0.08)]"
@@ -529,6 +604,335 @@ export default function EmailList({
           })
         )}
       </div>
+
+      {/* Right-Click Context Menu */}
+      <AnimatePresence>
+        {contextMenu && (
+          <motion.div
+            ref={contextMenuRef}
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.96 }}
+            transition={{ duration: 0.12 }}
+            style={{ top: contextMenu.y, left: contextMenu.x }}
+            className="fixed z-50 w-60 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 text-[13px] text-[#181c1a] select-none"
+          >
+            {onReplyEmail && (
+              <button
+                type="button"
+                onClick={() => {
+                  onReplyEmail(contextMenu.email);
+                  closeContextMenu();
+                }}
+                className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
+              >
+                <Reply className="w-4 h-4 text-[#003298]" />
+                <span>Reply</span>
+              </button>
+            )}
+            {onForwardEmail && (
+              <button
+                type="button"
+                onClick={() => {
+                  onForwardEmail(contextMenu.email);
+                  closeContextMenu();
+                }}
+                className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
+              >
+                <Forward className="w-4 h-4 text-[#003298]" />
+                <span>Forward</span>
+              </button>
+            )}
+
+            <div className="my-1 border-t border-[#e5e7e2]" />
+
+            <button
+              type="button"
+              onClick={() => {
+                onArchiveEmails(contextMenu.targetIds);
+                closeContextMenu();
+              }}
+              className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
+            >
+              <Archive className="w-4 h-4 text-[#046638]" />
+              <span>Archive</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onDeleteEmails(contextMenu.targetIds);
+                closeContextMenu();
+              }}
+              className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
+            >
+              <Trash2 className="w-4 h-4 text-[#4a007e]" />
+              <span>Delete</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onMarkRead(contextMenu.targetIds, !contextMenu.email.isRead);
+                closeContextMenu();
+              }}
+              className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
+            >
+              {contextMenu.email.isRead ? (
+                <Mail className="w-4 h-4 text-[#003298]" />
+              ) : (
+                <MailOpen className="w-4 h-4 text-[#003298]" />
+              )}
+              <span>
+                {contextMenu.email.isRead ? "Mark as unread" : "Mark as read"}
+              </span>
+            </button>
+
+            <div className="my-1 border-t border-[#e5e7e2]" />
+
+            {/* Move to Submenu */}
+            <div
+              className="relative"
+              onMouseEnter={() => {
+                setContextSubmenu("move");
+                setSubmenuSearch("");
+              }}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setContextSubmenu((s) => (s === "move" ? null : "move"))
+                }
+                className={`w-full px-3.5 py-2 flex items-center justify-between hover:bg-[#f2f3ef] cursor-pointer text-left ${
+                  contextSubmenu === "move" ? "bg-[#f2f3ef]" : ""
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <FolderInput className="w-4 h-4 text-[#5a655e]" />
+                  <span>Move to</span>
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-[#5a655e]" />
+              </button>
+
+              {contextSubmenu === "move" && (
+                <div
+                  className={`absolute top-0 w-56 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 z-50 ${
+                    contextMenu.x + 480 >
+                    (typeof window !== "undefined" ? window.innerWidth : 1200)
+                      ? "right-full mr-1"
+                      : "left-full ml-1"
+                  }`}
+                >
+                  <div className="px-3 pt-1 pb-2 border-b border-[#e5e7e2]/80">
+                    <div className="text-[11px] font-semibold text-[#5a655e] mb-1.5">
+                      Move to:
+                    </div>
+                    <div className="flex items-center gap-1.5 border-b border-[#003298] pb-1">
+                      <input
+                        type="text"
+                        value={submenuSearch}
+                        onChange={(e) => setSubmenuSearch(e.target.value)}
+                        placeholder="Search labels..."
+                        className="w-full text-xs text-[#181c1a] focus:outline-none bg-transparent"
+                      />
+                      <Search className="w-3.5 h-3.5 text-[#5a655e] shrink-0" />
+                    </div>
+                  </div>
+                  <div className="max-h-48 overflow-y-auto py-1">
+                    {filteredSubmenuLabels.length === 0 ? (
+                      <div className="px-3 py-2 text-xs text-[#5a655e]">
+                        No matching labels
+                      </div>
+                    ) : (
+                      filteredSubmenuLabels.map((lbl) => (
+                        <button
+                          key={lbl.id}
+                          type="button"
+                          onClick={() => {
+                            onMoveToLabel?.(contextMenu.targetIds, lbl.id);
+                            closeContextMenu();
+                          }}
+                          className="w-full px-3 py-1.5 flex items-center gap-2.5 text-xs hover:bg-[#f2f3ef] cursor-pointer text-left"
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: lbl.color }}
+                          />
+                          <span className="truncate">{lbl.name}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  <div className="my-1 border-t border-[#e5e7e2]" />
+                  {onMoveToFolder && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onMoveToFolder(contextMenu.targetIds, "spam");
+                          closeContextMenu();
+                        }}
+                        className="w-full px-3 py-1.5 flex items-center gap-2.5 text-xs hover:bg-[#f2f3ef] cursor-pointer text-left"
+                      >
+                        <AlertOctagon className="w-3.5 h-3.5 text-[#4a007e]" />
+                        <span>Spam</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onMoveToFolder(contextMenu.targetIds, "trash");
+                          closeContextMenu();
+                        }}
+                        className="w-full px-3 py-1.5 flex items-center gap-2.5 text-xs hover:bg-[#f2f3ef] cursor-pointer text-left"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-[#4a007e]" />
+                        <span>Trash</span>
+                      </button>
+                      <div className="my-1 border-t border-[#e5e7e2]" />
+                    </>
+                  )}
+                  {onCreateLabel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeContextMenu();
+                        onCreateLabel();
+                      }}
+                      className="w-full px-3 py-1.5 flex items-center gap-2.5 text-xs text-[#003298] font-medium hover:bg-[#f2f3ef] cursor-pointer text-left"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Create new</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Label as Submenu */}
+            {onToggleMessageLabel && (
+              <div
+                className="relative"
+                onMouseEnter={() => {
+                  setContextSubmenu("label");
+                  setSubmenuSearch("");
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setContextSubmenu((s) => (s === "label" ? null : "label"))
+                  }
+                  className={`w-full px-3.5 py-2 flex items-center justify-between hover:bg-[#f2f3ef] cursor-pointer text-left ${
+                    contextSubmenu === "label" ? "bg-[#f2f3ef]" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <Tag className="w-4 h-4 text-[#5a655e]" />
+                    <span>Label as</span>
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-[#5a655e]" />
+                </button>
+
+                {contextSubmenu === "label" && (
+                  <div
+                    className={`absolute top-0 w-56 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 z-50 ${
+                      contextMenu.x + 480 >
+                      (typeof window !== "undefined" ? window.innerWidth : 1200)
+                        ? "right-full mr-1"
+                        : "left-full ml-1"
+                    }`}
+                  >
+                    <div className="px-3 pt-1 pb-2 border-b border-[#e5e7e2]/80">
+                      <div className="text-[11px] font-semibold text-[#5a655e] mb-1.5">
+                        Label as:
+                      </div>
+                      <div className="flex items-center gap-1.5 border-b border-[#003298] pb-1">
+                        <input
+                          type="text"
+                          value={submenuSearch}
+                          onChange={(e) => setSubmenuSearch(e.target.value)}
+                          placeholder="Search labels..."
+                          className="w-full text-xs text-[#181c1a] focus:outline-none bg-transparent"
+                        />
+                        <Search className="w-3.5 h-3.5 text-[#5a655e] shrink-0" />
+                      </div>
+                    </div>
+                    <div className="max-h-48 overflow-y-auto py-1">
+                      {filteredSubmenuLabels.length === 0 ? (
+                        <div className="px-3 py-2 text-xs text-[#5a655e]">
+                          No matching labels
+                        </div>
+                      ) : (
+                        filteredSubmenuLabels.map((lbl) => {
+                          const allHave = contextMenu.targetIds.every((id) =>
+                            emails.find((m) => m.id === id)?.labels.includes(lbl.id)
+                          );
+                          return (
+                            <button
+                              key={lbl.id}
+                              type="button"
+                              onClick={() =>
+                                onToggleMessageLabel(contextMenu.targetIds, lbl.id)
+                              }
+                              className="w-full px-3 py-1.5 flex items-center justify-between text-xs hover:bg-[#f2f3ef] cursor-pointer text-left"
+                            >
+                              <span className="flex items-center gap-2.5 truncate">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: lbl.color }}
+                                />
+                                <span className="truncate">{lbl.name}</span>
+                              </span>
+                              {allHave && (
+                                <Check className="w-3.5 h-3.5 text-[#003298] shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                    {onCreateLabel && (
+                      <>
+                        <div className="my-1 border-t border-[#e5e7e2]" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeContextMenu();
+                            onCreateLabel();
+                          }}
+                          className="w-full px-3 py-1.5 flex items-center gap-2.5 text-xs text-[#003298] font-medium hover:bg-[#f2f3ef] cursor-pointer text-left"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Create new</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {onFindFromSender && contextMenu.email.senderEmail && (
+              <>
+                <div className="my-1 border-t border-[#e5e7e2]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onFindFromSender(contextMenu.email.senderEmail);
+                    closeContextMenu();
+                  }}
+                  className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
+                >
+                  <Search className="w-4 h-4 text-[#5a655e] shrink-0" />
+                  <span className="truncate">
+                    Find emails from{" "}
+                    {contextMenu.email.senderName ||
+                      contextMenu.email.senderEmail}
+                  </span>
+                </button>
+              </>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

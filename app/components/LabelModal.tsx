@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
-import { motion } from "framer-motion";
+import React, { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Check, ChevronDown } from "lucide-react";
 import { BusinessLabel } from "../types/mail";
 import { backdropVariants, modalVariants } from "../../lib/motion";
 
@@ -39,6 +40,22 @@ export default function LabelModal({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node)
+      ) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [dropdownOpen]);
 
   const availableParents = existingLabels.filter((l) => {
     if (l.id === initialLabel?.id) return false;
@@ -127,40 +144,118 @@ export default function LabelModal({
               <span>Nest label under:</span>
             </label>
 
-            <div
-              onClick={() => {
-                if (!nestEnabled && availableParents.length > 0) {
-                  setNestEnabled(true);
-                }
-              }}
-              className="relative"
-            >
-              <select
-                disabled={!nestEnabled || availableParents.length === 0}
-                value={parentId}
-                onChange={(e) => {
-                  setParentId(e.target.value);
-                  if (e.target.value && !nestEnabled) {
-                    setNestEnabled(true);
-                  }
+            <div className="relative" ref={dropdownRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (availableParents.length === 0) return;
+                  if (!nestEnabled) setNestEnabled(true);
+                  setDropdownOpen((v) => !v);
                 }}
-                className={`w-full px-3 py-2.5 text-sm rounded-xl border bg-white focus:outline-none transition-colors ${
-                  nestEnabled && availableParents.length > 0
-                    ? "border-[#003298] text-[#181c1a] cursor-pointer"
-                    : "border-[#e5e7e2] bg-[#f8f8f6] text-[#5a655e] cursor-pointer"
+                className={`w-full px-3.5 py-2.5 text-sm rounded-xl border flex items-center justify-between transition-colors ${
+                  availableParents.length === 0
+                    ? "border-[#e5e7e2] bg-[#f8f8f6] text-[#5a655e] cursor-not-allowed"
+                    : nestEnabled || dropdownOpen
+                    ? "border-[#003298] bg-white text-[#181c1a] cursor-pointer"
+                    : "border-[#e5e7e2] bg-[#f8f8f6] text-[#5a655e] hover:border-[#003298]/50 cursor-pointer"
                 }`}
               >
-                <option value="">
-                  {availableParents.length === 0
-                    ? "No labels created yet..."
-                    : "Please select a parent..."}
-                </option>
-                {availableParents.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {getParentDisplayName(p)}
-                  </option>
-                ))}
-              </select>
+                <span className="flex items-center gap-2 truncate">
+                  {parentId && nestEnabled ? (
+                    <>
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{
+                          backgroundColor:
+                            availableParents.find((p) => p.id === parentId)
+                              ?.color || "#475569",
+                        }}
+                      />
+                      <span className="truncate font-medium text-[#181c1a]">
+                        {(() => {
+                          const found = availableParents.find(
+                            (p) => p.id === parentId
+                          );
+                          return found
+                            ? getParentDisplayName(found)
+                            : "Please select a parent...";
+                        })()}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[#5a655e]">
+                      {availableParents.length === 0
+                        ? "No labels created yet..."
+                        : "Please select a parent..."}
+                    </span>
+                  )}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#5a655e] shrink-0 transition-transform duration-150 ${
+                    dropdownOpen ? "rotate-180 text-[#003298]" : ""
+                  }`}
+                />
+              </button>
+
+              <AnimatePresence>
+                {dropdownOpen && availableParents.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                    transition={{ duration: 0.14 }}
+                    className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-xl border border-[#e5e7e2] py-1.5 max-h-48 overflow-y-auto"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setParentId("");
+                        setDropdownOpen(false);
+                      }}
+                      className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between hover:bg-[#f2f3ef] cursor-pointer ${
+                        !parentId
+                          ? "bg-[#003298]/6 text-[#003298] font-medium"
+                          : "text-[#5a655e]"
+                      }`}
+                    >
+                      <span>Please select a parent...</span>
+                      {!parentId && <Check className="w-3.5 h-3.5 text-[#003298]" />}
+                    </button>
+                    {availableParents.map((p) => {
+                      const selected = parentId === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setParentId(p.id);
+                            setNestEnabled(true);
+                            setDropdownOpen(false);
+                          }}
+                          className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center justify-between hover:bg-[#f2f3ef] cursor-pointer transition-colors ${
+                            selected
+                              ? "bg-[#003298]/8 text-[#003298] font-medium"
+                              : "text-[#181c1a]"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 truncate">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: p.color }}
+                            />
+                            <span className="truncate">
+                              {getParentDisplayName(p)}
+                            </span>
+                          </span>
+                          {selected && (
+                            <Check className="w-3.5 h-3.5 text-[#003298] shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
 

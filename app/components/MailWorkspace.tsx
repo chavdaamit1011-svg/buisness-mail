@@ -842,6 +842,89 @@ export default function MailWorkspace({
     );
   };
 
+  const handleMoveToLabel = async (messageIds: string[], labelId: string) => {
+    if (messageIds.length === 0) return;
+
+    setEmails((prev) =>
+      prev.map((m) => {
+        if (!messageIds.includes(m.id)) return m;
+        const nextLabels = Array.from(new Set([...m.labels, labelId]));
+        return {
+          ...m,
+          labels: nextLabels,
+          folder: m.folder === "inbox" ? "snoozed" : m.folder,
+        };
+      })
+    );
+
+    const nextAssignments = { ...labelAssignmentsRef.current };
+    for (const id of messageIds) {
+      const curr = nextAssignments[id] || [];
+      nextAssignments[id] = Array.from(new Set([...curr, labelId]));
+    }
+    labelAssignmentsRef.current = nextAssignments;
+    setLabelAssignments(nextAssignments);
+
+    setSelectedIds([]);
+    if (activeEmailId && messageIds.includes(activeEmailId)) {
+      setActiveEmailId(null);
+    }
+
+    await Promise.all([
+      ...messageIds.map((messageId) =>
+        fetch("/api/labels", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "assign", messageId, labelId }),
+        })
+      ),
+      activeFolder === "inbox"
+        ? fetch("/api/mail/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              folder: "inbox",
+              uids: messageIds,
+              action: "archive",
+            }),
+          })
+        : Promise.resolve(),
+    ]).catch(() => null);
+
+    const lblName = labels.find((l) => l.id === labelId)?.name || "label";
+    showToast(`Moved ${messageIds.length} conversation(s) to "${lblName}"`);
+  };
+
+  const handleMoveToFolder = async (
+    messageIds: string[],
+    targetFolder: "spam" | "trash"
+  ) => {
+    if (targetFolder === "trash") {
+      await handleDeleteEmails(messageIds);
+      return;
+    }
+
+    setEmails((prev) =>
+      prev.map((m) =>
+        messageIds.includes(m.id) ? { ...m, folder: "spam" } : m
+      )
+    );
+    setSelectedIds([]);
+    if (activeEmailId && messageIds.includes(activeEmailId)) {
+      setActiveEmailId(null);
+    }
+    await fetch("/api/mail/action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: activeFolder,
+        uids: messageIds,
+        action: "spam",
+      }),
+    }).catch(() => null);
+    showToast(`Moved ${messageIds.length} conversation(s) to Spam`);
+  };
+
   if (!mounted) {
     return (
       <div className="h-screen w-screen flex flex-col bg-[#f8f8f6] overflow-hidden">
@@ -928,6 +1011,34 @@ export default function MailWorkspace({
                 onArchiveEmails={handleArchiveEmails}
                 onMarkRead={handleMarkRead}
                 onToggleMessageLabel={handleToggleMessageLabel}
+                onReplyEmail={(msg) => {
+                  const target =
+                    msg.folder === "sent" ? msg.recipientEmail : msg.senderEmail;
+                  setComposeDraft({
+                    to: target,
+                    subject: msg.subject.startsWith("Re:")
+                      ? msg.subject
+                      : `Re: ${msg.subject}`,
+                    body: `\n\nOn ${msg.timestamp}, ${msg.senderName} <${msg.senderEmail}> wrote:\n> ${msg.snippet}`,
+                  });
+                  setComposeOpen(true);
+                }}
+                onForwardEmail={(msg) => {
+                  setComposeDraft({
+                    to: "",
+                    subject: msg.subject.startsWith("Fwd:")
+                      ? msg.subject
+                      : `Fwd: ${msg.subject}`,
+                    body: `\n\n---------- Forwarded message ---------\nFrom: ${msg.senderName} <${msg.senderEmail}>\nDate: ${msg.timestamp}\nSubject: ${msg.subject}\nTo: <${msg.recipientEmail}>\n\n${msg.body}`,
+                  });
+                  setComposeOpen(true);
+                }}
+                onMoveToLabel={handleMoveToLabel}
+                onMoveToFolder={handleMoveToFolder}
+                onCreateLabel={() =>
+                  setLabelModalState({ mode: "create", parentId: null })
+                }
+                onFindFromSender={(senderEmail) => setSearchQuery(senderEmail)}
                 onRefresh={() => loadHealthAndInbox(activeFolder, true)}
                 onCompose={() => {
                   setComposeDraft({});

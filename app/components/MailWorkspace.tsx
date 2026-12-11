@@ -82,6 +82,9 @@ const VALID_FOLDERS: FolderId[] = [
   "snoozed",
   "sent",
   "drafts",
+  "important",
+  "scheduled",
+  "all",
   "spam",
   "trash",
 ];
@@ -180,12 +183,41 @@ export default function MailWorkspace({
       syncingRef.current = true;
       setIsSyncing(true);
       try {
-        const [sessionRes, healthRes, inboxRes, labelsRes] = await Promise.all([
-          fetch("/api/auth/session"),
-          fetch("/api/health"),
-          fetch(`/api/mail/inbox?folder=${encodeURIComponent(folder)}`),
-          fetch("/api/labels"),
-        ]);
+        const imapFolderToFetch: FolderId =
+          folder === "important" || folder === "scheduled" || folder === "all"
+            ? "inbox"
+            : folder;
+
+        const [sessionRes, healthRes, inboxRes, labelsRes, extrasRes, schedRes] =
+          await Promise.all([
+            fetch("/api/auth/session"),
+            fetch("/api/health"),
+            fetch(`/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}`),
+            fetch("/api/labels"),
+            fetch("/api/mail/extras"),
+            fetch("/api/mail/schedule"),
+          ]);
+
+        const extrasData = extrasRes.ok
+          ? await extrasRes.json().catch(() => null)
+          : null;
+        const snoozedMap: Record<string, string> = extrasData?.snoozed || {};
+        const importantSet = new Set<string>(
+          Array.isArray(extrasData?.importantIds) ? extrasData.importantIds : []
+        );
+        const extrasSnapshots: EmailMessage[] = Array.isArray(
+          extrasData?.snapshots
+        )
+          ? extrasData.snapshots
+          : [];
+        const schedData = schedRes.ok
+          ? await schedRes.json().catch(() => null)
+          : null;
+        const scheduledMessages: EmailMessage[] = Array.isArray(
+          schedData?.scheduled
+        )
+          ? schedData.scheduled
+          : [];
 
         let labeledMessagesFromApi: EmailMessage[] = [];
         if (labelsRes.ok) {
@@ -237,29 +269,42 @@ export default function MailWorkspace({
           }
           if (Array.isArray(data?.messages)) {
             const assignments = labelAssignmentsRef.current;
-            const mapped = mapImapMessages(data.messages, folder).map((m) => ({
+            const mapped = mapImapMessages(data.messages, imapFolderToFetch).map((m) => ({
               ...m,
               labels: assignments[m.id] || m.labels,
+              isImportant: importantSet.has(m.id) || m.isImportant,
+              snoozedUntil: snoozedMap[m.id] || null,
+              folder: snoozedMap[m.id] ? ("snoozed" as FolderId) : m.folder,
             }));
             setEmails((prev) => {
               let base: EmailMessage[];
-              if (folder === "starred") {
+              if (imapFolderToFetch === "starred") {
                 const byId = new Map(prev.map((e) => [e.id, e]));
                 for (const item of mapped) byId.set(item.id, item);
                 base = Array.from(byId.values());
               } else {
-                const otherFolders = prev.filter((e) => e.folder !== folder);
+                const otherFolders = prev.filter(
+                  (e) =>
+                    e.folder !== imapFolderToFetch && e.folder !== "scheduled"
+                );
                 base = [...mapped, ...otherFolders];
               }
-              if (labeledMessagesFromApi.length > 0) {
+              const extraPool = [
+                ...labeledMessagesFromApi,
+                ...extrasSnapshots,
+                ...scheduledMessages,
+              ];
+              if (extraPool.length > 0) {
                 const existingIds = new Set(base.map((e) => e.id));
-                const missingLabeled = labeledMessagesFromApi
-                  .filter((lm) => !existingIds.has(lm.id))
-                  .map((lm) => ({
-                    ...lm,
-                    labels: assignments[lm.id] || lm.labels || [],
+                const missingExtras = extraPool
+                  .filter((ex) => !existingIds.has(ex.id))
+                  .map((ex) => ({
+                    ...ex,
+                    labels: assignments[ex.id] || ex.labels || [],
+                    isImportant: importantSet.has(ex.id) || ex.isImportant,
+                    snoozedUntil: snoozedMap[ex.id] || ex.snoozedUntil || null,
                   }));
-                base = [...base, ...missingLabeled];
+                base = [...base, ...missingExtras];
               }
               return base;
             });
@@ -437,6 +482,9 @@ export default function MailWorkspace({
       snoozed: 0,
       sent: 0,
       drafts: 0,
+      important: 0,
+      scheduled: 0,
+      all: 0,
       spam: 0,
       trash: 0,
     };
@@ -446,6 +494,12 @@ export default function MailWorkspace({
       }
       if (m.isStarred && !m.isRead && m.folder !== "trash") {
         counts.starred += 1;
+      }
+      if (m.isImportant && !m.isRead && m.folder !== "trash") {
+        counts.important += 1;
+      }
+      if (m.folder === "scheduled") {
+        counts.scheduled += 1;
       }
     }
     return counts;
@@ -458,6 +512,10 @@ export default function MailWorkspace({
         if (!m.labels.includes(activeLabel) || m.folder === "trash") return false;
       } else if (activeFolder === "starred") {
         if (!m.isStarred || m.folder === "trash") return false;
+      } else if (activeFolder === "important") {
+        if (!m.isImportant || m.folder === "trash") return false;
+      } else if (activeFolder === "all") {
+        if (m.folder === "trash" || m.folder === "spam") return false;
       } else {
         if (m.folder !== activeFolder) return false;
         if (activeFolder === "inbox" && !q && m.category !== activeCategory) {
@@ -1001,6 +1059,112 @@ export default function MailWorkspace({
     showToast(`Moved ${messageIds.length} conversation(s) to Spam`);
   };
 
+  const handleSnoozeEmails = async (ids: string[], snoozedUntil: string) => {
+    setEmails((prev) =>
+      prev.map((m) =>
+        ids.includes(m.id) ? { ...m, folder: "snoozed", snoozedUntil } : m
+      )
+    );
+    setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (activeEmailId && ids.includes(activeEmailId)) {
+      setActiveEmailId(null);
+    }
+    await Promise.all(
+      ids.map((messageId) => {
+        const snap = emails.find((e) => e.id === messageId);
+        return fetch("/api/mail/extras", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "snooze",
+            messageId,
+            snoozedUntil,
+            messageSnapshot: snap,
+          }),
+        });
+      })
+    ).catch(() => null);
+    showToast(`Snoozed ${ids.length} conversation(s)`);
+  };
+
+  const handleUnsnoozeEmails = async (ids: string[]) => {
+    setEmails((prev) =>
+      prev.map((m) =>
+        ids.includes(m.id) ? { ...m, folder: "inbox", snoozedUntil: null } : m
+      )
+    );
+    await Promise.all(
+      ids.map((messageId) =>
+        fetch("/api/mail/extras", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "unsnooze", messageId }),
+        })
+      )
+    ).catch(() => null);
+    showToast("Moved back to Inbox");
+  };
+
+  const handleToggleImportant = async (id: string) => {
+    const target = emails.find((e) => e.id === id);
+    const nextVal = !(target?.isImportant ?? false);
+    setEmails((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, isImportant: nextVal } : m))
+    );
+    await fetch("/api/mail/extras", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "important",
+        messageId: id,
+        isImportant: nextVal,
+        messageSnapshot: target,
+      }),
+    }).catch(() => null);
+    showToast(nextVal ? "Marked as important" : "Removed important");
+  };
+
+  const handleScheduleSend = async (payload: {
+    to: string;
+    cc: string;
+    subject: string;
+    body: string;
+    html: string;
+    attachments: OutgoingAttachment[];
+    scheduledAt: string;
+  }) => {
+    const res = await fetch("/api/mail/schedule", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || "Failed to schedule email.");
+    }
+    if (data.scheduledEmail) {
+      setEmails((prev) => [data.scheduledEmail as EmailMessage, ...prev]);
+    }
+    showToast(
+      `Scheduled for ${new Date(payload.scheduledAt).toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })}`
+    );
+  };
+
+  const handleCancelSchedule = async (id: string) => {
+    setEmails((prev) => prev.filter((m) => m.id !== id));
+    await fetch("/api/mail/schedule", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => null);
+    showToast("Scheduled send cancelled");
+  };
+
   if (!mounted) {
     return (
       <div className="h-screen w-screen flex flex-col bg-[#f8f8f6] overflow-hidden">
@@ -1117,6 +1281,10 @@ export default function MailWorkspace({
                   setLabelModalState({ mode: "create", parentId: null })
                 }
                 onFindFromSender={(senderEmail) => setSearchQuery(senderEmail)}
+                onSnoozeEmails={handleSnoozeEmails}
+                onUnsnoozeEmails={handleUnsnoozeEmails}
+                onToggleImportant={handleToggleImportant}
+                onCancelSchedule={handleCancelSchedule}
                 onRefresh={() => loadHealthAndInbox(activeFolder, true)}
                 onCompose={() => {
                   setComposeDraft({});
@@ -1195,6 +1363,7 @@ export default function MailWorkspace({
             onClose={() => setComposeOpen(false)}
             onSend={dispatchEmail}
             onSaveDraft={handleSaveDraft}
+            onScheduleSend={handleScheduleSend}
           />
         )}
       </AnimatePresence>

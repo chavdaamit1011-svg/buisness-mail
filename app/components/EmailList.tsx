@@ -27,6 +27,8 @@ import {
   Search,
   Plus,
   AlertOctagon,
+  Clock,
+  Bookmark,
 } from "lucide-react";
 import { BusinessLabel, CategoryTab, EmailMessage, FolderId } from "../types/mail";
 import { hoverScaleProps, springTransition } from "../../lib/motion";
@@ -54,6 +56,10 @@ interface EmailListProps {
   onMoveToFolder?: (messageIds: string[], folder: "spam" | "trash") => void;
   onCreateLabel?: () => void;
   onFindFromSender?: (senderEmail: string) => void;
+  onSnoozeEmails?: (ids: string[], snoozedUntil: string) => void;
+  onUnsnoozeEmails?: (ids: string[]) => void;
+  onToggleImportant?: (id: string) => void;
+  onCancelSchedule?: (id: string) => void;
   onRefresh: () => void;
   onCompose?: () => void;
   isLoading?: boolean;
@@ -96,6 +102,10 @@ export default function EmailList({
   onMoveToFolder,
   onCreateLabel,
   onFindFromSender,
+  onSnoozeEmails,
+  onUnsnoozeEmails,
+  onToggleImportant,
+  onCancelSchedule,
   onRefresh,
   onCompose,
   isLoading = false,
@@ -112,8 +122,9 @@ export default function EmailList({
     x: number;
     y: number;
   } | null>(null);
-  const [contextSubmenu, setContextSubmenu] = useState<"move" | "label" | null>(null);
+  const [contextSubmenu, setContextSubmenu] = useState<"move" | "label" | "snooze" | null>(null);
   const [submenuSearch, setSubmenuSearch] = useState("");
+  const [customSnoozeAt, setCustomSnoozeAt] = useState("");
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const submenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -620,15 +631,55 @@ export default function EmailList({
                     className="absolute right-0 flex items-center gap-0.5 bg-white/95 px-1 py-0.5 rounded-xl border border-[#e5e7e2] shadow-xs opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity duration-150"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <Tooltip content="Archive" side="top">
-                      <motion.button
-                        {...hoverScaleProps}
-                        onClick={() => onArchiveEmails([email.id])}
-                        className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#046638] cursor-pointer"
-                      >
-                        <Archive className="w-3.5 h-3.5" />
-                      </motion.button>
-                    </Tooltip>
+                    {activeFolder === "snoozed" && onUnsnoozeEmails ? (
+                      <Tooltip content="Unsnooze to Inbox" side="top">
+                        <motion.button
+                          {...hoverScaleProps}
+                          onClick={() => onUnsnoozeEmails([email.id])}
+                          className="px-2 py-1 rounded-lg hover:bg-[#f2f3ef] text-[#003298] text-[11px] font-medium cursor-pointer"
+                        >
+                          Unsnooze
+                        </motion.button>
+                      </Tooltip>
+                    ) : activeFolder === "scheduled" && onCancelSchedule ? (
+                      <Tooltip content="Cancel scheduled send" side="top">
+                        <motion.button
+                          {...hoverScaleProps}
+                          onClick={() => onCancelSchedule(email.id)}
+                          className="px-2 py-1 rounded-lg hover:bg-[#f2f3ef] text-[#4a007e] text-[11px] font-medium cursor-pointer"
+                        >
+                          Cancel
+                        </motion.button>
+                      </Tooltip>
+                    ) : (
+                      <>
+                        {onSnoozeEmails && (
+                          <Tooltip content="Snooze until tomorrow" side="top">
+                            <motion.button
+                              {...hoverScaleProps}
+                              onClick={() => {
+                                const d = new Date();
+                                d.setDate(d.getDate() + 1);
+                                d.setHours(9, 0, 0, 0);
+                                onSnoozeEmails([email.id], d.toISOString());
+                              }}
+                              className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+                            >
+                              <Clock className="w-3.5 h-3.5" />
+                            </motion.button>
+                          </Tooltip>
+                        )}
+                        <Tooltip content="Archive" side="top">
+                          <motion.button
+                            {...hoverScaleProps}
+                            onClick={() => onArchiveEmails([email.id])}
+                            className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#046638] cursor-pointer"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                          </motion.button>
+                        </Tooltip>
+                      </>
+                    )}
                     <Tooltip content="Delete" side="top">
                       <motion.button
                         {...hoverScaleProps}
@@ -744,6 +795,125 @@ export default function EmailList({
                 {contextMenu.email.isRead ? "Mark as unread" : "Mark as read"}
               </span>
             </button>
+
+            {onToggleImportant && (
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleImportant(contextMenu.email.id);
+                  closeContextMenu();
+                }}
+                className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
+              >
+                <Bookmark
+                  className={`w-4 h-4 ${
+                    contextMenu.email.isImportant
+                      ? "fill-[#046638] text-[#046638]"
+                      : "text-[#5a655e]"
+                  }`}
+                />
+                <span>
+                  {contextMenu.email.isImportant
+                    ? "Mark as not important"
+                    : "Mark as important"}
+                </span>
+              </button>
+            )}
+
+            {onSnoozeEmails && (
+              <div
+                className="relative"
+                onMouseEnter={() => setContextSubmenu("snooze")}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setContextSubmenu((s) => (s === "snooze" ? null : "snooze"))
+                  }
+                  className={`w-full px-3.5 py-2 flex items-center justify-between hover:bg-[#f2f3ef] cursor-pointer text-left ${
+                    contextSubmenu === "snooze" ? "bg-[#f2f3ef]" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <Clock className="w-4 h-4 text-[#003298]" />
+                    <span>Snooze</span>
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-[#5a655e]" />
+                </button>
+
+                {contextSubmenu === "snooze" && (
+                  <div
+                    ref={submenuRef}
+                    className="absolute top-0 left-full ml-1 w-56 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 z-[110]"
+                  >
+                    <div className="px-3 py-1 text-[11px] font-semibold text-[#5a655e] border-b border-[#e5e7e2]/80">
+                      Snooze until...
+                    </div>
+                    {[
+                      {
+                        label: "Later today (+3 hours)",
+                        getIso: () =>
+                          new Date(Date.now() + 3 * 3600 * 1000).toISOString(),
+                      },
+                      {
+                        label: "Tomorrow (9:00 AM)",
+                        getIso: () => {
+                          const d = new Date();
+                          d.setDate(d.getDate() + 1);
+                          d.setHours(9, 0, 0, 0);
+                          return d.toISOString();
+                        },
+                      },
+                      {
+                        label: "Next week (Mon 9:00 AM)",
+                        getIso: () => {
+                          const d = new Date();
+                          const daysToMon = ((8 - d.getDay()) % 7) || 7;
+                          d.setDate(d.getDate() + daysToMon);
+                          d.setHours(9, 0, 0, 0);
+                          return d.toISOString();
+                        },
+                      },
+                    ].map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => {
+                          onSnoozeEmails(contextMenu.targetIds, opt.getIso());
+                          closeContextMenu();
+                        }}
+                        className="w-full px-3 py-1.5 text-left text-xs hover:bg-[#f2f3ef] cursor-pointer"
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <div className="px-2.5 pt-1.5 mt-1 border-t border-[#e5e7e2]/80 space-y-1.5">
+                      <input
+                        type="datetime-local"
+                        value={customSnoozeAt}
+                        onChange={(e) => setCustomSnoozeAt(e.target.value)}
+                        className="w-full px-2 py-1 rounded-lg border border-[#e5e7e2] text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        disabled={!customSnoozeAt}
+                        onClick={() => {
+                          if (!customSnoozeAt) return;
+                          onSnoozeEmails(
+                            contextMenu.targetIds,
+                            new Date(customSnoozeAt).toISOString()
+                          );
+                          closeContextMenu();
+                        }}
+                        className="w-full py-1.5 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-40 text-white text-[11px] font-medium cursor-pointer"
+                      >
+                        Snooze custom time
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="my-1 border-t border-[#e5e7e2]" />
 

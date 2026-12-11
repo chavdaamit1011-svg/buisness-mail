@@ -8,6 +8,9 @@ const VALID_FOLDERS: FolderId[] = [
   "snoozed",
   "sent",
   "drafts",
+  "important",
+  "scheduled",
+  "all",
   "spam",
   "trash",
 ];

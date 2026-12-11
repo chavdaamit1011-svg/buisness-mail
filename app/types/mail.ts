@@ -4,6 +4,9 @@ export type FolderId =
   | "snoozed"
   | "sent"
   | "drafts"
+  | "important"
+  | "scheduled"
+  | "all"
   | "spam"
   | "trash";
 
@@ -43,6 +46,8 @@ export interface EmailMessage {
   category: CategoryTab;
   isRead: boolean;
   isStarred: boolean;
+  snoozedUntil?: string | null;
+  scheduledAt?: string | null;
   isImportant: boolean;
   labels: string[];
   attachments?: EmailAttachment[];

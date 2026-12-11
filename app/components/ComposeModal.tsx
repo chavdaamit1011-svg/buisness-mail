@@ -15,6 +15,8 @@ import {
   Italic,
   Underline,
   List,
+  ChevronDown,
+  CalendarClock,
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
 import { hoverScaleProps, modalVariants, springTransition } from "../../lib/motion";
@@ -48,6 +50,15 @@ interface ComposeModalProps {
     subject: string;
     body: string;
   }) => void;
+  onScheduleSend?: (payload: {
+    to: string;
+    cc: string;
+    subject: string;
+    body: string;
+    html: string;
+    attachments: OutgoingAttachment[];
+    scheduledAt: string;
+  }) => Promise<void>;
 }
 
 const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
@@ -60,6 +71,7 @@ export default function ComposeModal({
   onClose,
   onSend,
   onSaveDraft,
+  onScheduleSend,
 }: ComposeModalProps) {
   const [from, setFrom] = useState(smtpConfig.username || "");
   const [to, setTo] = useState(initialTo);
@@ -70,6 +82,8 @@ export default function ComposeModal({
   const [minimized, setMinimized] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [sending, setSending] = useState(false);
+  const [scheduleMenuOpen, setScheduleMenuOpen] = useState(false);
+  const [customScheduleAt, setCustomScheduleAt] = useState("");
   const [error, setError] = useState("");
 
   const editorRef = useRef<HTMLDivElement | null>(null);
@@ -330,16 +344,143 @@ export default function ComposeModal({
 
           {/* Formatting & Footer Toolbar */}
           <div className="px-4 py-2.5 border-t border-[#f1f3f4] flex items-center justify-between bg-white">
-            <div className="flex items-center gap-1.5">
-              <motion.button
-                {...hoverScaleProps}
-                type="submit"
-                disabled={sending}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-50 text-white text-[13px] font-medium shadow-sm transition-colors cursor-pointer mr-1"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{sending ? "Sending..." : "Send"}</span>
-              </motion.button>
+            <div className="flex items-center gap-1.5 relative">
+              <div className="inline-flex items-center rounded-full bg-[#003298] overflow-hidden shadow-sm mr-1">
+                <motion.button
+                  {...hoverScaleProps}
+                  type="submit"
+                  disabled={sending}
+                  className="inline-flex items-center gap-2 pl-4 pr-3 py-2 hover:bg-[#4a007e] disabled:opacity-50 text-white text-[13px] font-medium transition-colors cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{sending ? "Sending..." : "Send"}</span>
+                </motion.button>
+                {onScheduleSend && (
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => setScheduleMenuOpen((v) => !v)}
+                    title="Schedule send"
+                    className="px-2 py-2 border-l border-white/20 hover:bg-[#4a007e] text-white cursor-pointer transition-colors"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {scheduleMenuOpen && onScheduleSend && (
+                <div className="absolute left-0 bottom-12 z-50 w-64 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] p-2 space-y-1 text-xs text-[#181c1a]">
+                  <div className="px-2.5 py-1.5 flex items-center gap-2 font-semibold text-[#003298] border-b border-[#f2f3ef]">
+                    <CalendarClock className="w-3.5 h-3.5" />
+                    <span>Schedule send</span>
+                  </div>
+                  {[
+                    {
+                      label: "In 1 hour",
+                      getIso: () =>
+                        new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+                    },
+                    {
+                      label: "Tomorrow morning (9:00 AM)",
+                      getIso: () => {
+                        const d = new Date();
+                        d.setDate(d.getDate() + 1);
+                        d.setHours(9, 0, 0, 0);
+                        return d.toISOString();
+                      },
+                    },
+                    {
+                      label: "Tomorrow afternoon (2:00 PM)",
+                      getIso: () => {
+                        const d = new Date();
+                        d.setDate(d.getDate() + 1);
+                        d.setHours(14, 0, 0, 0);
+                        return d.toISOString();
+                      },
+                    },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={async () => {
+                        if (!to.trim()) {
+                          setError("Recipient email is required.");
+                          setScheduleMenuOpen(false);
+                          return;
+                        }
+                        setScheduleMenuOpen(false);
+                        setSending(true);
+                        try {
+                          await onScheduleSend({
+                            to: to.trim(),
+                            cc: cc.trim(),
+                            subject: subject.trim() || "(No subject)",
+                            body: editorRef.current?.innerText || "",
+                            html: editorRef.current?.innerHTML || "",
+                            attachments,
+                            scheduledAt: preset.getIso(),
+                          });
+                          onClose();
+                        } catch (err) {
+                          setError(
+                            err instanceof Error
+                              ? err.message
+                              : "Failed to schedule."
+                          );
+                        } finally {
+                          setSending(false);
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-xl hover:bg-[#f2f3ef] text-left cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                  <div className="pt-1.5 mt-1 border-t border-[#f2f3ef] space-y-1.5 px-1">
+                    <input
+                      type="datetime-local"
+                      value={customScheduleAt}
+                      onChange={(e) => setCustomScheduleAt(e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-[#e5e7e2] text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      disabled={!customScheduleAt}
+                      onClick={async () => {
+                        if (!to.trim() || !customScheduleAt) {
+                          setError("Recipient and date/time are required.");
+                          return;
+                        }
+                        setScheduleMenuOpen(false);
+                        setSending(true);
+                        try {
+                          await onScheduleSend({
+                            to: to.trim(),
+                            cc: cc.trim(),
+                            subject: subject.trim() || "(No subject)",
+                            body: editorRef.current?.innerText || "",
+                            html: editorRef.current?.innerHTML || "",
+                            attachments,
+                            scheduledAt: new Date(customScheduleAt).toISOString(),
+                          });
+                          onClose();
+                        } catch (err) {
+                          setError(
+                            err instanceof Error
+                              ? err.message
+                              : "Failed to schedule."
+                          );
+                        } finally {
+                          setSending(false);
+                        }
+                      }}
+                      className="w-full py-1.5 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-40 text-white text-[11px] font-medium cursor-pointer"
+                    >
+                      Schedule custom time
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <Tooltip content="Bold" side="top">
                 <button

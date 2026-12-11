@@ -18,6 +18,11 @@ import {
   MoreVertical,
   Check,
   Palette,
+  Bookmark,
+  CalendarClock,
+  Mail,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import { hoverLiftProps, springTransition } from "../../lib/motion";
@@ -44,7 +49,7 @@ interface SidebarProps {
   onOpenSmtpSettings: () => void;
 }
 
-const FOLDER_ITEMS: {
+const PRIMARY_FOLDERS: {
   id: FolderId;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -54,6 +59,16 @@ const FOLDER_ITEMS: {
   { id: "snoozed", label: "Snoozed", icon: Clock },
   { id: "sent", label: "Sent", icon: Send },
   { id: "drafts", label: "Drafts", icon: FileText },
+];
+
+const MORE_FOLDERS: {
+  id: FolderId;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: "important", label: "Important", icon: Bookmark },
+  { id: "scheduled", label: "Scheduled", icon: CalendarClock },
+  { id: "all", label: "All Mail", icon: Mail },
   { id: "spam", label: "Spam", icon: AlertOctagon },
   { id: "trash", label: "Trash", icon: Trash2 },
 ];
@@ -86,6 +101,7 @@ export default function Sidebar({
   onOpenSmtpSettings,
 }: SidebarProps) {
   const [menuLabelId, setMenuLabelId] = useState<string | null>(null);
+  const [showMore, setShowMore] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const [colorSubmenuFor, setColorSubmenuFor] = useState<string | null>(null);
   const labelMenuRef = useRef<HTMLDivElement | null>(null);
@@ -185,9 +201,9 @@ export default function Sidebar({
 
         {/* Scrollable Folders & Labels */}
         <div className="flex flex-col gap-4 overflow-y-auto py-1.5 pl-0.5 pr-2 flex-1">
-          {/* Primary Folders */}
+          {/* Primary Folders + More/Less */}
           <nav className="flex flex-col gap-1">
-            {FOLDER_ITEMS.map((item) => {
+            {PRIMARY_FOLDERS.map((item) => {
               const Icon = item.icon;
               const isActive = !activeLabel && activeFolder === item.id;
               const count = unreadCounts[item.id] || 0;
@@ -244,6 +260,113 @@ export default function Sidebar({
                 </Tooltip>
               );
             })}
+
+            {/* More / Less Toggle */}
+            <Tooltip
+              content={showMore ? "Less" : "More"}
+              side="right"
+              className={collapsed ? "w-full justify-center" : "w-full"}
+            >
+              <button
+                type="button"
+                onClick={() => setShowMore((v) => !v)}
+                className={`flex items-center gap-3.5 h-9.5 rounded-full text-[#181c1a]/80 hover:bg-[#f2f3ef] transition-colors cursor-pointer ${
+                  collapsed ? "px-0 justify-center w-10 mx-auto" : "px-4 w-full"
+                }`}
+              >
+                {showMore || MORE_FOLDERS.some((f) => f.id === activeFolder) ? (
+                  <ChevronUp className="w-[18px] h-[18px] text-[#5a655e] shrink-0" />
+                ) : (
+                  <ChevronDown className="w-[18px] h-[18px] text-[#5a655e] shrink-0" />
+                )}
+                {!collapsed && (
+                  <span className="text-[14px]">
+                    {showMore || MORE_FOLDERS.some((f) => f.id === activeFolder)
+                      ? "Less"
+                      : "More"}
+                  </span>
+                )}
+              </button>
+            </Tooltip>
+
+            {(showMore || MORE_FOLDERS.some((f) => f.id === activeFolder)) && (
+              <>
+                {MORE_FOLDERS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = !activeLabel && activeFolder === item.id;
+                  const count = unreadCounts[item.id] || 0;
+
+                  return (
+                    <Tooltip
+                      key={item.id}
+                      content={item.label}
+                      side="right"
+                      className={collapsed ? "w-full justify-center" : "w-full"}
+                    >
+                      <motion.button
+                        whileHover={{ x: collapsed ? 0 : 3 }}
+                        whileTap={{ scale: 0.98 }}
+                        transition={{ duration: 0.14 }}
+                        onClick={() => onSelectFolder(item.id)}
+                        className={`relative flex items-center justify-between h-9.5 rounded-full transition-colors cursor-pointer ${
+                          collapsed
+                            ? "px-0 justify-center w-10 mx-auto"
+                            : "px-4 w-full"
+                        } ${
+                          isActive
+                            ? "text-[#003298] font-semibold"
+                            : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="sidebar-active-folder"
+                            transition={springTransition}
+                            className="absolute inset-0 rounded-full bg-[#003298]/10 border border-[#003298]/20"
+                          />
+                        )}
+                        <div className="relative z-10 flex items-center gap-3.5 min-w-0">
+                          <Icon
+                            className={`w-[18px] h-[18px] shrink-0 ${
+                              isActive ? "text-[#003298]" : "text-[#5a655e]"
+                            }`}
+                          />
+                          {!collapsed && (
+                            <span className="text-[14px] truncate">
+                              {item.label}
+                            </span>
+                          )}
+                        </div>
+                        {!collapsed && count > 0 && (
+                          <span
+                            className={`relative z-10 text-xs px-2 py-0.5 rounded-full ${
+                              isActive
+                                ? "bg-[#003298] text-white font-semibold"
+                                : "text-[#046638] font-semibold"
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        )}
+                      </motion.button>
+                    </Tooltip>
+                  );
+                })}
+
+                {!collapsed && onCreateLabel && (
+                  <button
+                    type="button"
+                    onClick={() => onCreateLabel(null)}
+                    className="flex items-center gap-3.5 h-9.5 px-4 w-full rounded-full text-[#181c1a]/80 hover:bg-[#f2f3ef] transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-[18px] h-[18px] text-[#5a655e] shrink-0" />
+                    <span className="text-[14px] truncate">
+                      Create new label
+                    </span>
+                  </button>
+                )}
+              </>
+            )}
           </nav>
 
           {/* Gmail-Style Labels Section */}

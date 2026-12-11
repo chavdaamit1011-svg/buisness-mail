@@ -1,0 +1,50 @@
+name: CI/CD Deploy KalpitMail to EC2
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  ci:
+    name: Build & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run Next.js production build
+        run: npm run build
+
+  deploy:
+    name: Deploy to AWS EC2
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull & rebuild kalpitmail container on EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            cd /opt/kalpit-mail/webmail
+            sudo git fetch origin main
+            sudo git reset --hard origin/main
+            cd /opt/kalpit-mail
+            sudo docker compose up -d --build kalpitmail
+            sudo docker image prune -f

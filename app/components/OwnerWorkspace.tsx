@@ -52,7 +52,7 @@ interface OwnerReportRow {
   id: number;
   report_type: string;
   reported_sender: string;
-  reporter_email: string;
+  reported_by: string;
   subject: string | null;
   snippet: string | null;
   created_at: string;
@@ -762,7 +762,7 @@ export default function OwnerWorkspace() {
                         </div>
                         <p className="text-[11px] text-[#5a655e]">
                           Sender: {r.reported_sender} · Reported by:{" "}
-                          {r.reporter_email}
+                          {r.reported_by}
                         </p>
                       </div>
                     ))}

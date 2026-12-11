@@ -49,14 +49,14 @@ export async function GET(req: NextRequest) {
         id: number;
         report_type: string;
         reported_sender: string;
-        reporter_email: string;
+        reported_by: string;
         subject: string | null;
         snippet: string | null;
         created_at: string;
       }>(
-        `SELECT id, report_type, reported_sender, reporter_email, subject, snippet, created_at
-         FROM mail_reports
-         WHERE reported_sender ILIKE $1 OR reporter_email ILIKE $1
+        `SELECT id, report_type, reported_sender, reported_by, subject, snippet, created_at
+         FROM user_reports
+         WHERE reported_sender ILIKE $1 OR reported_by ILIKE $1
          ORDER BY id DESC
          LIMIT 50`,
         [`%@${auth.domain}`]

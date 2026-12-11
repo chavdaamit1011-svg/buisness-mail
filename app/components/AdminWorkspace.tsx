@@ -1177,12 +1177,12 @@ export default function AdminWorkspace({
                     <AlertOctagon className="w-4 h-4 text-[#4a007e]" />
                     <div>
                       <h2 className="text-sm font-semibold text-[#181c1a]">
-                        Live Spam, Bounce & Delivery Reports
+                        Spam, Abuse &amp; Bounce Reports
                       </h2>
                       <p className="text-[11px] text-[#5a655e]">
                         {reportAuth && reportAccount
-                          ? `Synced live from ${reportAccount} + PostgreSQL mail_logs`
-                          : "PostgreSQL mail_logs active (sign in on Webmail for live IMAP Spam/Bounce feed)"}
+                          ? `Synced live from ${reportAccount} + user_reports`
+                          : "Showing user abuse reports & delivery failures"}
                       </p>
                     </div>
                   </div>
@@ -1196,9 +1196,6 @@ export default function AdminWorkspace({
                     </span>
                     <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#003298]/10 text-[#003298]">
                       Bounces: {reportSummary.bounceCount}
-                    </span>
-                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#046638]/10 text-[#046638]">
-                      Sent Logs: {reportSummary.sentCount}
                     </span>
                   </div>
                 </div>

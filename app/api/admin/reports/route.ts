@@ -145,26 +145,21 @@ export async function GET(req: NextRequest) {
 
       for (const row of res.rows) {
         const lowerStatus = (row.status || "").toLowerCase();
-        const type: AdminReportItem["type"] =
-          lowerStatus === "bounced"
-            ? "bounce"
-            : lowerStatus === "failed"
-            ? "failed"
-            : "sent";
-
-        if (type === "bounce" || type === "failed") bounceCount += 1;
-        else sentCount += 1;
-
-        reports.push({
-          id: `log-${row.id}`,
-          source: "db-log",
-          type,
-          sender: row.sender,
-          recipient: row.recipient,
-          subject: row.subject || "(No subject)",
-          snippet: row.error_message || `Status: ${row.status}`,
-          timestamp: row.created_at,
-        });
+        if (lowerStatus === "bounced" || lowerStatus === "failed") {
+          bounceCount += 1;
+          reports.push({
+            id: `log-${row.id}`,
+            source: "db-log",
+            type: lowerStatus === "bounced" ? "bounce" : "failed",
+            sender: row.sender,
+            recipient: row.recipient,
+            subject: row.subject || "(No subject)",
+            snippet: row.error_message || `Status: ${row.status}`,
+            timestamp: row.created_at,
+          });
+        } else {
+          sentCount += 1;
+        }
       }
     } catch {
       // Ignore if mail_logs table is empty or unavailable

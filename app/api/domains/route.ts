@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { syncStalwartDomain } from "@/lib/services/stalwart.service";
 
 export async function GET() {
   if (!isDatabaseConfigured()) {
@@ -58,7 +59,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ ok: true, domain: res.rows[0] }, { status: 201 });
+    const sync = await syncStalwartDomain(clean);
+
+    return NextResponse.json(
+      {
+        ok: true,
+        domain: res.rows[0],
+        stalwartSynced: sync.synced,
+        stalwartNote: sync.reason,
+      },
+      { status: 201 }
+    );
   } catch (err) {
     return NextResponse.json(
       {

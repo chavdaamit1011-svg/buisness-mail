@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import { hashPassword } from "@/lib/services/auth.service";
+import {
+  deleteStalwartPrincipal,
+  isStalwartApiConfigured,
+  syncStalwartMailbox,
+  updateStalwartPassword,
+} from "@/lib/services/stalwart.service";
 
 export async function GET() {
   if (!isDatabaseConfigured()) {
@@ -17,7 +23,11 @@ export async function GET() {
        JOIN virtual_domains d ON d.id = u.domain_id
        ORDER BY u.id DESC`
     );
-    return NextResponse.json({ ok: true, users: res.rows });
+    return NextResponse.json({
+      ok: true,
+      stalwartApiConfigured: isStalwartApiConfigured(),
+      users: res.rows,
+    });
   } catch (err) {
     return NextResponse.json(
       {
@@ -82,12 +92,119 @@ export async function POST(req: NextRequest) {
       ]
     );
 
-    return NextResponse.json({ ok: true, user: userRes.rows[0] }, { status: 201 });
+    const sync = await syncStalwartMailbox({
+      email: cleanEmail,
+      password: String(password),
+      displayName: displayName || cleanEmail.split("@")[0],
+      quotaMb: Number(quotaMb || 5120),
+    });
+
+    return NextResponse.json(
+      {
+        ok: true,
+        user: userRes.rows[0],
+        stalwartSynced: sync.synced,
+        stalwartNote: sync.reason,
+      },
+      { status: 201 }
+    );
   } catch (err) {
     return NextResponse.json(
       {
         ok: false,
         error: err instanceof Error ? err.message : "Failed to create mailbox.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json(
+      { ok: false, error: "DATABASE_URL is not configured." },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const { id, email, newPassword, isActive } = await req.json();
+    if (!id) {
+      return NextResponse.json(
+        { ok: false, error: "User id is required." },
+        { status: 400 }
+      );
+    }
+
+    let stalwartSynced = false;
+
+    if (typeof newPassword === "string" && newPassword.length > 0) {
+      if (newPassword.length < 6) {
+        return NextResponse.json(
+          { ok: false, error: "New password must be at least 6 characters." },
+          { status: 400 }
+        );
+      }
+      const passwordHash = await hashPassword(newPassword);
+      await query("UPDATE virtual_users SET password = $1 WHERE id = $2", [
+        passwordHash,
+        Number(id),
+      ]);
+      if (typeof email === "string" && email) {
+        const sync = await updateStalwartPassword(email, newPassword);
+        stalwartSynced = sync.synced;
+      }
+    }
+
+    if (typeof isActive === "boolean") {
+      await query("UPDATE virtual_users SET is_active = $1 WHERE id = $2", [
+        isActive,
+        Number(id),
+      ]);
+    }
+
+    return NextResponse.json({ ok: true, stalwartSynced });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to update mailbox.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json(
+      { ok: false, error: "DATABASE_URL is not configured." },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const { id, email } = await req.json();
+    if (!id) {
+      return NextResponse.json(
+        { ok: false, error: "User id is required." },
+        { status: 400 }
+      );
+    }
+
+    await query("DELETE FROM virtual_users WHERE id = $1", [Number(id)]);
+    let stalwartSynced = false;
+    if (typeof email === "string" && email) {
+      const sync = await deleteStalwartPrincipal(email);
+      stalwartSynced = sync.synced;
+    }
+
+    return NextResponse.json({ ok: true, stalwartSynced });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to delete mailbox.",
       },
       { status: 500 }
     );

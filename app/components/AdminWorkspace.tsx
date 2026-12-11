@@ -22,6 +22,7 @@ import {
   Users,
   Server,
   MailCheck,
+  KeyRound,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import Tooltip from "./ui/Tooltip";
@@ -133,6 +134,9 @@ export default function AdminWorkspace({
   const [userDisplayName, setUserDisplayName] = useState("");
   const [userQuotaMb, setUserQuotaMb] = useState(5120);
   const [userRole, setUserRole] = useState<"user" | "admin">("user");
+  const [stalwartApiConfigured, setStalwartApiConfigured] = useState(false);
+  const [resetUserId, setResetUserId] = useState<number | null>(null);
+  const [resetPasswordVal, setResetPasswordVal] = useState("");
 
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [reportSummary, setReportSummary] = useState<ReportSummary>({
@@ -172,6 +176,7 @@ export default function AdminWorkspace({
       if (uRes.ok) {
         const u = await uRes.json();
         setUsers(u.users || []);
+        setStalwartApiConfigured(Boolean(u.stalwartApiConfigured));
       }
       if (rRes.ok) {
         const r = await rRes.json();
@@ -210,7 +215,11 @@ export default function AdminWorkspace({
         throw new Error(data.error || "Failed to add domain");
       }
       setNewDomain("");
-      setStatusMsg(`Domain '${data.domain.name}' added to PostgreSQL.`);
+      setStatusMsg(
+        data.stalwartSynced
+          ? `Domain '${data.domain.name}' added & synced to Stalwart.`
+          : `Domain '${data.domain.name}' added to PostgreSQL.`
+      );
       await loadAll();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to add domain");
@@ -262,11 +271,88 @@ export default function AdminWorkspace({
       setUserEmail("");
       setUserPassword("");
       setUserDisplayName("");
-      setStatusMsg(`Mailbox '${data.user.email}' created.`);
+      setStatusMsg(
+        data.stalwartSynced
+          ? `Mailbox '${data.user.email}' created & synced to Stalwart.`
+          : `Mailbox '${data.user.email}' created in PostgreSQL.`
+      );
       await loadAll();
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Failed to create mailbox"
+      );
+    }
+  };
+
+  const handleResetPassword = async (u: UserRow) => {
+    if (resetPasswordVal.length < 6) {
+      setErrorMsg("New password must be at least 6 characters.");
+      return;
+    }
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: u.id,
+          email: u.email,
+          newPassword: resetPasswordVal,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Failed to reset password");
+      }
+      setResetUserId(null);
+      setResetPasswordVal("");
+      setStatusMsg(
+        data.stalwartSynced
+          ? `Password updated for ${u.email} (DB + Stalwart).`
+          : `Password updated for ${u.email} in PostgreSQL.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to reset password"
+      );
+    }
+  };
+
+  const handleToggleUserActive = async (u: UserRow) => {
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: u.id, isActive: !u.is_active }),
+      });
+      if (res.ok) {
+        await loadAll();
+      }
+    } catch {
+      setErrorMsg("Failed to update user status.");
+    }
+  };
+
+  const handleDeleteUser = async (u: UserRow) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: u.id, email: u.email }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Failed to delete mailbox");
+      }
+      setStatusMsg(`Mailbox '${u.email}' deleted.`);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to delete mailbox"
       );
     }
   };
@@ -806,11 +892,24 @@ export default function AdminWorkspace({
                 exit="exit"
                 className="bg-white/90 rounded-3xl border border-[#e5e7e2] shadow-xs p-5 sm:p-6 space-y-4"
               >
-                <div className="flex items-center gap-2">
-                  <UserPlus className="w-4 h-4 text-[#003298]" />
-                  <h2 className="text-sm font-semibold text-[#181c1a]">
-                    Create Business Mailbox (virtual_users)
-                  </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <UserPlus className="w-4 h-4 text-[#003298]" />
+                    <h2 className="text-sm font-semibold text-[#181c1a]">
+                      Create Business Mailbox (virtual_users)
+                    </h2>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium ${
+                      stalwartApiConfigured
+                        ? "bg-[#046638]/10 text-[#046638]"
+                        : "bg-[#f2f3ef] text-[#5a655e]"
+                    }`}
+                  >
+                    {stalwartApiConfigured
+                      ? "Stalwart API Sync: Connected"
+                      : "DB Mode (set STALWART_API_URL to auto-sync)"}
+                  </span>
                 </div>
 
                 <form onSubmit={handleCreateUser} className="space-y-3">
@@ -927,21 +1026,77 @@ export default function AdminWorkspace({
                     </p>
                   ) : (
                     users.map((u) => (
-                      <div
-                        key={u.id}
-                        className="px-4 py-3 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div>
-                          <p className="font-semibold text-[#181c1a]">
-                            {u.email}
-                          </p>
-                          <p className="text-[#5a655e]">
-                            {u.display_name || "—"} • {u.quota_mb} MB
-                          </p>
+                      <div key={u.id} className="px-4 py-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-[#181c1a]">
+                              {u.email}
+                            </p>
+                            <p className="text-[#5a655e]">
+                              {u.display_name || "—"} • {u.quota_mb} MB
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleUserActive(u)}
+                              className={`px-2.5 py-0.5 rounded-full font-semibold uppercase text-[10px] cursor-pointer ${
+                                u.is_active
+                                  ? "bg-[#046638]/10 text-[#046638]"
+                                  : "bg-[#4a007e]/10 text-[#4a007e]"
+                              }`}
+                            >
+                              {u.is_active ? "Active" : "Disabled"}
+                            </button>
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#003298]/10 text-[#003298] font-semibold uppercase text-[10px]">
+                              {u.role}
+                            </span>
+                            <Tooltip content="Reset password" side="top">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetUserId((prev) =>
+                                    prev === u.id ? null : u.id
+                                  );
+                                  setResetPasswordVal("");
+                                }}
+                                className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                              </button>
+                            </Tooltip>
+                            <Tooltip content="Delete mailbox" side="top">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteUser(u)}
+                                className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </Tooltip>
+                          </div>
                         </div>
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#003298]/10 text-[#003298] font-semibold uppercase text-[10px]">
-                          {u.role}
-                        </span>
+
+                        {resetUserId === u.id && (
+                          <div className="flex items-center gap-2 pt-1">
+                            <input
+                              type="password"
+                              value={resetPasswordVal}
+                              onChange={(e) =>
+                                setResetPasswordVal(e.target.value)
+                              }
+                              placeholder="New password (min 6 chars)"
+                              className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleResetPassword(u)}
+                              className="px-3.5 py-1.5 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium cursor-pointer"
+                            >
+                              Save Password
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ))
                   )}

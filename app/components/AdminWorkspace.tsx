@@ -23,6 +23,8 @@ import {
   Server,
   MailCheck,
   KeyRound,
+  Copy,
+  Check,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import Tooltip from "./ui/Tooltip";
@@ -127,6 +129,8 @@ export default function AdminWorkspace({
   const [newDomain, setNewDomain] = useState("");
   const [dnsResult, setDnsResult] = useState<DnsResult | null>(null);
   const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
+  const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
+  const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
 
   const [userEmail, setUserEmail] = useState("");
   const [userPassword, setUserPassword] = useState("");
@@ -860,20 +864,113 @@ export default function AdminWorkspace({
                             {d.name}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleVerifyDns(d.name)}
-                          disabled={verifyingDomain === d.name}
-                          className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#003298]/40 bg-[#f8f8f6] text-xs font-medium text-[#181c1a] cursor-pointer"
-                        >
-                          {verifyingDomain === d.name
-                            ? "Checking..."
-                            : "Verify DNS"}
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDnsGuideDomain((prev) =>
+                                prev === d.name ? null : d.name
+                              )
+                            }
+                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#003298]/40 bg-white text-xs font-medium text-[#003298] cursor-pointer"
+                          >
+                            {dnsGuideDomain === d.name
+                              ? "Hide Records"
+                              : "DNS Records"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyDns(d.name)}
+                            disabled={verifyingDomain === d.name}
+                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#003298]/40 bg-[#f8f8f6] text-xs font-medium text-[#181c1a] cursor-pointer"
+                          >
+                            {verifyingDomain === d.name
+                              ? "Checking..."
+                              : "Verify DNS"}
+                          </button>
+                        </div>
                       </div>
                     ))
                   )}
                 </div>
+
+                {dnsGuideDomain && (
+                  <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-[#181c1a]">
+                          Client DNS Records for {dnsGuideDomain}
+                        </p>
+                        <p className="text-[11px] text-[#5a655e]">
+                          Copy and share with the domain owner (add DKIM from Stalwart).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mailHost =
+                            health?.services?.smtpHost &&
+                            health.services.smtpHost !== "localhost"
+                              ? health.services.smtpHost
+                              : "mail.kalpitevolution.in";
+                          const txt = [
+                            `DNS Records for ${dnsGuideDomain}`,
+                            `----------------------------------------`,
+                            `1. MX Record`,
+                            `Type: MX`,
+                            `Host / Name: @`,
+                            `Value / Points to: ${mailHost}`,
+                            `Priority: 10`,
+                            ``,
+                            `2. SPF Record`,
+                            `Type: TXT`,
+                            `Host / Name: @`,
+                            `Value: v=spf1 mx a:${mailHost} ip4:13.126.59.24 -all`,
+                            ``,
+                            `3. DMARC Record`,
+                            `Type: TXT`,
+                            `Host / Name: _dmarc`,
+                            `Value: v=DMARC1; p=quarantine; rua=mailto:postmaster@${dnsGuideDomain}`,
+                            ``,
+                            `4. DKIM Record`,
+                            `Type: TXT`,
+                            `Host / Name: <selector>._domainkey`,
+                            `Value: <Paste v=DKIM1; ... from Stalwart>`,
+                          ].join("\n");
+                          void navigator.clipboard.writeText(txt);
+                          setCopiedDnsDomain(dnsGuideDomain);
+                          setTimeout(() => setCopiedDnsDomain(null), 2500);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium cursor-pointer transition-colors"
+                      >
+                        {copiedDnsDomain === dnsGuideDomain ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" /> Copy Records
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <pre className="p-3 rounded-xl bg-white border border-[#e5e7e2] text-[11px] text-[#181c1a] overflow-x-auto leading-relaxed">
+{`1. MX    | Host: @       | Value: ${
+  health?.services?.smtpHost && health.services.smtpHost !== "localhost"
+    ? health.services.smtpHost
+    : "mail.kalpitevolution.in"
+} (Priority: 10)
+2. SPF   | Host: @       | Value: v=spf1 mx a:${
+  health?.services?.smtpHost && health.services.smtpHost !== "localhost"
+    ? health.services.smtpHost
+    : "mail.kalpitevolution.in"
+} ip4:13.126.59.24 -all
+3. DMARC | Host: _dmarc  | Value: v=DMARC1; p=quarantine; rua=mailto:postmaster@${dnsGuideDomain}
+4. DKIM  | Host: <selector>._domainkey | Value: <Paste from Stalwart>`}
+                    </pre>
+                  </div>
+                )}
 
                 {dnsResult && (
                   <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] text-xs space-y-1.5">

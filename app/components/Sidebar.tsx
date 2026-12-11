@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { motion } from "framer-motion";
+import React, { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Inbox,
   Star,
@@ -13,6 +13,10 @@ import {
   Pencil,
   Tag,
   Server,
+  Plus,
+  MoreVertical,
+  Check,
+  Palette,
 } from "lucide-react";
 import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import { hoverLiftProps, springTransition } from "../../lib/motion";
@@ -25,6 +29,13 @@ interface SidebarProps {
   labels: BusinessLabel[];
   onSelectFolder: (folder: FolderId) => void;
   onSelectLabel: (labelId: string) => void;
+  onCreateLabel?: (parentId?: string | null) => void;
+  onEditLabel?: (label: BusinessLabel) => void;
+  onDeleteLabel?: (labelId: string) => void;
+  onUpdateLabel?: (
+    labelId: string,
+    patch: Partial<Pick<BusinessLabel, "color" | "showInList" | "showInMessageList">>
+  ) => void;
   onCompose: () => void;
   unreadCounts: Record<FolderId, number>;
   smtpConfig: SmtpConfig;
@@ -45,6 +56,16 @@ const FOLDER_ITEMS: {
   { id: "trash", label: "Trash", icon: Trash2 },
 ];
 
+const LABEL_COLORS = [
+  "#475569",
+  "#003298",
+  "#046638",
+  "#4a007e",
+  "#0b57d0",
+  "#b45309",
+  "#be123c",
+];
+
 export default function Sidebar({
   collapsed,
   activeFolder,
@@ -52,15 +73,37 @@ export default function Sidebar({
   labels,
   onSelectFolder,
   onSelectLabel,
+  onCreateLabel,
+  onEditLabel,
+  onDeleteLabel,
+  onUpdateLabel,
   onCompose,
   unreadCounts,
   smtpConfig,
   onOpenSmtpSettings,
 }: SidebarProps) {
+  const [menuLabelId, setMenuLabelId] = useState<string | null>(null);
+  const [colorSubmenuFor, setColorSubmenuFor] = useState<string | null>(null);
+
   const quotaPercent =
     smtpConfig.dailyLimit > 0
       ? Math.min(100, Math.round((smtpConfig.sentToday / smtpConfig.dailyLimit) * 100))
       : 0;
+
+  // Build ordered flat list with depth for nested sublabels
+  const rootLabels = labels.filter(
+    (l) => !l.parentId && l.showInList !== "hide"
+  );
+  const orderedLabels: { label: BusinessLabel; depth: number }[] = [];
+  for (const root of rootLabels) {
+    orderedLabels.push({ label: root, depth: 0 });
+    const children = labels.filter(
+      (c) => c.parentId === root.id && c.showInList !== "hide"
+    );
+    for (const child of children) {
+      orderedLabels.push({ label: child, depth: 1 });
+    }
+  }
 
   return (
     <motion.aside
@@ -71,7 +114,7 @@ export default function Sidebar({
       } py-3`}
     >
       <div className="flex flex-col gap-3 min-h-0 flex-1">
-        {/* Compose Button (outside scroll container so hover lift never clips) */}
+        {/* Compose Button */}
         <div className="pt-1 shrink-0">
           <Tooltip content="Compose new business email (C)" side="right">
             <motion.button
@@ -91,7 +134,7 @@ export default function Sidebar({
 
         {/* Scrollable Folders & Labels */}
         <div className="flex flex-col gap-4 overflow-y-auto py-1.5 pl-0.5 pr-2 flex-1">
-          {/* Primary Folders with Framer Motion layoutId */}
+          {/* Primary Folders */}
           <nav className="flex flex-col gap-1">
             {FOLDER_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -118,87 +161,274 @@ export default function Sidebar({
                         : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                     }`}
                   >
-                {isActive && (
-                  <motion.span
-                    layoutId="sidebar-active-folder"
-                    transition={springTransition}
-                    className="absolute inset-0 rounded-full bg-[#003298]/10 border border-[#003298]/20"
-                  />
-                )}
-                <div className="relative z-10 flex items-center gap-3.5 min-w-0">
-                  <Icon
-                    className={`w-[18px] h-[18px] shrink-0 ${
-                      isActive ? "text-[#003298]" : "text-[#5a655e]"
-                    }`}
-                  />
-                  {!collapsed && (
-                    <span className="text-[14px] truncate">{item.label}</span>
-                  )}
-                </div>
-                {!collapsed && count > 0 && (
-                  <span
-                    className={`relative z-10 text-xs px-2 py-0.5 rounded-full ${
-                      isActive
-                        ? "bg-[#003298] text-white font-semibold"
-                        : "text-[#046638] font-semibold"
-                    }`}
-                  >
-                    {count}
-                  </span>
-                )}
-              </motion.button>
-              </Tooltip>
-            );
-          })}
-        </nav>
-
-        {/* Business Labels Section */}
-        {!collapsed && (
-          <div className="pt-2 border-t border-[#e5e7e2]">
-            <div className="px-4 py-1.5 flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#5a655e] uppercase tracking-wider">
-                Labels
-              </span>
-              <Tag className="w-3.5 h-3.5 text-[#4a007e]" />
-            </div>
-            {labels.length === 0 ? (
-              <p className="px-4 py-2 text-xs text-[#5a655e]">
-                No labels created yet
-              </p>
-            ) : (
-              <div className="flex flex-col gap-0.5 mt-1">
-                {labels.map((lbl) => {
-                  const isSelected = activeLabel === lbl.id;
-                  return (
-                    <motion.button
-                      key={lbl.id}
-                      whileHover={{ x: 3 }}
-                      onClick={() => onSelectLabel(lbl.id)}
-                      className={`relative flex items-center gap-3 px-4 h-8 rounded-full text-[13px] transition-colors cursor-pointer ${
-                        isSelected
-                          ? "text-[#4a007e] font-semibold"
-                          : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
-                      }`}
-                    >
-                      {isSelected && (
-                        <motion.span
-                          layoutId="sidebar-active-label"
-                          transition={springTransition}
-                          className="absolute inset-0 rounded-full bg-[#4a007e]/10"
-                        />
-                      )}
-                      <span
-                        className="relative z-10 w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: lbl.color }}
+                    {isActive && (
+                      <motion.span
+                        layoutId="sidebar-active-folder"
+                        transition={springTransition}
+                        className="absolute inset-0 rounded-full bg-[#003298]/10 border border-[#003298]/20"
                       />
-                      <span className="relative z-10 truncate">{lbl.name}</span>
-                    </motion.button>
-                  );
-                })}
+                    )}
+                    <div className="relative z-10 flex items-center gap-3.5 min-w-0">
+                      <Icon
+                        className={`w-[18px] h-[18px] shrink-0 ${
+                          isActive ? "text-[#003298]" : "text-[#5a655e]"
+                        }`}
+                      />
+                      {!collapsed && (
+                        <span className="text-[14px] truncate">{item.label}</span>
+                      )}
+                    </div>
+                    {!collapsed && count > 0 && (
+                      <span
+                        className={`relative z-10 text-xs px-2 py-0.5 rounded-full ${
+                          isActive
+                            ? "bg-[#003298] text-white font-semibold"
+                            : "text-[#046638] font-semibold"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </motion.button>
+                </Tooltip>
+              );
+            })}
+          </nav>
+
+          {/* Gmail-Style Labels Section */}
+          {!collapsed && (
+            <div className="pt-2 border-t border-[#e5e7e2]">
+              <div className="px-3 py-1 flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#181c1a]">
+                  Labels
+                </span>
+                {onCreateLabel && (
+                  <Tooltip content="Create new label" side="right">
+                    <button
+                      type="button"
+                      onClick={() => onCreateLabel(null)}
+                      className="p-1.5 rounded-full hover:bg-[#e5e7e2]/80 text-[#5a655e] hover:text-[#181c1a] cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </Tooltip>
+                )}
               </div>
-            )}
-          </div>
-        )}
+
+              {orderedLabels.length === 0 ? (
+                <p className="px-3 py-2 text-xs text-[#5a655e]">
+                  No labels created yet
+                </p>
+              ) : (
+                <div className="flex flex-col gap-0.5 mt-1">
+                  {orderedLabels.map(({ label: lbl, depth }) => {
+                    const isSelected = activeLabel === lbl.id;
+                    const menuOpen = menuLabelId === lbl.id;
+
+                    return (
+                      <div key={lbl.id} className="relative group">
+                        <div
+                          onClick={() => onSelectLabel(lbl.id)}
+                          className={`relative flex items-center justify-between h-8.5 rounded-full text-[13px] transition-colors cursor-pointer ${
+                            depth > 0 ? "pl-7 pr-2" : "pl-3.5 pr-2"
+                          } ${
+                            isSelected
+                              ? "text-[#4a007e] font-semibold"
+                              : "text-[#181c1a]/85 hover:bg-[#f2f3ef]"
+                          }`}
+                        >
+                          {isSelected && (
+                            <motion.span
+                              layoutId="sidebar-active-label"
+                              transition={springTransition}
+                              className="absolute inset-0 rounded-full bg-[#4a007e]/10"
+                            />
+                          )}
+                          <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                            <Tag
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{ color: lbl.color }}
+                            />
+                            <span className="truncate">{lbl.name}</span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setColorSubmenuFor(null);
+                              setMenuLabelId((prev) =>
+                                prev === lbl.id ? null : lbl.id
+                              );
+                            }}
+                            className={`relative z-10 p-1 rounded-full hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer transition-opacity ${
+                              menuOpen
+                                ? "opacity-100 bg-[#e5e7e2]"
+                                : "opacity-0 group-hover:opacity-100"
+                            }`}
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Gmail-Style Label Options Menu */}
+                        <AnimatePresence>
+                          {menuOpen && (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                              transition={{ duration: 0.14 }}
+                              onClick={(e) => e.stopPropagation()}
+                              className="fixed z-50 left-56 mt-1 w-52 py-1.5 rounded-2xl bg-white border border-[#e5e7e2] shadow-xl text-xs text-[#181c1a]"
+                            >
+                              {/* Label Colour */}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setColorSubmenuFor((prev) =>
+                                    prev === lbl.id ? null : lbl.id
+                                  )
+                                }
+                                className="w-full px-3.5 py-2 flex items-center justify-between hover:bg-[#f2f3ef] cursor-pointer"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <Palette className="w-3.5 h-3.5 text-[#5a655e]" />
+                                  <span>Label colour</span>
+                                </span>
+                                <span
+                                  className="w-3 h-3 rounded-full border border-[#e5e7e2]"
+                                  style={{ backgroundColor: lbl.color }}
+                                />
+                              </button>
+
+                              {colorSubmenuFor === lbl.id && (
+                                <div className="px-3.5 py-2 flex items-center gap-1.5 border-y border-[#f2f3ef] bg-[#f8f8f6]">
+                                  {LABEL_COLORS.map((c) => (
+                                    <button
+                                      key={c}
+                                      type="button"
+                                      onClick={() => {
+                                        onUpdateLabel?.(lbl.id, { color: c });
+                                        setColorSubmenuFor(null);
+                                        setMenuLabelId(null);
+                                      }}
+                                      className="w-5 h-5 rounded-full border border-white shadow-xs cursor-pointer hover:scale-110 transition-transform"
+                                      style={{ backgroundColor: c }}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+
+                              <div className="my-1 border-t border-[#f2f3ef]" />
+                              <p className="px-3.5 py-1 text-[11px] font-semibold text-[#5a655e]">
+                                In label list
+                              </p>
+                              {(
+                                [
+                                  { id: "show", label: "Show" },
+                                  { id: "show_if_unread", label: "Show if unread" },
+                                  { id: "hide", label: "Hide" },
+                                ] as const
+                              ).map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => {
+                                    onUpdateLabel?.(lbl.id, {
+                                      showInList: opt.id,
+                                    });
+                                    setMenuLabelId(null);
+                                  }}
+                                  className="w-full px-3.5 py-1.5 flex items-center gap-2 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                >
+                                  <Check
+                                    className={`w-3.5 h-3.5 ${
+                                      (lbl.showInList || "show") === opt.id
+                                        ? "opacity-100 text-[#003298]"
+                                        : "opacity-0"
+                                    }`}
+                                  />
+                                  <span>{opt.label}</span>
+                                </button>
+                              ))}
+
+                              <div className="my-1 border-t border-[#f2f3ef]" />
+                              <p className="px-3.5 py-1 text-[11px] font-semibold text-[#5a655e]">
+                                In message list
+                              </p>
+                              {(
+                                [
+                                  { id: "show", label: "Show" },
+                                  { id: "hide", label: "Hide" },
+                                ] as const
+                              ).map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => {
+                                    onUpdateLabel?.(lbl.id, {
+                                      showInMessageList: opt.id,
+                                    });
+                                    setMenuLabelId(null);
+                                  }}
+                                  className="w-full px-3.5 py-1.5 flex items-center gap-2 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                >
+                                  <Check
+                                    className={`w-3.5 h-3.5 ${
+                                      (lbl.showInMessageList || "show") ===
+                                      opt.id
+                                        ? "opacity-100 text-[#003298]"
+                                        : "opacity-0"
+                                    }`}
+                                  />
+                                  <span>{opt.label}</span>
+                                </button>
+                              ))}
+
+                              <div className="my-1 border-t border-[#f2f3ef]" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuLabelId(null);
+                                  onEditLabel?.(lbl);
+                                }}
+                                className="w-full px-3.5 py-1.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuLabelId(null);
+                                  onDeleteLabel?.(lbl.id);
+                                }}
+                                className="w-full px-3.5 py-1.5 hover:bg-[#f2f3ef] text-left text-[#4a007e] cursor-pointer"
+                              >
+                                Remove label
+                              </button>
+                              {!lbl.parentId && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMenuLabelId(null);
+                                    onCreateLabel?.(lbl.id);
+                                  }}
+                                  className="w-full px-3.5 py-1.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+                                >
+                                  Add sublabel
+                                </button>
+                              )}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

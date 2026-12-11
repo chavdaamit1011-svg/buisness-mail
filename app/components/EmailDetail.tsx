@@ -29,6 +29,8 @@ import {
   Filter,
   AlertOctagon,
   Ban,
+  Tag,
+  Check,
 } from "lucide-react";
 import { BusinessLabel, EmailMessage } from "../types/mail";
 import { OutgoingAttachment } from "./ComposeModal";
@@ -53,6 +55,7 @@ interface EmailDetailProps {
   onDelete: (id: string) => void;
   onArchive: (id: string) => void;
   onMarkUnread: (id: string) => void;
+  onToggleMessageLabel?: (messageId: string, labelId: string) => void;
   onSendReply: (payload: InlineSendPayload) => Promise<void>;
   onReportMessage?: (
     msg: EmailMessage,
@@ -148,6 +151,7 @@ export default function EmailDetail({
   onDelete,
   onArchive,
   onMarkUnread,
+  onToggleMessageLabel,
   onSendReply,
   onReportMessage,
   onFilterSender,
@@ -166,6 +170,7 @@ export default function EmailDetail({
   const [shownQuotes, setShownQuotes] = useState<Record<string, boolean>>({});
   const [emojiMenuForId, setEmojiMenuForId] = useState<string | null>(null);
   const [moreMenuForId, setMoreMenuForId] = useState<string | null>(null);
+  const [labelMenuOpen, setLabelMenuOpen] = useState(false);
   const [reactionsByMsg, setReactionsByMsg] = useState<Record<string, Record<string, number>>>({});
 
   // Inline Reply / Forward composer state
@@ -407,6 +412,50 @@ export default function EmailDetail({
               <Mail className="w-4 h-4" />
             </motion.button>
           </Tooltip>
+          {onToggleMessageLabel && labels.length > 0 && (
+            <div className="relative">
+              <Tooltip content="Labels" side="bottom">
+                <motion.button
+                  {...hoverScaleProps}
+                  onClick={() => setLabelMenuOpen((v) => !v)}
+                  className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                >
+                  <Tag className="w-4 h-4" />
+                </motion.button>
+              </Tooltip>
+              {labelMenuOpen && (
+                <div className="absolute left-0 top-10 z-40 w-52 bg-white rounded-2xl shadow-xl border border-[#e5e7e2] py-1.5">
+                  <div className="px-3 py-1 text-[11px] font-medium text-[#5a655e] border-b border-[#e5e7e2]/70">
+                    Label as:
+                  </div>
+                  <div className="max-h-56 overflow-y-auto py-1">
+                    {labels.map((lbl) => {
+                      const hasLabel = email.labels.includes(lbl.id);
+                      return (
+                        <button
+                          key={lbl.id}
+                          type="button"
+                          onClick={() => onToggleMessageLabel(email.id, lbl.id)}
+                          className="w-full px-3 py-1.5 flex items-center justify-between text-xs text-[#181c1a] hover:bg-[#f2f3ef] cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2 truncate">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: lbl.color }}
+                            />
+                            <span className="truncate">{lbl.name}</span>
+                          </span>
+                          {hasLabel && (
+                            <Check className="w-3.5 h-3.5 text-[#003298] shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <Tooltip content={latestMsg.isStarred ? "Unstar" : "Star"} side="bottom">

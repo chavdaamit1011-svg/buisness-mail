@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   RotateCw,
@@ -17,6 +17,8 @@ import {
   Columns2,
   Rows3,
   Pencil,
+  Tag,
+  Check,
 } from "lucide-react";
 import { BusinessLabel, CategoryTab, EmailMessage, FolderId } from "../types/mail";
 import { hoverScaleProps, springTransition } from "../../lib/motion";
@@ -37,6 +39,7 @@ interface EmailListProps {
   onDeleteEmails: (ids: string[]) => void;
   onArchiveEmails: (ids: string[]) => void;
   onMarkRead: (ids: string[], read: boolean) => void;
+  onToggleMessageLabel?: (messageIds: string[], labelId: string) => void;
   onRefresh: () => void;
   onCompose?: () => void;
   isLoading?: boolean;
@@ -72,6 +75,7 @@ export default function EmailList({
   onDeleteEmails,
   onArchiveEmails,
   onMarkRead,
+  onToggleMessageLabel,
   onRefresh,
   onCompose,
   isLoading = false,
@@ -80,6 +84,23 @@ export default function EmailList({
   splitPane,
   onToggleSplitPane,
 }: EmailListProps) {
+  const [labelMenuOpen, setLabelMenuOpen] = useState(false);
+  const labelMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!labelMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        labelMenuRef.current &&
+        !labelMenuRef.current.contains(e.target as Node)
+      ) {
+        setLabelMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [labelMenuOpen]);
+
   const allSelected =
     emails.length > 0 && selectedIds.length === emails.length;
 
@@ -140,6 +161,56 @@ export default function EmailList({
                   <Mail className="w-4 h-4" />
                 </motion.button>
               </Tooltip>
+              {onToggleMessageLabel && labels.length > 0 && (
+                <div className="relative" ref={labelMenuRef}>
+                  <Tooltip content="Labels" side="bottom">
+                    <motion.button
+                      {...hoverScaleProps}
+                      onClick={() => setLabelMenuOpen((v) => !v)}
+                      className="p-1.5 rounded-xl hover:bg-white text-[#181c1a] cursor-pointer"
+                    >
+                      <Tag className="w-4 h-4" />
+                    </motion.button>
+                  </Tooltip>
+                  {labelMenuOpen && (
+                    <div className="absolute left-0 top-9 z-40 w-52 bg-white rounded-2xl shadow-xl border border-[#e5e7e2] py-1.5">
+                      <div className="px-3 py-1 text-[11px] font-medium text-[#5a655e] border-b border-[#e5e7e2]/70">
+                        Label as:
+                      </div>
+                      <div className="max-h-56 overflow-y-auto py-1">
+                        {labels.map((lbl) => {
+                          const allHave = selectedIds.every((id) =>
+                            emails
+                              .find((m) => m.id === id)
+                              ?.labels.includes(lbl.id)
+                          );
+                          return (
+                            <button
+                              key={lbl.id}
+                              type="button"
+                              onClick={() => {
+                                onToggleMessageLabel(selectedIds, lbl.id);
+                              }}
+                              className="w-full px-3 py-1.5 flex items-center justify-between text-xs text-[#181c1a] hover:bg-[#f2f3ef] cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2 truncate">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: lbl.color }}
+                                />
+                                <span className="truncate">{lbl.name}</span>
+                              </span>
+                              {allHave && (
+                                <Check className="w-3.5 h-3.5 text-[#003298] shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               <span className="ml-1.5 pr-1 text-xs font-semibold text-[#003298]">
                 {selectedIds.length} selected
               </span>
@@ -364,10 +435,15 @@ export default function EmailList({
                 {/* Subject + Snippet + Labels */}
                 <div className="flex-1 min-w-0 flex items-center gap-2">
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {email.labels.slice(0, 2).map((lblId) => {
-                      const lbl = labels.find((b) => b.id === lblId);
-                      if (!lbl) return null;
-                      return (
+                    {email.labels
+                      .map((lblId) => labels.find((b) => b.id === lblId))
+                      .filter(
+                        (lbl): lbl is BusinessLabel =>
+                          Boolean(lbl) && lbl?.showInMessageList !== "hide"
+                      )
+                      .slice(0, 2)
+                      .map((lbl) => {
+                        return (
                         <span
                           key={lbl.id}
                           className={`hidden md:inline-flex px-2 py-0.5 rounded-lg text-[10px] font-medium ${lbl.bgColor} ${lbl.textColor}`}

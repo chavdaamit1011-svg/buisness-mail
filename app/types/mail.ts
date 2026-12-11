@@ -15,6 +15,9 @@ export interface BusinessLabel {
   color: string;
   bgColor: string;
   textColor: string;
+  parentId?: string | null;
+  showInList?: "show" | "show_if_unread" | "hide";
+  showInMessageList?: "show" | "hide";
 }
 
 export interface EmailAttachment {

@@ -9,6 +9,7 @@ import EmailList from "./EmailList";
 import EmailDetail from "./EmailDetail";
 import ComposeModal, { OutgoingAttachment } from "./ComposeModal";
 import SmtpSettingsModal from "./SmtpSettingsModal";
+import LabelModal from "./LabelModal";
 import { pageVariants } from "../../lib/motion";
 import {
   BusinessLabel,
@@ -99,7 +100,14 @@ export default function MailWorkspace({
     const id = setTimeout(() => setMounted(true), 0);
     return () => clearTimeout(id);
   }, []);
-  const [labels] = useState<BusinessLabel[]>([]);
+  const [labels, setLabels] = useState<BusinessLabel[]>([]);
+  const [, setLabelAssignments] = useState<Record<string, string[]>>({});
+  const labelAssignmentsRef = useRef<Record<string, string[]>>({});
+  const [labelModalState, setLabelModalState] = useState<{
+    mode: "create" | "edit";
+    label?: BusinessLabel | null;
+    parentId?: string | null;
+  } | null>(null);
   const [loadedFolders, setLoadedFolders] = useState<Record<string, boolean>>({});
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const activeFolder: FolderId = VALID_FOLDERS.includes(params?.folder as FolderId)
@@ -150,11 +158,25 @@ export default function MailWorkspace({
       syncingRef.current = true;
       setIsSyncing(true);
       try {
-        const [sessionRes, healthRes, inboxRes] = await Promise.all([
+        const [sessionRes, healthRes, inboxRes, labelsRes] = await Promise.all([
           fetch("/api/auth/session"),
           fetch("/api/health"),
           fetch(`/api/mail/inbox?folder=${encodeURIComponent(folder)}`),
+          fetch("/api/labels"),
         ]);
+
+        if (labelsRes.ok) {
+          const lData = await labelsRes.json().catch(() => null);
+          if (lData?.ok) {
+            setLabels(Array.isArray(lData.labels) ? lData.labels : []);
+            const nextAssignments: Record<string, string[]> =
+              lData.assignments && typeof lData.assignments === "object"
+                ? lData.assignments
+                : {};
+            labelAssignmentsRef.current = nextAssignments;
+            setLabelAssignments(nextAssignments);
+          }
+        }
 
         if (sessionRes.ok) {
           const s = await sessionRes.json();
@@ -187,7 +209,11 @@ export default function MailWorkspace({
             }));
           }
           if (Array.isArray(data?.messages)) {
-            const mapped = mapImapMessages(data.messages, folder);
+            const assignments = labelAssignmentsRef.current;
+            const mapped = mapImapMessages(data.messages, folder).map((m) => ({
+              ...m,
+              labels: assignments[m.id] || m.labels,
+            }));
             setEmails((prev) => {
               if (folder === "starred") {
                 const byId = new Map(prev.map((e) => [e.id, e]));
@@ -202,7 +228,12 @@ export default function MailWorkspace({
                 .then((r) => (r.ok ? r.json() : null))
                 .then((sentData) => {
                   if (Array.isArray(sentData?.messages)) {
-                    const sentMapped = mapImapMessages(sentData.messages, "sent");
+                    const sentMapped = mapImapMessages(sentData.messages, "sent").map(
+                      (m) => ({
+                        ...m,
+                        labels: labelAssignmentsRef.current[m.id] || m.labels,
+                      })
+                    );
                     setEmails((prev) => [
                       ...prev.filter((e) => e.folder !== "sent"),
                       ...sentMapped,
@@ -265,6 +296,10 @@ export default function MailWorkspace({
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
     setLoggedInEmail(null);
     setLoggedInRole(null);
+    setLabels([]);
+    setLabelAssignments({});
+    labelAssignmentsRef.current = {};
+    setActiveLabel(null);
     setEmails([]);
     setActiveEmailId(null);
     setSelectedIds([]);
@@ -672,6 +707,141 @@ export default function MailWorkspace({
     showToast("Draft saved");
   };
 
+  const handleSaveLabel = async (payload: {
+    id?: string;
+    name: string;
+    parentId: string | null;
+  }) => {
+    if (payload.id) {
+      const res = await fetch("/api/labels", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: payload.id,
+          name: payload.name,
+          parentId: payload.parentId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to update label");
+      }
+      setLabels((prev) =>
+        prev.map((l) => (l.id === payload.id ? { ...l, ...data.label } : l))
+      );
+      showToast(`Label "${payload.name}" updated`);
+    } else {
+      const res = await fetch("/api/labels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: payload.name,
+          parentId: payload.parentId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to create label");
+      }
+      setLabels((prev) => [...prev, data.label]);
+      showToast(`Label "${payload.name}" created`);
+    }
+  };
+
+  const handleDeleteLabel = async (labelId: string) => {
+    const res = await fetch("/api/labels", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: labelId }),
+    });
+    if (!res.ok) {
+      showToast("Failed to remove label");
+      return;
+    }
+    const removedIds = new Set(
+      labels
+        .filter((l) => l.id === labelId || l.parentId === labelId)
+        .map((l) => l.id)
+    );
+    removedIds.add(labelId);
+    setLabels((prev) => prev.filter((l) => !removedIds.has(l.id)));
+    if (activeLabel && removedIds.has(activeLabel)) {
+      setActiveLabel(null);
+    }
+    setEmails((prev) =>
+      prev.map((m) => ({
+        ...m,
+        labels: m.labels.filter((id) => !removedIds.has(id)),
+      }))
+    );
+    showToast("Label removed");
+  };
+
+  const handleUpdateLabel = async (
+    labelId: string,
+    patch: Partial<Pick<BusinessLabel, "color" | "showInList" | "showInMessageList">>
+  ) => {
+    setLabels((prev) =>
+      prev.map((l) => (l.id === labelId ? { ...l, ...patch } : l))
+    );
+    await fetch("/api/labels", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: labelId, ...patch }),
+    }).catch(() => null);
+  };
+
+  const handleToggleMessageLabel = async (
+    messageIds: string[],
+    labelId: string
+  ) => {
+    if (messageIds.length === 0) return;
+    const allHaveLabel = messageIds.every((id) => {
+      const msg = emails.find((e) => e.id === id);
+      return msg?.labels.includes(labelId);
+    });
+    const action = allHaveLabel ? "unassign" : "assign";
+
+    setEmails((prev) =>
+      prev.map((m) => {
+        if (!messageIds.includes(m.id)) return m;
+        const nextLabels =
+          action === "assign"
+            ? Array.from(new Set([...m.labels, labelId]))
+            : m.labels.filter((id) => id !== labelId);
+        return { ...m, labels: nextLabels };
+      })
+    );
+
+    const nextAssignments = { ...labelAssignmentsRef.current };
+    for (const id of messageIds) {
+      const curr = nextAssignments[id] || [];
+      nextAssignments[id] =
+        action === "assign"
+          ? Array.from(new Set([...curr, labelId]))
+          : curr.filter((x) => x !== labelId);
+    }
+    labelAssignmentsRef.current = nextAssignments;
+    setLabelAssignments(nextAssignments);
+
+    await Promise.all(
+      messageIds.map((messageId) =>
+        fetch("/api/labels", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, messageId, labelId }),
+        })
+      )
+    ).catch(() => null);
+
+    const lblName = labels.find((l) => l.id === labelId)?.name || "Label";
+    showToast(
+      action === "assign"
+        ? `Applied "${lblName}"`
+        : `Removed "${lblName}"`
+    );
+  };
+
   if (!mounted) {
     return (
       <div className="h-screen w-screen flex flex-col bg-[#f8f8f6] overflow-hidden">
@@ -728,6 +898,14 @@ export default function MailWorkspace({
           unreadCounts={unreadCounts}
           smtpConfig={smtpConfig}
           onOpenSmtpSettings={() => setSmtpModalOpen(true)}
+          onCreateLabel={(parentId) =>
+            setLabelModalState({ mode: "create", parentId: parentId ?? null })
+          }
+          onEditLabel={(label) =>
+            setLabelModalState({ mode: "edit", label })
+          }
+          onDeleteLabel={handleDeleteLabel}
+          onUpdateLabel={handleUpdateLabel}
         />
 
         {/* Main Workspace Area */}
@@ -749,6 +927,7 @@ export default function MailWorkspace({
                 onDeleteEmails={handleDeleteEmails}
                 onArchiveEmails={handleArchiveEmails}
                 onMarkRead={handleMarkRead}
+                onToggleMessageLabel={handleToggleMessageLabel}
                 onRefresh={() => loadHealthAndInbox(activeFolder, true)}
                 onCompose={() => {
                   setComposeDraft({});
@@ -775,6 +954,9 @@ export default function MailWorkspace({
                   onDelete={(id) => handleDeleteEmails([id])}
                   onArchive={(id) => handleArchiveEmails([id])}
                   onMarkUnread={(id) => handleMarkRead([id], false)}
+                  onToggleMessageLabel={(id, labelId) =>
+                    handleToggleMessageLabel([id], labelId)
+                  }
                   onSendReply={async (payload) => {
                     await dispatchEmail({
                       from: smtpConfig.username || "",
@@ -842,6 +1024,20 @@ export default function MailWorkspace({
               );
             }}
             onClose={() => setSmtpModalOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Label Create / Edit Modal */}
+      <AnimatePresence>
+        {labelModalState && (
+          <LabelModal
+            mode={labelModalState.mode}
+            existingLabels={labels}
+            initialLabel={labelModalState.label}
+            initialParentId={labelModalState.parentId}
+            onSave={handleSaveLabel}
+            onClose={() => setLabelModalState(null)}
           />
         )}
       </AnimatePresence>

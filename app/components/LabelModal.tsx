@@ -40,9 +40,17 @@ export default function LabelModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const availableParents = existingLabels.filter(
-    (l) => l.id !== initialLabel?.id && !l.parentId
-  );
+  const availableParents = existingLabels.filter((l) => {
+    if (l.id === initialLabel?.id) return false;
+    if (initialLabel?.id && l.parentId === initialLabel.id) return false;
+    return true;
+  });
+
+  const getParentDisplayName = (lbl: BusinessLabel) => {
+    if (!lbl.parentId) return lbl.name;
+    const parent = existingLabels.find((p) => p.id === lbl.parentId);
+    return parent ? `${parent.name} / ${lbl.name}` : lbl.name;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,19 +127,41 @@ export default function LabelModal({
               <span>Nest label under:</span>
             </label>
 
-            <select
-              disabled={!nestEnabled || availableParents.length === 0}
-              value={parentId}
-              onChange={(e) => setParentId(e.target.value)}
-              className="w-full px-3 py-2.5 text-sm rounded-xl border border-[#e5e7e2] bg-white disabled:bg-[#f8f8f6] disabled:text-[#5a655e] focus:border-[#003298] focus:outline-none"
+            <div
+              onClick={() => {
+                if (!nestEnabled && availableParents.length > 0) {
+                  setNestEnabled(true);
+                }
+              }}
+              className="relative"
             >
-              <option value="">Please select a parent...</option>
-              {availableParents.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
+              <select
+                disabled={!nestEnabled || availableParents.length === 0}
+                value={parentId}
+                onChange={(e) => {
+                  setParentId(e.target.value);
+                  if (e.target.value && !nestEnabled) {
+                    setNestEnabled(true);
+                  }
+                }}
+                className={`w-full px-3 py-2.5 text-sm rounded-xl border bg-white focus:outline-none transition-colors ${
+                  nestEnabled && availableParents.length > 0
+                    ? "border-[#003298] text-[#181c1a] cursor-pointer"
+                    : "border-[#e5e7e2] bg-[#f8f8f6] text-[#5a655e] cursor-pointer"
+                }`}
+              >
+                <option value="">
+                  {availableParents.length === 0
+                    ? "No labels created yet..."
+                    : "Please select a parent..."}
                 </option>
-              ))}
-            </select>
+                {availableParents.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {getParentDisplayName(p)}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-2">

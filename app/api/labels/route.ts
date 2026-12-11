@@ -21,8 +21,13 @@ async function ensureLabelsTables() {
       user_email VARCHAR(255) NOT NULL,
       message_id VARCHAR(255) NOT NULL,
       label_id INTEGER NOT NULL REFERENCES user_labels(id) ON DELETE CASCADE,
+      message_snapshot JSONB,
       UNIQUE (user_email, message_id, label_id)
     )
+  `);
+  await query(`
+    ALTER TABLE message_labels
+    ADD COLUMN IF NOT EXISTS message_snapshot JSONB
   `);
 }
 
@@ -73,8 +78,12 @@ export async function GET(req: NextRequest) {
          ORDER BY id ASC`,
         [session.email]
       ),
-      query<{ message_id: string; label_id: number }>(
-        `SELECT message_id, label_id
+      query<{
+        message_id: string;
+        label_id: number;
+        message_snapshot: Record<string, unknown> | null;
+      }>(
+        `SELECT message_id, label_id, message_snapshot
          FROM message_labels
          WHERE user_email = $1`,
         [session.email]
@@ -82,15 +91,28 @@ export async function GET(req: NextRequest) {
     ]);
 
     const assignments: Record<string, string[]> = {};
+    const snapshotById = new Map<string, Record<string, unknown>>();
     for (const r of msgRes.rows) {
       if (!assignments[r.message_id]) assignments[r.message_id] = [];
       assignments[r.message_id].push(String(r.label_id));
+      if (r.message_snapshot && !snapshotById.has(r.message_id)) {
+        snapshotById.set(r.message_id, r.message_snapshot);
+      }
     }
+
+    const labeledMessages = Array.from(snapshotById.entries()).map(
+      ([msgId, snap]) => ({
+        ...snap,
+        id: msgId,
+        labels: assignments[msgId] || [],
+      })
+    );
 
     return NextResponse.json({
       ok: true,
       labels: lblRes.rows.map(mapLabelRow),
       assignments,
+      labeledMessages,
     });
   } catch (err) {
     return NextResponse.json(
@@ -133,11 +155,16 @@ export async function POST(req: NextRequest) {
       }
 
       if (body.action === "assign") {
+        const snapshot =
+          body.messageSnapshot && typeof body.messageSnapshot === "object"
+            ? JSON.stringify(body.messageSnapshot)
+            : null;
         await query(
-          `INSERT INTO message_labels (user_email, message_id, label_id)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (user_email, message_id, label_id) DO NOTHING`,
-          [session.email, messageId, labelId]
+          `INSERT INTO message_labels (user_email, message_id, label_id, message_snapshot)
+           VALUES ($1, $2, $3, $4::jsonb)
+           ON CONFLICT (user_email, message_id, label_id)
+           DO UPDATE SET message_snapshot = COALESCE(EXCLUDED.message_snapshot, message_labels.message_snapshot)`,
+          [session.email, messageId, labelId, snapshot]
         );
       } else {
         await query(

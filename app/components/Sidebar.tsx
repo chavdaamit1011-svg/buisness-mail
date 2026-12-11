@@ -27,6 +27,7 @@ interface SidebarProps {
   activeFolder: FolderId;
   activeLabel: string | null;
   labels: BusinessLabel[];
+  labelsLoading?: boolean;
   onSelectFolder: (folder: FolderId) => void;
   onSelectLabel: (labelId: string) => void;
   onCreateLabel?: (parentId?: string | null) => void;
@@ -71,6 +72,7 @@ export default function Sidebar({
   activeFolder,
   activeLabel,
   labels,
+  labelsLoading = false,
   onSelectFolder,
   onSelectLabel,
   onCreateLabel,
@@ -215,7 +217,13 @@ export default function Sidebar({
                 )}
               </div>
 
-              {orderedLabels.length === 0 ? (
+              {labelsLoading && orderedLabels.length === 0 ? (
+                <div className="px-3 py-1.5 space-y-1.5">
+                  <div className="h-7 rounded-full bg-[#e5e7e2]/70 animate-pulse" />
+                  <div className="h-7 w-4/5 rounded-full bg-[#e5e7e2]/55 animate-pulse" />
+                  <div className="h-7 w-3/4 rounded-full bg-[#e5e7e2]/40 animate-pulse" />
+                </div>
+              ) : orderedLabels.length === 0 ? (
                 <p className="px-3 py-2 text-xs text-[#5a655e]">
                   No labels created yet
                 </p>

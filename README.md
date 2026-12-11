@@ -111,3 +111,44 @@ Open:
 - [ ] Verify primary domain in **Google Postmaster Tools**.
 - [ ] Enforce 2-week IP warm-up schedule via Redis (`DAILY_SEND_LIMIT`: Day 1 = 20, Day 5 = 100, Day 14 = 1,000+).
 - [ ] Setup daily automated EC2 cronjob backing up `/var/mail/vhosts` and PostgreSQL dump to **AWS S3**.
+
+---
+
+## 5. Important Development Rules & Architecture Guidelines
+
+> **Read this section before implementing any new feature or fix in KalpitMail.**
+
+1. **Strict 3-Color Brand Palette & Off-White Theme**
+   - Use ONLY the brand's 3 accent colors from `public/logo.webp` (`#003298` Royal Blue, `#046638` Emerald Green, `#4a007e` Deep Purple) with off-white/neutral surfaces (`#f8f8f6`, `#ffffff`, `#f2f3ef`, `#e5e7e2`, `#181c1a`, `#5a655e`).
+   - Do not introduce random ice-blue boxes or off-palette colors.
+
+2. **Instant Live UI Updates (No Refresh Required)**
+   - Every add, edit, delete, move, label, star, archive, reply, or report action must update React state **immediately and optimistically**, persist to the backend (`PostgreSQL` / `IMAP` / `Stalwart`), and update `sessionStorage` cache so changes appear live without requiring a page refresh.
+   - Background polling must never overwrite or revert newly created/updated/deleted items or labeled/moved messages.
+   - Moving or assigning a message to a label must persist a `messageSnapshot` in PostgreSQL (`message_labels`) so that clicking a label in the sidebar always shows moved/labeled emails immediately **and** across page refreshes.
+
+3. **Zero-Blink & No Empty-State Flash on Refresh**
+   - Never flash `"No labels created yet"`, `"Your Inbox Is Clear"`, or fallback screens while data is still loading on initial mount or page refresh.
+   - Use `sessionStorage` hydration (`kalpit_mail_cache_v1`) + skeleton loaders (`labelsLoading`, `isLoading`) until initial API calls resolve.
+   - Keep persistent shells across folder/tab navigation so switching between `/inbox`, `/trash`, `/drafts`, `/spam`, or `/admin/*` has zero blink.
+
+4. **Page-Wise URL Routing & Refresh Persistence**
+   - Every section must have its own dedicated URL route (`/inbox`, `/starred`, `/snoozed`, `/sent`, `/drafts`, `/spam`, `/trash`, `/admin/dashboard`, `/admin/domains`, `/admin/reports`, `/admin/users`).
+   - Refreshing the browser must keep the user on the exact active route, never redirecting back to `/` or `/inbox`.
+
+5. **Viewport-Safe Popups, Tooltips & Context Menus**
+   - Hover buttons and icons must never clip at the top/bottom/sides of cards or headers.
+   - Tooltips must use a clean dark-gray style with directional arrow (no blue tooltips).
+   - Right-click context menus (`EmailList`) and nested submenus (`Move to ▸`, `Label as ▸`) must render via `createPortal(..., document.body)` at exact cursor coordinates `(clientX, clientY)` and auto-clamp/flip via `useLayoutEffect` so they never overflow outside the viewport.
+
+6. **Real Data Only & Strict Admin Security**
+   - Never use hardcoded or static mock data in webmail or admin views; all data must come from live PostgreSQL, IMAP/SMTP, and Stalwart APIs.
+   - Admin routes and APIs must enforce `requireAdmin` + `ADMIN_EMAILS` checks so standard mailbox users cannot access admin features.
+
+7. **Clean Code, Hydration Safety & Framer Motion**
+   - Use reusable components, clean folder structure, `framer-motion` `layoutId` tab/nav indicators, and smooth hover/modal/page animations.
+   - Avoid SSR hydration mismatches (`mounted` guard for client-only storage/DOM state) and avoid synchronous `setState` inside `useEffect` (ESLint `react-hooks/set-state-in-effect`).
+
+8. **Git Commit Policy**
+   - Always verify `npm run build` and `npm run lint` pass with 0 errors before committing.
+   - Commit locally only (`git add` + `git commit`); **NEVER** run `git push` unless the user explicitly asks to push.

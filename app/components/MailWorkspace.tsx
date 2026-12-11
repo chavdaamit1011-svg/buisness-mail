@@ -95,14 +95,36 @@ export default function MailWorkspace({
   const params = useParams<{ folder?: string }>();
   const [mounted, setMounted] = useState(false);
   const [emails, setEmails] = useState<EmailMessage[]>([]);
+  const [labels, setLabels] = useState<BusinessLabel[]>([]);
+  const [labelsLoaded, setLabelsLoaded] = useState(false);
+  const [labelAssignments, setLabelAssignments] = useState<Record<string, string[]>>({});
+  const labelAssignmentsRef = useRef<Record<string, string[]>>({});
 
   useEffect(() => {
-    const id = setTimeout(() => setMounted(true), 0);
+    const id = setTimeout(() => {
+      try {
+        const raw = sessionStorage.getItem("kalpit_mail_cache_v1");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.labels) && parsed.labels.length > 0) {
+            setLabels(parsed.labels);
+            setLabelsLoaded(true);
+          }
+          if (Array.isArray(parsed?.emails) && parsed.emails.length > 0) {
+            setEmails(parsed.emails);
+          }
+          if (parsed?.assignments && typeof parsed.assignments === "object") {
+            labelAssignmentsRef.current = parsed.assignments;
+            setLabelAssignments(parsed.assignments);
+          }
+        }
+      } catch {
+        // Ignore corrupt cache
+      }
+      setMounted(true);
+    }, 0);
     return () => clearTimeout(id);
   }, []);
-  const [labels, setLabels] = useState<BusinessLabel[]>([]);
-  const [, setLabelAssignments] = useState<Record<string, string[]>>({});
-  const labelAssignmentsRef = useRef<Record<string, string[]>>({});
   const [labelModalState, setLabelModalState] = useState<{
     mode: "create" | "edit";
     label?: BusinessLabel | null;
@@ -165,6 +187,7 @@ export default function MailWorkspace({
           fetch("/api/labels"),
         ]);
 
+        let labeledMessagesFromApi: EmailMessage[] = [];
         if (labelsRes.ok) {
           const lData = await labelsRes.json().catch(() => null);
           if (lData?.ok) {
@@ -175,8 +198,12 @@ export default function MailWorkspace({
                 : {};
             labelAssignmentsRef.current = nextAssignments;
             setLabelAssignments(nextAssignments);
+            if (Array.isArray(lData.labeledMessages)) {
+              labeledMessagesFromApi = lData.labeledMessages as EmailMessage[];
+            }
           }
         }
+        setLabelsLoaded(true);
 
         if (sessionRes.ok) {
           const s = await sessionRes.json();
@@ -215,13 +242,26 @@ export default function MailWorkspace({
               labels: assignments[m.id] || m.labels,
             }));
             setEmails((prev) => {
+              let base: EmailMessage[];
               if (folder === "starred") {
                 const byId = new Map(prev.map((e) => [e.id, e]));
                 for (const item of mapped) byId.set(item.id, item);
-                return Array.from(byId.values());
+                base = Array.from(byId.values());
+              } else {
+                const otherFolders = prev.filter((e) => e.folder !== folder);
+                base = [...mapped, ...otherFolders];
               }
-              const otherFolders = prev.filter((e) => e.folder !== folder);
-              return [...mapped, ...otherFolders];
+              if (labeledMessagesFromApi.length > 0) {
+                const existingIds = new Set(base.map((e) => e.id));
+                const missingLabeled = labeledMessagesFromApi
+                  .filter((lm) => !existingIds.has(lm.id))
+                  .map((lm) => ({
+                    ...lm,
+                    labels: assignments[lm.id] || lm.labels || [],
+                  }));
+                base = [...base, ...missingLabeled];
+              }
+              return base;
             });
             if (folder === "inbox" && data?.account) {
               fetch("/api/mail/inbox?folder=sent")
@@ -257,6 +297,7 @@ export default function MailWorkspace({
       } finally {
         syncingRef.current = false;
         setAuthLoading(false);
+        setLabelsLoaded(true);
         setIsSyncing(false);
         setLoadedFolders((prev) => ({ ...prev, [folder]: true }));
       }
@@ -292,7 +333,28 @@ export default function MailWorkspace({
     };
   }, [loggedInEmail, activeFolder, loadHealthAndInbox]);
 
+  useEffect(() => {
+    if (!mounted || !loggedInEmail) return;
+    try {
+      sessionStorage.setItem(
+        "kalpit_mail_cache_v1",
+        JSON.stringify({
+          labels,
+          emails: emails.slice(0, 120),
+          assignments: labelAssignments,
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [mounted, loggedInEmail, labels, emails, labelAssignments]);
+
   const handleLogout = async () => {
+    try {
+      sessionStorage.removeItem("kalpit_mail_cache_v1");
+    } catch {
+      // Ignore
+    }
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
     setLoggedInEmail(null);
     setLoggedInRole(null);
@@ -825,13 +887,19 @@ export default function MailWorkspace({
     setLabelAssignments(nextAssignments);
 
     await Promise.all(
-      messageIds.map((messageId) =>
-        fetch("/api/labels", {
+      messageIds.map((messageId) => {
+        const snap = emails.find((e) => e.id === messageId);
+        return fetch("/api/labels", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action, messageId, labelId }),
-        })
-      )
+          body: JSON.stringify({
+            action,
+            messageId,
+            labelId,
+            messageSnapshot: action === "assign" ? snap : undefined,
+          }),
+        });
+      })
     ).catch(() => null);
 
     const lblName = labels.find((l) => l.id === labelId)?.name || "Label";
@@ -871,13 +939,21 @@ export default function MailWorkspace({
     }
 
     await Promise.all([
-      ...messageIds.map((messageId) =>
-        fetch("/api/labels", {
+      ...messageIds.map((messageId) => {
+        const snap = emails.find((e) => e.id === messageId);
+        return fetch("/api/labels", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "assign", messageId, labelId }),
-        })
-      ),
+          body: JSON.stringify({
+            action: "assign",
+            messageId,
+            labelId,
+            messageSnapshot: snap
+              ? { ...snap, folder: snap.folder === "inbox" ? "snoozed" : snap.folder }
+              : undefined,
+          }),
+        });
+      }),
       activeFolder === "inbox"
         ? fetch("/api/mail/action", {
             method: "POST",
@@ -972,6 +1048,7 @@ export default function MailWorkspace({
           activeFolder={activeFolder}
           activeLabel={activeLabel}
           labels={labels}
+          labelsLoading={!labelsLoaded}
           onSelectFolder={handleSelectFolder}
           onSelectLabel={handleSelectLabel}
           onCompose={() => {
@@ -1044,7 +1121,7 @@ export default function MailWorkspace({
                   setComposeDraft({});
                   setComposeOpen(true);
                 }}
-                isLoading={!loadedFolders[activeFolder]}
+                isLoading={!loadedFolders[activeFolder] || !labelsLoaded}
                 isSyncing={isSyncing}
                 isLive={Boolean(loggedInEmail)}
                 splitPane={splitPane}

@@ -148,6 +148,7 @@ Open:
      - **Domain Owner (`/owner/*`)**: Client business owner role (`owner` + `requireOwnerOrAdmin`) — strictly scoped to their **own domain** only (team mailboxes, own DNS verification, own domain reports). Cannot access `/admin/*` or add/view other clients' domains.
      - **Standard User (`user`)**: Webmail access only (`/inbox`, etc.); blocked from both `/admin/*` and `/owner/*`.
    - **Reports Scope (`/admin/reports` & `/owner/reports`)**: Only display user-reported scam/phishing/spam/block events (`user_reports`), IMAP Spam, and delivery bounces/failures — **never** mix normal sent emails into the Reports list.
+   - **Clean Email Text Rendering (`EmailDetail`)**: Strip raw `>` / `>>` / empty `>` quote markers from message bodies and collapse quoted reply threads cleanly under Gmail-style `•••` toggles.
 
 7. **Clean Code, Hydration Safety & Framer Motion**
    - Use reusable components, clean folder structure, `framer-motion` `layoutId` tab/nav indicators, and smooth hover/modal/page animations.

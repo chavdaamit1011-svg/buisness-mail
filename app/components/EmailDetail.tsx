@@ -75,6 +75,16 @@ interface ParsedBody {
 
 const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 
+function cleanQuoteArtifacts(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !/^\s*>+\s*$/.test(line))
+    .map((line) => line.replace(/^>+\s?/, ""))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function splitQuotedBody(rawBody: string): ParsedBody {
   const normalized = rawBody.replace(/\r\n/g, "\n").trim();
   const lines = normalized.split("\n");
@@ -88,7 +98,7 @@ function splitQuotedBody(rawBody: string): ParsedBody {
         i + 1 < lines.length &&
         /^wrote:\s*$/i.test(lines[i + 1].trim())) ||
       /^-{5,}\s*Forwarded message\s*-{5,}$/i.test(line) ||
-      (i > 0 && line.startsWith(">"))
+      line.startsWith(">")
     ) {
       splitIdx = i;
       break;
@@ -96,19 +106,29 @@ function splitQuotedBody(rawBody: string): ParsedBody {
   }
 
   if (splitIdx === -1) {
-    return { main: normalized, quoted: null };
+    return { main: cleanQuoteArtifacts(normalized), quoted: null };
   }
 
-  const main = lines.slice(0, splitIdx).join("\n").trim();
-  const quoted = lines.slice(splitIdx).join("\n").trim();
-  if (!main) {
-    return { main: normalized, quoted: null };
+  const mainRaw = lines.slice(0, splitIdx).join("\n").trim();
+  const quotedRaw = lines.slice(splitIdx).join("\n").trim();
+  const main = cleanQuoteArtifacts(mainRaw);
+  const quoted = quotedRaw
+    .split("\n")
+    .filter((l) => !/^\s*>+\s*$/.test(l))
+    .join("\n")
+    .trim();
+
+  if (!main && quoted) {
+    // If reply body only had quoted history, show cleaned text without raw '>' arrows
+    return { main: cleanQuoteArtifacts(quoted), quoted: null };
   }
   return { main, quoted: quoted || null };
 }
 
 function QuotedBlock({ text }: { text: string }) {
-  const lines = text.split("\n");
+  const lines = text
+    .split("\n")
+    .filter((rawLine) => !/^\s*>+\s*$/.test(rawLine));
   return (
     <div className="mt-3 pl-3 border-l-2 border-[#d5d9d2] space-y-0.5 text-[13px] text-[#5a655e]">
       {lines.map((rawLine, idx) => {

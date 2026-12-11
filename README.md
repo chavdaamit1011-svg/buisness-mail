@@ -139,7 +139,7 @@ Open:
 5. **Viewport-Safe Popups, Tooltips & Context Menus**
    - Hover buttons and icons must never clip at the top/bottom/sides of cards or headers.
    - Tooltips must use a clean dark-gray style with directional arrow (no blue tooltips).
-   - Right-click context menus (`EmailList`) and nested submenus (`Move to ▸`, `Label as ▸`) must render via `createPortal(..., document.body)` at exact cursor coordinates `(clientX, clientY)` and auto-clamp/flip via `useLayoutEffect` so they never overflow outside the viewport.
+   - Right-click context menus (`EmailList`), sidebar label `⋮` option popups (`Sidebar`), and nested submenus (`Move to ▸`, `Label as ▸`) must render via `createPortal(..., document.body)` and auto-clamp/flip via `useLayoutEffect` so **no popup, dropdown, or menu ever clips or goes outside the viewport** (top, bottom, left, or right).
 
 6. **Real Data Only & Strict Admin Security**
    - Never use hardcoded or static mock data in webmail or admin views; all data must come from live PostgreSQL, IMAP/SMTP, and Stalwart APIs.

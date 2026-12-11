@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Inbox,
@@ -85,7 +86,55 @@ export default function Sidebar({
   onOpenSmtpSettings,
 }: SidebarProps) {
   const [menuLabelId, setMenuLabelId] = useState<string | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const [colorSubmenuFor, setColorSubmenuFor] = useState<string | null>(null);
+  const labelMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuLabelId) return;
+    const close = () => {
+      setMenuLabelId(null);
+      setColorSubmenuFor(null);
+    };
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        labelMenuRef.current &&
+        !labelMenuRef.current.contains(e.target as Node)
+      ) {
+        close();
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [menuLabelId]);
+
+  useLayoutEffect(() => {
+    const el = labelMenuRef.current;
+    if (!menuLabelId || !menuAnchor || !el) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = el.getBoundingClientRect();
+
+    let nextX = menuAnchor.x;
+    let nextY = menuAnchor.y;
+
+    if (nextX + rect.width > vw - 8) {
+      nextX = Math.max(8, vw - rect.width - 8);
+    }
+    if (nextY + rect.height > vh - 8) {
+      nextY = Math.max(8, vh - rect.height - 8);
+    }
+
+    el.style.left = `${Math.max(8, nextX)}px`;
+    el.style.top = `${Math.max(8, nextY)}px`;
+  }, [menuLabelId, menuAnchor, colorSubmenuFor]);
 
   const quotaPercent =
     smtpConfig.dailyLimit > 0
@@ -264,7 +313,9 @@ export default function Sidebar({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
                               setColorSubmenuFor(null);
+                              setMenuAnchor({ x: rect.right + 8, y: rect.top });
                               setMenuLabelId((prev) =>
                                 prev === lbl.id ? null : lbl.id
                               );
@@ -279,17 +330,21 @@ export default function Sidebar({
                           </button>
                         </div>
 
-                        {/* Gmail-Style Label Options Menu */}
-                        <AnimatePresence>
-                          {menuOpen && (
-                            <motion.div
-                              initial={{ opacity: 0, scale: 0.95, y: -4 }}
-                              animate={{ opacity: 1, scale: 1, y: 0 }}
-                              exit={{ opacity: 0, scale: 0.95, y: -4 }}
-                              transition={{ duration: 0.14 }}
-                              onClick={(e) => e.stopPropagation()}
-                              className="fixed z-50 left-56 mt-1 w-52 py-1.5 rounded-2xl bg-white border border-[#e5e7e2] shadow-xl text-xs text-[#181c1a]"
-                            >
+                        {/* Gmail-Style Label Options Menu (Portaled & Viewport-Clamped) */}
+                        {typeof document !== "undefined" &&
+                          createPortal(
+                            <AnimatePresence>
+                              {menuOpen && menuAnchor && (
+                                <motion.div
+                                  ref={labelMenuRef}
+                                  initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                                  exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                                  transition={{ duration: 0.14 }}
+                                  style={{ top: menuAnchor.y, left: menuAnchor.x }}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="fixed z-[100] w-52 max-h-[calc(100vh-16px)] overflow-y-auto py-1.5 rounded-2xl bg-white border border-[#e5e7e2] shadow-2xl text-xs text-[#181c1a]"
+                                >
                               {/* Label Colour */}
                               <button
                                 type="button"
@@ -427,9 +482,11 @@ export default function Sidebar({
                                   Add sublabel
                                 </button>
                               )}
-                            </motion.div>
+                                </motion.div>
+                              )}
+                            </AnimatePresence>,
+                            document.body
                           )}
-                        </AnimatePresence>
                       </div>
                     );
                   })}

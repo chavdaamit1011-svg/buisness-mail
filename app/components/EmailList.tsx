@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   RotateCw,
@@ -114,6 +115,7 @@ export default function EmailList({
   const [contextSubmenu, setContextSubmenu] = useState<"move" | "label" | null>(null);
   const [submenuSearch, setSubmenuSearch] = useState("");
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const submenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!labelMenuOpen) return;
@@ -158,12 +160,67 @@ export default function EmailList({
   const handleRowContextMenu = (e: React.MouseEvent, email: EmailMessage) => {
     e.preventDefault();
     const targetIds = selectedIds.includes(email.id) ? selectedIds : [email.id];
-    const x = Math.min(e.clientX, window.innerWidth - 256);
-    const y = Math.min(e.clientY, window.innerHeight - 360);
-    setContextMenu({ email, targetIds, x: Math.max(8, x), y: Math.max(8, y) });
+    setContextMenu({
+      email,
+      targetIds,
+      x: e.clientX,
+      y: e.clientY,
+    });
     setContextSubmenu(null);
     setSubmenuSearch("");
   };
+
+  useLayoutEffect(() => {
+    const el = contextMenuRef.current;
+    if (!contextMenu || !el) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = el.getBoundingClientRect();
+
+    let nextX = contextMenu.x;
+    let nextY = contextMenu.y;
+
+    if (nextX + rect.width > vw - 8) {
+      nextX = Math.max(8, contextMenu.x - rect.width);
+      if (nextX + rect.width > vw - 8) {
+        nextX = Math.max(8, vw - rect.width - 8);
+      }
+    }
+    if (nextY + rect.height > vh - 8) {
+      nextY = Math.max(8, contextMenu.y - rect.height);
+      if (nextY + rect.height > vh - 8) {
+        nextY = Math.max(8, vh - rect.height - 8);
+      }
+    }
+
+    el.style.left = `${Math.max(8, nextX)}px`;
+    el.style.top = `${Math.max(8, nextY)}px`;
+  }, [contextMenu]);
+
+  useLayoutEffect(() => {
+    const sub = submenuRef.current;
+    if (!contextSubmenu || !sub) return;
+    sub.style.top = "0px";
+    sub.style.left = "100%";
+    sub.style.right = "auto";
+    sub.style.marginLeft = "4px";
+    sub.style.marginRight = "0px";
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = sub.getBoundingClientRect();
+
+    if (rect.right > vw - 8) {
+      sub.style.left = "auto";
+      sub.style.right = "100%";
+      sub.style.marginLeft = "0px";
+      sub.style.marginRight = "4px";
+    }
+    if (rect.bottom > vh - 8) {
+      const overflowY = rect.bottom - (vh - 8);
+      sub.style.top = `${-Math.min(overflowY, rect.top - 8)}px`;
+    }
+  }, [contextSubmenu, submenuSearch]);
 
   const closeContextMenu = () => {
     setContextMenu(null);
@@ -605,18 +662,20 @@ export default function EmailList({
         )}
       </div>
 
-      {/* Right-Click Context Menu */}
-      <AnimatePresence>
-        {contextMenu && (
-          <motion.div
-            ref={contextMenuRef}
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.12 }}
-            style={{ top: contextMenu.y, left: contextMenu.x }}
-            className="fixed z-50 w-60 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 text-[13px] text-[#181c1a] select-none"
-          >
+      {/* Right-Click Context Menu (Portaled to body for exact cursor placement) */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {contextMenu && (
+              <motion.div
+                ref={contextMenuRef}
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.12 }}
+                style={{ top: contextMenu.y, left: contextMenu.x }}
+                className="fixed z-[100] w-60 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 text-[13px] text-[#181c1a] select-none"
+              >
             {onReplyEmail && (
               <button
                 type="button"
@@ -714,12 +773,8 @@ export default function EmailList({
 
               {contextSubmenu === "move" && (
                 <div
-                  className={`absolute top-0 w-56 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 z-50 ${
-                    contextMenu.x + 480 >
-                    (typeof window !== "undefined" ? window.innerWidth : 1200)
-                      ? "right-full mr-1"
-                      : "left-full ml-1"
-                  }`}
+                  ref={submenuRef}
+                  className="absolute top-0 left-full ml-1 w-56 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 z-[110]"
                 >
                   <div className="px-3 pt-1 pb-2 border-b border-[#e5e7e2]/80">
                     <div className="text-[11px] font-semibold text-[#5a655e] mb-1.5">
@@ -833,12 +888,8 @@ export default function EmailList({
 
                 {contextSubmenu === "label" && (
                   <div
-                    className={`absolute top-0 w-56 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 z-50 ${
-                      contextMenu.x + 480 >
-                      (typeof window !== "undefined" ? window.innerWidth : 1200)
-                        ? "right-full mr-1"
-                        : "left-full ml-1"
-                    }`}
+                    ref={submenuRef}
+                    className="absolute top-0 left-full ml-1 w-56 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 z-[110]"
                   >
                     <div className="px-3 pt-1 pb-2 border-b border-[#e5e7e2]/80">
                       <div className="text-[11px] font-semibold text-[#5a655e] mb-1.5">
@@ -932,7 +983,9 @@ export default function EmailList({
             )}
           </motion.div>
         )}
-      </AnimatePresence>
+          </AnimatePresence>,
+          document.body
+        )}
     </div>
   );
 }

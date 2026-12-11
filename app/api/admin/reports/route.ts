@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { getSessionFromRequest } from "@/lib/services/auth.service";
+import { getSessionFromRequest, requireAdmin } from "@/lib/services/auth.service";
 import { fetchImapInbox } from "@/lib/services/imap.service";
 
 export interface AdminReportItem {
@@ -17,6 +17,9 @@ export interface AdminReportItem {
 }
 
 export async function GET(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if (!auth.ok) return auth.response;
+
   const reports: AdminReportItem[] = [];
   let spamCount = 0;
   let bounceCount = 0;

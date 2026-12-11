@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import {
   encryptMailSecret,
+  isAdminEmail,
   signAuthToken,
   verifyPassword,
 } from "@/lib/services/auth.service";
@@ -32,9 +33,10 @@ export async function POST(req: NextRequest) {
 
     let userId = 0;
     let displayName: string | null = cleanEmail.split("@")[0];
-    let role: "admin" | "user" = cleanEmail.startsWith("admin@")
-      ? "admin"
-      : "user";
+    let role: "admin" | "user" =
+      cleanEmail.startsWith("admin@") || isAdminEmail(cleanEmail)
+        ? "admin"
+        : "user";
 
     // 2. Fallback / metadata lookup in PostgreSQL virtual_users if configured
     if (isDatabaseConfigured()) {
@@ -71,7 +73,7 @@ export async function POST(req: NextRequest) {
         }
         userId = dbUser.id;
         displayName = dbUser.display_name || displayName;
-        role = dbUser.role;
+        role = isAdminEmail(cleanEmail) ? "admin" : dbUser.role;
       } else if (!imapVerified) {
         return NextResponse.json(
           { ok: false, error: "Invalid email or password." },

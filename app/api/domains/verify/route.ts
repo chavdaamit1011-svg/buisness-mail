@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { requireAdmin } from "@/lib/services/auth.service";
 import { verifyDomainDns } from "@/lib/services/dns.service";
 
 export async function POST(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if (!auth.ok) return auth.response;
   try {
     const { domain, selector } = await req.json();
     if (!domain || typeof domain !== "string") {

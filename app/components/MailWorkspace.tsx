@@ -126,6 +126,7 @@ export default function MailWorkspace({
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfig>(EMPTY_SMTP_CONFIG);
   const [smtpModalOpen, setSmtpModalOpen] = useState(false);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
+  const [loggedInRole, setLoggedInRole] = useState<"admin" | "user" | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -158,6 +159,7 @@ export default function MailWorkspace({
         if (sessionRes.ok) {
           const s = await sessionRes.json();
           setLoggedInEmail(s?.authenticated ? s.user?.email || null : null);
+          setLoggedInRole(s?.authenticated ? s.user?.role || "user" : null);
         }
         setAuthLoading(false);
 
@@ -262,6 +264,7 @@ export default function MailWorkspace({
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
     setLoggedInEmail(null);
+    setLoggedInRole(null);
     setEmails([]);
     setActiveEmailId(null);
     setSelectedIds([]);
@@ -705,6 +708,7 @@ export default function MailWorkspace({
         onOpenSmtpSettings={() => setSmtpModalOpen(true)}
         searchInputRef={searchInputRef}
         loggedInEmail={loggedInEmail}
+        isAdmin={loggedInRole === "admin"}
         authLoading={authLoading}
         onLogout={handleLogout}
       />

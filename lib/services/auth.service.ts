@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
 const JWT_EXPIRES_IN = "7d";
 
@@ -60,6 +60,16 @@ export function verifyAuthToken(token: string): AuthTokenPayload {
   return jwt.verify(token, getJwtSecret()) as AuthTokenPayload;
 }
 
+export function isAdminEmail(email: string): boolean {
+  const raw = process.env.ADMIN_EMAILS || "";
+  if (!raw.trim()) return false;
+  const allowlist = raw
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return allowlist.includes(email.trim().toLowerCase());
+}
+
 export function getSessionFromRequest(
   req: NextRequest
 ): { email: string; password: string; role: "admin" | "user" } | null {
@@ -70,14 +80,44 @@ export function getSessionFromRequest(
     const password = decoded.encryptedPass
       ? decryptMailSecret(decoded.encryptedPass)
       : "";
+    const effectiveRole: "admin" | "user" =
+      decoded.role === "admin" || isAdminEmail(decoded.email) ? "admin" : "user";
     return {
       email: decoded.email,
       password,
-      role: decoded.role,
+      role: effectiveRole,
     };
   } catch {
     return null;
   }
+}
+
+export function requireAdmin(
+  req: NextRequest
+): { ok: true; email: string } | { ok: false; response: NextResponse } {
+  if (isAdminRequest(req.headers.get("authorization"))) {
+    return { ok: true, email: "api-key-admin" };
+  }
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { ok: false, error: "Authentication required." },
+        { status: 401 }
+      ),
+    };
+  }
+  if (session.role !== "admin") {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { ok: false, error: "Forbidden: Admin privileges required." },
+        { status: 403 }
+      ),
+    };
+  }
+  return { ok: true, email: session.email };
 }
 
 export function isAdminRequest(authHeader: string | null): boolean {

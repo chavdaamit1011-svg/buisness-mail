@@ -153,6 +153,9 @@ export default function AdminWorkspace({
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [authState, setAuthState] = useState<
+    "checking" | "unauthenticated" | "forbidden" | "authorized"
+  >("checking");
 
   useEffect(() => {
     const id = setTimeout(() => setMounted(true), 0);
@@ -162,6 +165,18 @@ export default function AdminWorkspace({
   const loadAll = useCallback(async () => {
     setRefreshing(true);
     try {
+      const sRes = await fetch("/api/auth/session");
+      const s = sRes.ok ? await sRes.json() : null;
+      if (!s?.authenticated) {
+        setAuthState("unauthenticated");
+        return;
+      }
+      if (s?.user?.role !== "admin") {
+        setAuthState("forbidden");
+        return;
+      }
+      setAuthState("authorized");
+
       const [hRes, dRes, uRes, rRes] = await Promise.all([
         fetch("/api/health"),
         fetch("/api/domains"),
@@ -399,10 +414,48 @@ export default function AdminWorkspace({
 
   const verifiedDomainsCount = domains.filter((d) => d.is_verified).length;
 
-  if (!mounted) {
+  if (!mounted || authState === "checking") {
     return (
       <div className="h-screen bg-[#f8f8f6] p-6">
         <div className="max-w-7xl mx-auto h-full rounded-3xl bg-white/70 border border-[#e5e7e2] animate-pulse" />
+      </div>
+    );
+  }
+
+  if (authState === "unauthenticated" || authState === "forbidden") {
+    return (
+      <div className="min-h-screen bg-[#f8f8f6] flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white rounded-3xl border border-[#e5e7e2] shadow-sm p-8 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#4a007e]/10 text-[#4a007e] flex items-center justify-center mx-auto">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <h1 className="text-lg font-semibold text-[#181c1a]">
+            {authState === "unauthenticated"
+              ? "Admin Sign-In Required"
+              : "403 — Access Denied"}
+          </h1>
+          <p className="text-xs sm:text-sm text-[#5a655e] leading-relaxed">
+            {authState === "unauthenticated"
+              ? "Please sign in with an authorized administrator account to access the Admin Portal."
+              : "Your account does not have administrator privileges."}
+          </p>
+          <div className="flex items-center justify-center gap-3 pt-2">
+            <Link
+              href="/inbox"
+              className="px-4 py-2 rounded-full border border-[#e5e7e2] text-xs font-medium text-[#181c1a] hover:bg-[#f2f3ef]"
+            >
+              Back to Webmail
+            </Link>
+            {authState === "unauthenticated" && (
+              <Link
+                href="/login"
+                className="px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium transition-colors"
+              >
+                Sign in
+              </Link>
+            )}
+          </div>
+        </div>
       </div>
     );
   }

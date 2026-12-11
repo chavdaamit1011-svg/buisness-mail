@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { requireAdmin } from "@/lib/services/auth.service";
 import { syncStalwartDomain } from "@/lib/services/stalwart.service";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if (!auth.ok) return auth.response;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       { ok: false, error: "DATABASE_URL is not configured." },
@@ -27,6 +30,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if (!auth.ok) return auth.response;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       { ok: false, error: "DATABASE_URL is not configured." },

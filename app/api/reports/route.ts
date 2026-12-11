@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { getSessionFromRequest } from "@/lib/services/auth.service";
+import { getSessionFromRequest, requireAdmin } from "@/lib/services/auth.service";
 
 async function ensureUserReportsTable() {
   await query(`
@@ -16,7 +16,9 @@ async function ensureUserReportsTable() {
   `);
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if (!auth.ok) return auth.response;
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ ok: true, reports: [] });
   }
@@ -51,6 +53,12 @@ export async function POST(req: NextRequest) {
 
   try {
     const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json(
+        { ok: false, error: "Sign in required to submit reports." },
+        { status: 401 }
+      );
+    }
     const { reportType, reportedSender, subject, snippet } = await req.json();
 
     const cleanType =

@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
 
     let userId = 0;
     let displayName: string | null = cleanEmail.split("@")[0];
-    let role: "admin" | "user" =
+    let role: "admin" | "owner" | "user" =
       cleanEmail.startsWith("admin@") || isAdminEmail(cleanEmail)
         ? "admin"
         : "user";
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
         password: string;
         display_name: string | null;
         is_active: boolean;
-        role: "admin" | "user";
+        role: "admin" | "owner" | "user";
       }>(
         `SELECT id, email, password, display_name, is_active, role
          FROM virtual_users
@@ -73,7 +73,13 @@ export async function POST(req: NextRequest) {
         }
         userId = dbUser.id;
         displayName = dbUser.display_name || displayName;
-        role = isAdminEmail(cleanEmail) ? "admin" : dbUser.role;
+        role = isAdminEmail(cleanEmail)
+          ? "admin"
+          : dbUser.role === "owner"
+          ? "owner"
+          : dbUser.role === "admin"
+          ? "admin"
+          : "user";
       } else if (!imapVerified) {
         return NextResponse.json(
           { ok: false, error: "Invalid email or password." },

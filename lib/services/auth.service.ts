@@ -5,10 +5,12 @@ import { NextRequest, NextResponse } from "next/server";
 
 const JWT_EXPIRES_IN = "7d";
 
+export type UserRole = "admin" | "owner" | "user";
+
 export interface AuthTokenPayload {
   userId: number;
   email: string;
-  role: "admin" | "user";
+  role: UserRole;
   encryptedPass?: string;
 }
 
@@ -72,7 +74,7 @@ export function isAdminEmail(email: string): boolean {
 
 export function getSessionFromRequest(
   req: NextRequest
-): { email: string; password: string; role: "admin" | "user" } | null {
+): { email: string; password: string; role: UserRole } | null {
   const token = req.cookies.get("smpt_token")?.value;
   if (!token) return null;
   try {
@@ -80,8 +82,12 @@ export function getSessionFromRequest(
     const password = decoded.encryptedPass
       ? decryptMailSecret(decoded.encryptedPass)
       : "";
-    const effectiveRole: "admin" | "user" =
-      decoded.role === "admin" || isAdminEmail(decoded.email) ? "admin" : "user";
+    const effectiveRole: UserRole =
+      decoded.role === "admin" || isAdminEmail(decoded.email)
+        ? "admin"
+        : decoded.role === "owner"
+        ? "owner"
+        : "user";
     return {
       email: decoded.email,
       password,
@@ -118,6 +124,34 @@ export function requireAdmin(
     };
   }
   return { ok: true, email: session.email };
+}
+
+export function requireOwnerOrAdmin(
+  req: NextRequest
+):
+  | { ok: true; email: string; role: "admin" | "owner"; domain: string }
+  | { ok: false; response: NextResponse } {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { ok: false, error: "Authentication required." },
+        { status: 401 }
+      ),
+    };
+  }
+  if (session.role !== "owner" && session.role !== "admin") {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { ok: false, error: "Forbidden: Owner privileges required." },
+        { status: 403 }
+      ),
+    };
+  }
+  const domain = session.email.split("@")[1]?.toLowerCase() || "";
+  return { ok: true, email: session.email, role: session.role, domain };
 }
 
 export function isAdminRequest(authHeader: string | null): boolean {

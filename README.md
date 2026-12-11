@@ -141,9 +141,12 @@ Open:
    - Tooltips must use a clean dark-gray style with directional arrow (no blue tooltips).
    - Right-click context menus (`EmailList`), sidebar label `⋮` option popups (`Sidebar`), and nested submenus (`Move to ▸`, `Label as ▸`) must render via `createPortal(..., document.body)` and auto-clamp/flip via `useLayoutEffect` so **no popup, dropdown, or menu ever clips or goes outside the viewport** (top, bottom, left, or right).
 
-6. **Real Data Only & Strict Admin Security**
-   - Never use hardcoded or static mock data in webmail or admin views; all data must come from live PostgreSQL, IMAP/SMTP, and Stalwart APIs.
-   - Admin routes and APIs must enforce `requireAdmin` + `ADMIN_EMAILS` checks so standard mailbox users cannot access admin features.
+6. **Real Data Only, Multi-Tenant Separation & Strict Admin Security**
+   - Never use hardcoded or static mock data in webmail, owner, or admin views; all data must come from live PostgreSQL, IMAP/SMTP, and Stalwart APIs.
+   - **3-Tier Role Isolation:**
+     - **Super Admin (`/admin/*`)**: Strictly locked to platform admins (`requireAdmin` + `ADMIN_EMAILS`) — manages all domains, all users, and platform reports.
+     - **Domain Owner (`/owner/*`)**: Client business owner role (`owner` + `requireOwnerOrAdmin`) — strictly scoped to their **own domain** only (team mailboxes, own DNS verification, own domain reports). Cannot access `/admin/*` or add/view other clients' domains.
+     - **Standard User (`user`)**: Webmail access only (`/inbox`, etc.); blocked from both `/admin/*` and `/owner/*`.
 
 7. **Clean Code, Hydration Safety & Framer Motion**
    - Use reusable components, clean folder structure, `framer-motion` `layoutId` tab/nav indicators, and smooth hover/modal/page animations.

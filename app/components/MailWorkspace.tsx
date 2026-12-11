@@ -156,7 +156,7 @@ export default function MailWorkspace({
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfig>(EMPTY_SMTP_CONFIG);
   const [smtpModalOpen, setSmtpModalOpen] = useState(false);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
-  const [loggedInRole, setLoggedInRole] = useState<"admin" | "user" | null>(null);
+  const [loggedInRole, setLoggedInRole] = useState<"admin" | "owner" | "user" | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -1038,6 +1038,7 @@ export default function MailWorkspace({
         searchInputRef={searchInputRef}
         loggedInEmail={loggedInEmail}
         isAdmin={loggedInRole === "admin"}
+        isOwner={loggedInRole === "owner"}
         authLoading={authLoading}
         onLogout={handleLogout}
       />

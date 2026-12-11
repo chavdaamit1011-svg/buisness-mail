@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
         passwordHash,
         displayName || cleanEmail.split("@")[0],
         Number(quotaMb || 5120),
-        role === "admin" ? "admin" : "user",
+        role === "admin" ? "admin" : role === "owner" ? "owner" : "user",
       ]
     );
 
@@ -134,7 +134,7 @@ export async function PATCH(req: NextRequest) {
   }
 
   try {
-    const { id, email, newPassword, isActive } = await req.json();
+    const { id, email, newPassword, isActive, role } = await req.json();
     if (!id) {
       return NextResponse.json(
         { ok: false, error: "User id is required." },
@@ -165,6 +165,13 @@ export async function PATCH(req: NextRequest) {
     if (typeof isActive === "boolean") {
       await query("UPDATE virtual_users SET is_active = $1 WHERE id = $2", [
         isActive,
+        Number(id),
+      ]);
+    }
+
+    if (role === "admin" || role === "owner" || role === "user") {
+      await query("UPDATE virtual_users SET role = $1 WHERE id = $2", [
+        role,
         Number(id),
       ]);
     }

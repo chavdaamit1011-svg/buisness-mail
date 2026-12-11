@@ -133,7 +133,7 @@ export default function AdminWorkspace({
   const [showUserPassword, setShowUserPassword] = useState(false);
   const [userDisplayName, setUserDisplayName] = useState("");
   const [userQuotaMb, setUserQuotaMb] = useState(5120);
-  const [userRole, setUserRole] = useState<"user" | "admin">("user");
+  const [userRole, setUserRole] = useState<"user" | "owner" | "admin">("user");
   const [stalwartApiConfigured, setStalwartApiConfigured] = useState(false);
   const [resetUserId, setResetUserId] = useState<number | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState("");
@@ -1047,13 +1047,18 @@ export default function AdminWorkspace({
                       value={userRole}
                       onChange={(e) =>
                         setUserRole(
-                          e.target.value === "admin" ? "admin" : "user"
+                          e.target.value === "admin"
+                            ? "admin"
+                            : e.target.value === "owner"
+                            ? "owner"
+                            : "user"
                         )
                       }
                       className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] bg-white focus:border-[#003298] focus:outline-none"
                     >
-                      <option value="user">User</option>
-                      <option value="admin">Admin</option>
+                      <option value="user">User (Webmail Only)</option>
+                      <option value="owner">Domain Owner (Owner Panel)</option>
+                      <option value="admin">Super Admin (Full Platform)</option>
                     </select>
                   </div>
 

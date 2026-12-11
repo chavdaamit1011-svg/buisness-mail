@@ -32,6 +32,7 @@ interface TopBarProps {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   loggedInEmail: string | null;
   isAdmin?: boolean;
+  isOwner?: boolean;
   authLoading?: boolean;
   onLogout: () => void;
 }
@@ -48,6 +49,7 @@ export default function TopBar({
   searchInputRef,
   loggedInEmail,
   isAdmin = false,
+  isOwner = false,
   authLoading = false,
   onLogout,
 }: TopBarProps) {
@@ -166,7 +168,7 @@ export default function TopBar({
 
       {/* Right: Admin + Auth + Settings */}
       <div className="flex items-center gap-1.5 sm:gap-2">
-        {isAdmin && (
+        {isAdmin ? (
           <Tooltip content="Open Admin Portal (Domains, DNS & Mailboxes)" side="bottom">
             <motion.div {...hoverScaleProps}>
               <Link
@@ -178,6 +180,20 @@ export default function TopBar({
               </Link>
             </motion.div>
           </Tooltip>
+        ) : (
+          isOwner && (
+            <Tooltip content="Open Domain Owner Panel (Team Mailboxes & DNS)" side="bottom">
+              <motion.div {...hoverScaleProps}>
+                <Link
+                  href="/owner"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#003298]/40 hover:text-[#003298] transition-colors"
+                >
+                  <Shield className="w-3.5 h-3.5 text-[#003298]" />
+                  <span>Owner Panel</span>
+                </Link>
+              </motion.div>
+            </Tooltip>
+          )
         )}
 
         {authLoading ? (

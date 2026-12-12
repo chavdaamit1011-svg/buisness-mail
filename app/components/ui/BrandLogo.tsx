@@ -32,14 +32,14 @@ export default function BrandLogo({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/logo.webp"
-          alt="KalpitMail Logo"
+          alt="OneBox Logo"
           className={`${s.img} object-contain`}
         />
       </div>
       <div className="leading-tight">
         <div className={`${s.title} font-semibold tracking-tight flex items-center gap-0.5`}>
-          <span className="text-[#003298]">Kalpit</span>
-          <span className="text-[#046638]">Mail</span>
+          <span className="text-[#003298]">One</span>
+          <span className="text-[#046638]">Box</span>
         </div>
         {showSubtitle && (
           <p className={`${s.sub} font-medium text-[#4a007e]`}>

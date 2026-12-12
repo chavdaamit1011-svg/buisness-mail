@@ -415,7 +415,7 @@ export default function MailWorkspace({
       username: "",
       connected: false,
     }));
-    showToast("Signed out of KalpitMail");
+    showToast("Signed out of OneBox");
   };
 
   const runImapAction = async (

@@ -64,7 +64,7 @@ export default function LoginPage() {
         <div className="flex flex-col items-center text-center mb-6">
           <BrandLogo size="lg" showSubtitle className="mb-3" />
           <h1 className="text-xl font-semibold text-[#181c1a]">
-            Sign in to KalpitMail
+            Sign in to OneBox
           </h1>
           <p className="text-sm text-[#5a655e] mt-1">
             Use your business mailbox account

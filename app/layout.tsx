@@ -3,9 +3,9 @@ import { MotionConfig } from "framer-motion";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "KalpitMail — Business Mail Workspace",
+  title: "OneBox — Business Mail Workspace",
   description:
-    "Enterprise business email client for Kalpit Evolution with live IMAP/SMTP and Amazon SES delivery.",
+    "Enterprise business email client (OneBox) with live IMAP/SMTP and Amazon SES delivery.",
   icons: {
     icon: [
       { url: "/favicon.png?v=2", type: "image/png" },

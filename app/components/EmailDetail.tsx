@@ -255,8 +255,8 @@ export default function EmailDetail({
       await onSendReply({
         to: target,
         subject,
-        body: `${emoji} Reacted via KalpitMail\n\nOn ${msg.timestamp}, ${msg.senderName} <${msg.senderEmail}> wrote:\n> ${msg.snippet}`,
-        html: `<p style="font-size:15px;">${emoji} <strong>Reacted via KalpitMail</strong></p><blockquote style="border-left:2px solid #d5d9d2;padding-left:10px;color:#5a655e;">${msg.snippet}</blockquote>`,
+        body: `${emoji} Reacted via OneBox\n\nOn ${msg.timestamp}, ${msg.senderName} <${msg.senderEmail}> wrote:\n> ${msg.snippet}`,
+        html: `<p style="font-size:15px;">${emoji} <strong>Reacted via OneBox</strong></p><blockquote style="border-left:2px solid #d5d9d2;padding-left:10px;color:#5a655e;">${msg.snippet}</blockquote>`,
         attachments: [],
       });
     } catch {

@@ -57,7 +57,7 @@ export default function TopBar({
 
   return (
     <header className="h-16 px-3 sm:px-4 flex items-center justify-between gap-3 bg-[#f8f8f6] border-b border-[#e5e7e2]/70 shrink-0">
-      {/* Left: Hamburger + KalpitMail Brand Logo */}
+      {/* Left: Hamburger + OneBox Brand Logo */}
       <div className="flex items-center gap-2 min-w-[200px]">
         <Tooltip content="Main menu" side="bottom">
           <motion.button

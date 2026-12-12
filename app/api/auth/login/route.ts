@@ -3,6 +3,8 @@ import { isDatabaseConfigured, query } from "@/lib/config/db";
 import {
   encryptMailSecret,
   isAdminEmail,
+  readAccountTokensCookie,
+  signAccountTokensCookie,
   signAuthToken,
   verifyPassword,
 } from "@/lib/services/auth.service";
@@ -116,6 +118,19 @@ export async function POST(req: NextRequest) {
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
     });
+
+    const existingTokens = readAccountTokensCookie(req);
+    existingTokens[cleanEmail] = token;
+    response.cookies.set(
+      "onebox_accounts",
+      signAccountTokensCookie(existingTokens),
+      {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      }
+    );
 
     return response;
   } catch (err) {

@@ -160,6 +160,7 @@ export default function MailWorkspace({
   const [smtpModalOpen, setSmtpModalOpen] = useState(false);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
   const [loggedInRole, setLoggedInRole] = useState<"admin" | "owner" | "user" | null>(null);
+  const [accounts, setAccounts] = useState<{ email: string; role: string }[]>([]);
   const [authLoading, setAuthLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -188,7 +189,7 @@ export default function MailWorkspace({
             ? "inbox"
             : folder;
 
-        const [sessionRes, healthRes, inboxRes, labelsRes, extrasRes, schedRes] =
+        const [sessionRes, healthRes, inboxRes, labelsRes, extrasRes, schedRes, accountsRes] =
           await Promise.all([
             fetch("/api/auth/session"),
             fetch("/api/health"),
@@ -196,7 +197,15 @@ export default function MailWorkspace({
             fetch("/api/labels"),
             fetch("/api/mail/extras"),
             fetch("/api/mail/schedule"),
+            fetch("/api/auth/accounts"),
           ]);
+
+        if (accountsRes.ok) {
+          const accData = await accountsRes.json().catch(() => null);
+          if (Array.isArray(accData?.accounts)) {
+            setAccounts(accData.accounts);
+          }
+        }
 
         const extrasData = extrasRes.ok
           ? await extrasRes.json().catch(() => null)
@@ -394,15 +403,33 @@ export default function MailWorkspace({
     }
   }, [mounted, loggedInEmail, labels, emails, labelAssignments]);
 
-  const handleLogout = async () => {
+  const handleLogout = async (all = true) => {
     try {
       sessionStorage.removeItem("kalpit_mail_cache_v1");
     } catch {
       // Ignore
     }
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ all }),
+    }).catch(() => null);
+
+    if (!all) {
+      setEmails([]);
+      setLabels([]);
+      setActiveLabel(null);
+      setActiveEmailId(null);
+      setSelectedIds([]);
+      setLoadedFolders({});
+      await loadHealthAndInbox(activeFolder, false);
+      showToast("Switched / signed out of current account");
+      return;
+    }
+
     setLoggedInEmail(null);
     setLoggedInRole(null);
+    setAccounts([]);
     setLabels([]);
     setLabelAssignments({});
     labelAssignmentsRef.current = {};
@@ -416,6 +443,34 @@ export default function MailWorkspace({
       connected: false,
     }));
     showToast("Signed out of OneBox");
+  };
+
+  const handleSwitchAccount = async (targetEmail: string) => {
+    try {
+      sessionStorage.removeItem("kalpit_mail_cache_v1");
+    } catch {
+      // Ignore
+    }
+    const res = await fetch("/api/auth/accounts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "switch", email: targetEmail }),
+    });
+    if (!res.ok) {
+      showToast("Session expired — please sign in again");
+      router.push("/login");
+      return;
+    }
+    setEmails([]);
+    setLabels([]);
+    setLabelAssignments({});
+    labelAssignmentsRef.current = {};
+    setActiveLabel(null);
+    setActiveEmailId(null);
+    setSelectedIds([]);
+    setLoadedFolders({});
+    await loadHealthAndInbox(activeFolder, false);
+    showToast(`Switched to ${targetEmail}`);
   };
 
   const runImapAction = async (
@@ -1201,6 +1256,8 @@ export default function MailWorkspace({
         onOpenSmtpSettings={() => setSmtpModalOpen(true)}
         searchInputRef={searchInputRef}
         loggedInEmail={loggedInEmail}
+        accounts={accounts}
+        onSwitchAccount={handleSwitchAccount}
         isAdmin={loggedInRole === "admin"}
         isOwner={loggedInRole === "owner"}
         authLoading={authLoading}

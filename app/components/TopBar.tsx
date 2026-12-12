@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -12,6 +13,10 @@ import {
   Shield,
   LogIn,
   LogOut,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Check,
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
 import BrandLogo from "./ui/BrandLogo";
@@ -31,10 +36,12 @@ interface TopBarProps {
   onOpenSmtpSettings: () => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   loggedInEmail: string | null;
+  accounts?: { email: string; role: string }[];
+  onSwitchAccount?: (email: string) => void;
   isAdmin?: boolean;
   isOwner?: boolean;
   authLoading?: boolean;
-  onLogout: () => void;
+  onLogout: (all?: boolean) => void;
 }
 
 export default function TopBar({
@@ -48,11 +55,50 @@ export default function TopBar({
   onOpenSmtpSettings,
   searchInputRef,
   loggedInEmail,
+  accounts = [],
+  onSwitchAccount,
   isAdmin = false,
   isOwner = false,
   authLoading = false,
   onLogout,
 }: TopBarProps) {
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [accountsExpanded, setAccountsExpanded] = useState(true);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const avatarButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(target) &&
+        avatarButtonRef.current &&
+        !avatarButtonRef.current.contains(target)
+      ) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAccountMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [accountMenuOpen]);
+
+  const otherAccounts = accounts.filter(
+    (a) => a.email.toLowerCase() !== (loggedInEmail || "").toLowerCase()
+  );
+  const activeRoleLabel = isAdmin
+    ? "Super Admin"
+    : isOwner
+    ? "Domain Owner"
+    : "Business";
   const [showFilters, setShowFilters] = React.useState(false);
 
   return (
@@ -166,7 +212,7 @@ export default function TopBar({
         </AnimatePresence>
       </div>
 
-      {/* Right: Admin + Auth + Settings */}
+      {/* Right: Admin/Owner + Settings + Profile Avatar (with Multi-Account Switcher) */}
       <div className="flex items-center gap-1.5 sm:gap-2">
         {isAdmin ? (
           <Tooltip content="Open Admin Portal (Domains, DNS & Mailboxes)" side="bottom">
@@ -196,33 +242,6 @@ export default function TopBar({
           )
         )}
 
-        {authLoading ? (
-          <div className="hidden sm:block w-20 h-8 rounded-full bg-[#e5e7e2]/70 animate-pulse" />
-        ) : loggedInEmail ? (
-          <Tooltip content={`Sign out (${loggedInEmail})`} side="bottom">
-            <motion.button
-              {...hoverScaleProps}
-              onClick={onLogout}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#4a007e] hover:text-[#4a007e] transition-colors cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign out</span>
-            </motion.button>
-          </Tooltip>
-        ) : (
-          <Tooltip content="Mailbox Login" side="bottom">
-            <motion.div {...hoverScaleProps}>
-              <Link
-                href="/login"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#003298] text-white hover:bg-[#003298]/90 transition-colors shadow-xs"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Sign in</span>
-              </Link>
-            </motion.div>
-          </Tooltip>
-        )}
-
         <Tooltip content="SMTP & Workspace Settings" side="bottom">
           <motion.button
             {...hoverScaleProps}
@@ -233,22 +252,213 @@ export default function TopBar({
           </motion.button>
         </Tooltip>
 
-        {/* Business Account Badge */}
+        {/* Profile Avatar / Sign in */}
         {authLoading ? (
-          <div className="ml-1 w-28 h-9 rounded-full bg-[#e5e7e2]/70 animate-pulse" />
-        ) : (
-          <Tooltip content={loggedInEmail || "Not signed in"} side="bottom">
-            <div className="ml-1 flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-white border border-[#e5e7e2]">
-              <div className="w-7 h-7 rounded-full bg-[#003298] text-white flex items-center justify-center text-xs font-semibold">
-                {(loggedInEmail?.[0] || "K").toUpperCase()}
+          <div className="ml-1 w-9 h-9 rounded-full bg-[#e5e7e2]/70 animate-pulse" />
+        ) : loggedInEmail ? (
+          <Tooltip content={`OneBox Account: ${loggedInEmail}`} side="bottom">
+            <motion.button
+              ref={avatarButtonRef}
+              {...hoverScaleProps}
+              type="button"
+              onClick={() => setAccountMenuOpen((v) => !v)}
+              className="ml-0.5 p-0.5 rounded-full bg-gradient-to-tr from-[#003298] via-[#046638] to-[#4a007e] cursor-pointer shadow-xs"
+            >
+              <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center">
+                <span className="w-7 h-7 rounded-full bg-[#003298] text-white flex items-center justify-center text-xs font-semibold">
+                  {(loggedInEmail[0] || "O").toUpperCase()}
+                </span>
               </div>
-              <span className="hidden xl:inline text-xs font-medium text-[#181c1a] max-w-[160px] truncate">
-                {loggedInEmail || "Guest"}
-              </span>
-            </div>
+            </motion.button>
+          </Tooltip>
+        ) : (
+          <Tooltip content="Mailbox Login" side="bottom">
+            <motion.div {...hoverScaleProps}>
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#003298] text-white hover:bg-[#4a007e] transition-colors shadow-xs"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign in</span>
+              </Link>
+            </motion.div>
           </Tooltip>
         )}
       </div>
+
+      {/* Gmail-Style Multi-Account Switcher Popover */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {accountMenuOpen && loggedInEmail && (
+              <motion.div
+                ref={accountMenuRef}
+                initial={{ opacity: 0, y: -8, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -8, scale: 0.97 }}
+                transition={{ duration: 0.15 }}
+                className="fixed top-16 right-4 z-[100] w-[340px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-80px)] overflow-y-auto rounded-3xl bg-[#f8f8f6] border border-[#e5e7e2] shadow-2xl p-3 space-y-2.5 text-[#181c1a]"
+              >
+                {/* Header Close */}
+                <div className="flex items-center justify-between px-2 pt-0.5">
+                  <span className="text-xs font-medium text-[#5a655e] truncate">
+                    {loggedInEmail}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="p-1.5 rounded-full hover:bg-[#e5e7e2]/70 text-[#5a655e] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Active Account Card */}
+                <div className="bg-white rounded-2xl border border-[#e5e7e2] p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-[#003298] via-[#046638] to-[#4a007e] p-0.5 shrink-0">
+                        <div className="w-full h-full rounded-full bg-[#003298] text-white flex items-center justify-center text-base font-semibold">
+                          {(loggedInEmail[0] || "O").toUpperCase()}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#181c1a] truncate">
+                          {loggedInEmail.split("@")[0]}
+                        </p>
+                        <p className="text-xs text-[#5a655e] truncate">
+                          {loggedInEmail}
+                        </p>
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#046638]/10 text-[#046638]">
+                          {activeRoleLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setAccountsExpanded((v) => !v)}
+                      className="p-1.5 rounded-full bg-[#f2f3ef] hover:bg-[#e5e7e2] text-[#181c1a] cursor-pointer shrink-0"
+                    >
+                      {accountsExpanded ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+
+                  {isAdmin ? (
+                    <Link
+                      href="/admin"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="block w-full text-center py-2 rounded-full border border-[#e5e7e2] hover:bg-[#f8f8f6] text-xs font-medium text-[#4a007e] transition-colors"
+                    >
+                      Manage Admin Portal
+                    </Link>
+                  ) : isOwner ? (
+                    <Link
+                      href="/owner"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="block w-full text-center py-2 rounded-full border border-[#e5e7e2] hover:bg-[#f8f8f6] text-xs font-medium text-[#003298] transition-colors"
+                    >
+                      Manage Owner Panel
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        onOpenSmtpSettings();
+                      }}
+                      className="block w-full text-center py-2 rounded-full border border-[#e5e7e2] hover:bg-[#f8f8f6] text-xs font-medium text-[#181c1a] transition-colors cursor-pointer"
+                    >
+                      Workspace &amp; SMTP Settings
+                    </button>
+                  )}
+                </div>
+
+                {/* Linked / Other Accounts + Add + Sign Out */}
+                {accountsExpanded && (
+                  <div className="bg-white rounded-2xl border border-[#e5e7e2] divide-y divide-[#f2f3ef] overflow-hidden">
+                    {otherAccounts.map((acc) => (
+                      <button
+                        key={acc.email}
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          onSwitchAccount?.(acc.email);
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-full bg-[#4a007e] text-white flex items-center justify-center text-xs font-semibold shrink-0">
+                            {(acc.email[0] || "U").toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#181c1a] truncate">
+                              {acc.email.split("@")[0]}
+                            </p>
+                            <p className="text-[11px] text-[#5a655e] truncate">
+                              {acc.email}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#f2f3ef] text-[#5a655e] capitalize shrink-0">
+                          {acc.role}
+                        </span>
+                      </button>
+                    ))}
+
+                    <Link
+                      href="/login"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] transition-colors"
+                    >
+                      <span className="w-7 h-7 rounded-full bg-[#003298]/10 text-[#003298] flex items-center justify-center shrink-0">
+                        <Plus className="w-4 h-4" />
+                      </span>
+                      <span>Add another account</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        onLogout(otherAccounts.length > 0);
+                      }}
+                      className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#f2f3ef] text-xs font-medium text-[#4a007e] text-left cursor-pointer transition-colors"
+                    >
+                      <span className="w-7 h-7 rounded-full bg-[#4a007e]/10 text-[#4a007e] flex items-center justify-center shrink-0">
+                        <LogOut className="w-3.5 h-3.5" />
+                      </span>
+                      <span>
+                        {otherAccounts.length > 0
+                          ? "Sign out of all accounts"
+                          : "Sign out"}
+                      </span>
+                    </button>
+
+                    {otherAccounts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          onLogout(false);
+                        }}
+                        className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] text-[11px] text-[#5a655e] text-left cursor-pointer transition-colors"
+                      >
+                        <Check className="w-3.5 h-3.5 text-[#046638] ml-1.5" />
+                        <span>Sign out only {loggedInEmail}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </header>
   );
 }

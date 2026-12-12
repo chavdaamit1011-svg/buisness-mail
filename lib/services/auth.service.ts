@@ -62,6 +62,51 @@ export function verifyAuthToken(token: string): AuthTokenPayload {
   return jwt.verify(token, getJwtSecret()) as AuthTokenPayload;
 }
 
+export function readAccountTokensCookie(
+  req: NextRequest
+): Record<string, string> {
+  const raw = req.cookies.get("onebox_accounts")?.value;
+  if (!raw) return {};
+  try {
+    const decoded = jwt.verify(raw, getJwtSecret()) as {
+      tokens?: Record<string, string>;
+    };
+    return decoded?.tokens && typeof decoded.tokens === "object"
+      ? decoded.tokens
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function signAccountTokensCookie(
+  tokens: Record<string, string>
+): string {
+  return jwt.sign({ tokens }, getJwtSecret(), { expiresIn: JWT_EXPIRES_IN });
+}
+
+export function getStoredAccounts(
+  req: NextRequest
+): Array<{ email: string; role: UserRole; token: string }> {
+  const tokens = readAccountTokensCookie(req);
+  const result: Array<{ email: string; role: UserRole; token: string }> = [];
+  for (const [email, token] of Object.entries(tokens)) {
+    try {
+      const decoded = verifyAuthToken(token);
+      const effectiveRole: UserRole =
+        decoded.role === "admin" || isAdminEmail(decoded.email)
+          ? "admin"
+          : decoded.role === "owner"
+          ? "owner"
+          : "user";
+      result.push({ email: decoded.email || email, role: effectiveRole, token });
+    } catch {
+      // Skip expired/invalid stored tokens
+    }
+  }
+  return result;
+}
+
 export function isAdminEmail(email: string): boolean {
   const raw = process.env.ADMIN_EMAILS || "";
   if (!raw.trim()) return false;

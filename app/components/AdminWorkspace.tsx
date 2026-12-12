@@ -27,6 +27,7 @@ import {
   Check,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
+import CustomSelect from "./ui/CustomSelect";
 import Tooltip from "./ui/Tooltip";
 import {
   hoverScaleProps,
@@ -1140,23 +1141,15 @@ export default function AdminWorkspace({
                       placeholder="Quota (MB)"
                       className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
                     />
-                    <select
+                    <CustomSelect<"user" | "owner" | "admin">
                       value={userRole}
-                      onChange={(e) =>
-                        setUserRole(
-                          e.target.value === "admin"
-                            ? "admin"
-                            : e.target.value === "owner"
-                            ? "owner"
-                            : "user"
-                        )
-                      }
-                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] bg-white focus:border-[#003298] focus:outline-none"
-                    >
-                      <option value="user">User (Webmail Only)</option>
-                      <option value="owner">Domain Owner (Owner Panel)</option>
-                      <option value="admin">Super Admin (Full Platform)</option>
-                    </select>
+                      onChange={(val) => setUserRole(val)}
+                      options={[
+                        { value: "user", label: "User (Webmail Only)" },
+                        { value: "owner", label: "Domain Owner (Owner Panel)" },
+                        { value: "admin", label: "Super Admin (Full Platform)" },
+                      ]}
+                    />
                   </div>
 
                   <button

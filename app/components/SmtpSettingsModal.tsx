@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { X, Server, Save } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
+import CustomSelect from "./ui/CustomSelect";
 import { backdropVariants, hoverScaleProps, modalVariants } from "../../lib/motion";
 
 interface SmtpSettingsModalProps {
@@ -101,20 +102,20 @@ export default function SmtpSettingsModal({
               <label className="block text-xs font-medium text-[#444746] mb-1">
                 Security Protocol
               </label>
-              <select
+              <CustomSelect<SmtpConfig["security"]>
                 value={form.security}
-                onChange={(e) =>
+                onChange={(val) =>
                   setForm({
                     ...form,
-                    security: e.target.value as SmtpConfig["security"],
+                    security: val,
                   })
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#dadce0] bg-white focus:border-[#1a73e8] focus:outline-none"
-              >
-                <option value="STARTTLS">STARTTLS (587)</option>
-                <option value="SSL/TLS">SSL/TLS (465)</option>
-                <option value="NONE">None</option>
-              </select>
+                options={[
+                  { value: "STARTTLS", label: "STARTTLS (587)" },
+                  { value: "SSL/TLS", label: "SSL/TLS (465)" },
+                  { value: "NONE", label: "None" },
+                ]}
+              />
             </div>
             <div>
               <label className="block text-xs font-medium text-[#444746] mb-1">

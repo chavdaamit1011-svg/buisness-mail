@@ -1,0 +1,205 @@
+import { NextRequest, NextResponse } from "next/server";
+import { isDatabaseConfigured, query } from "@/lib/config/db";
+import {
+  encryptMailSecret,
+  getSessionFromRequest,
+  hashPassword,
+  readAccountTokensCookie,
+  signAccountTokensCookie,
+  signAuthToken,
+  verifyPassword,
+} from "@/lib/services/auth.service";
+import { updateStalwartPassword } from "@/lib/services/stalwart.service";
+
+export async function GET(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json(
+      { ok: false, error: "Authentication required." },
+      { status: 401 }
+    );
+  }
+
+  let displayName = session.email.split("@")[0] || "User";
+  let quotaMb = 5120;
+  let createdAt: string | null = null;
+  let domainName = session.email.split("@")[1] || "";
+  let labelsCount = 0;
+  let scheduledCount = 0;
+
+  if (isDatabaseConfigured()) {
+    try {
+      const [uRes, lRes, sRes] = await Promise.all([
+        query<{
+          display_name: string | null;
+          quota_mb: number;
+          created_at: string;
+          domain_name: string;
+        }>(
+          `SELECT u.display_name, u.quota_mb, u.created_at, d.name AS domain_name
+           FROM virtual_users u
+           JOIN virtual_domains d ON d.id = u.domain_id
+           WHERE u.email = $1
+           LIMIT 1`,
+          [session.email]
+        ),
+        query<{ count: string }>(
+          `SELECT COUNT(*)::text AS count FROM user_labels WHERE user_email = $1`,
+          [session.email]
+        ).catch(() => ({ rows: [{ count: "0" }] })),
+        query<{ count: string }>(
+          `SELECT COUNT(*)::text AS count FROM scheduled_emails WHERE user_email = $1 AND status = 'pending'`,
+          [session.email]
+        ).catch(() => ({ rows: [{ count: "0" }] })),
+      ]);
+
+      if (uRes.rows[0]) {
+        displayName = uRes.rows[0].display_name || displayName;
+        quotaMb = uRes.rows[0].quota_mb || 5120;
+        createdAt = uRes.rows[0].created_at;
+        domainName = uRes.rows[0].domain_name || domainName;
+      }
+      labelsCount = Number(lRes.rows[0]?.count || 0);
+      scheduledCount = Number(sRes.rows[0]?.count || 0);
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  return NextResponse.json({
+    ok: true,
+    profile: {
+      email: session.email,
+      role: session.role,
+      displayName,
+      quotaMb,
+      domainName,
+      createdAt,
+      labelsCount,
+      scheduledCount,
+    },
+  });
+}
+
+export async function PATCH(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json(
+      { ok: false, error: "Authentication required." },
+      { status: 401 }
+    );
+  }
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json(
+      { ok: false, error: "DATABASE_URL is not configured." },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const body = await req.json();
+
+    if (typeof body.displayName === "string") {
+      const cleanName = body.displayName.trim().slice(0, 120);
+      if (!cleanName) {
+        return NextResponse.json(
+          { ok: false, error: "Display name cannot be empty." },
+          { status: 400 }
+        );
+      }
+      await query(
+        `UPDATE virtual_users SET display_name = $1 WHERE email = $2`,
+        [cleanName, session.email]
+      );
+      return NextResponse.json({ ok: true, displayName: cleanName });
+    }
+
+    if (typeof body.newPassword === "string") {
+      const currentPassword = String(body.currentPassword || "");
+      const newPassword = String(body.newPassword || "");
+
+      if (newPassword.length < 6) {
+        return NextResponse.json(
+          { ok: false, error: "New password must be at least 6 characters." },
+          { status: 400 }
+        );
+      }
+
+      const uRes = await query<{ id: number; password: string }>(
+        `SELECT id, password FROM virtual_users WHERE email = $1 LIMIT 1`,
+        [session.email]
+      );
+
+      if (uRes.rows[0]) {
+        const dbMatch = await verifyPassword(
+          currentPassword,
+          uRes.rows[0].password
+        );
+        const sessionMatch =
+          Boolean(session.password) && currentPassword === session.password;
+        if (!dbMatch && !sessionMatch) {
+          return NextResponse.json(
+            { ok: false, error: "Current password is incorrect." },
+            { status: 400 }
+          );
+        }
+
+        const passwordHash = await hashPassword(newPassword);
+        await query(`UPDATE virtual_users SET password = $1 WHERE id = $2`, [
+          passwordHash,
+          uRes.rows[0].id,
+        ]);
+      } else if (session.password && currentPassword !== session.password) {
+        return NextResponse.json(
+          { ok: false, error: "Current password is incorrect." },
+          { status: 400 }
+        );
+      }
+
+      const sync = await updateStalwartPassword(session.email, newPassword);
+
+      const newToken = signAuthToken({
+        userId: uRes.rows[0]?.id || 0,
+        email: session.email,
+        role: session.role,
+        encryptedPass: encryptMailSecret(newPassword),
+      });
+
+      const res = NextResponse.json({
+        ok: true,
+        stalwartSynced: sync.synced,
+      });
+      res.cookies.set("smpt_token", newToken, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+
+      const tokens = readAccountTokensCookie(req);
+      tokens[session.email.toLowerCase()] = newToken;
+      res.cookies.set("onebox_accounts", signAccountTokensCookie(tokens), {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+
+      return res;
+    }
+
+    return NextResponse.json(
+      { ok: false, error: "No valid update fields provided." },
+      { status: 400 }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          err instanceof Error ? err.message : "Failed to update profile.",
+      },
+      { status: 500 }
+    );
+  }
+}

@@ -133,7 +133,7 @@ Open:
    - Keep persistent shells across folder/tab navigation so switching between `/inbox`, `/trash`, `/drafts`, `/spam`, or `/admin/*` has zero blink.
 
 4. **Page-Wise URL Routing & Refresh Persistence**
-   - Every section must have its own dedicated URL route (`/inbox`, `/starred`, `/snoozed`, `/sent`, `/drafts`, `/spam`, `/trash`, `/admin/dashboard`, `/admin/domains`, `/admin/reports`, `/admin/users`).
+   - Every section must have its own dedicated URL route (`/inbox`, `/starred`, `/snoozed`, `/sent`, `/drafts`, `/important`, `/scheduled`, `/all`, `/spam`, `/trash`, `/account/home`, `/account/personal`, `/account/security`, `/account/storage`, `/admin/dashboard`, `/admin/domains`, `/admin/reports`, `/admin/mailboxes`, `/owner/dashboard`, `/owner/users`, `/owner/dns`, `/owner/reports`).
    - Refreshing the browser must keep the user on the exact active route, never redirecting back to `/` or `/inbox`.
 
 5. **Viewport-Safe Popups, Tooltips & Context Menus**

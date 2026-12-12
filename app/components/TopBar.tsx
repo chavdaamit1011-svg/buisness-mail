@@ -348,34 +348,35 @@ export default function TopBar({
                     </button>
                   </div>
 
-                  {isAdmin ? (
+                  <div className="space-y-2">
                     <Link
-                      href="/admin"
+                      href="/account"
                       onClick={() => setAccountMenuOpen(false)}
-                      className="block w-full text-center py-2 rounded-full border border-[#e5e7e2] hover:bg-[#f8f8f6] text-xs font-medium text-[#4a007e] transition-colors"
+                      className="block w-full text-center py-2 rounded-full border border-[#e5e7e2] hover:border-[#003298]/40 hover:bg-[#f8f8f6] text-xs font-semibold text-[#003298] transition-colors"
                     >
-                      Manage Admin Portal
+                      Manage your OneBox Account
                     </Link>
-                  ) : isOwner ? (
-                    <Link
-                      href="/owner"
-                      onClick={() => setAccountMenuOpen(false)}
-                      className="block w-full text-center py-2 rounded-full border border-[#e5e7e2] hover:bg-[#f8f8f6] text-xs font-medium text-[#003298] transition-colors"
-                    >
-                      Manage Owner Panel
-                    </Link>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        onOpenSmtpSettings();
-                      }}
-                      className="block w-full text-center py-2 rounded-full border border-[#e5e7e2] hover:bg-[#f8f8f6] text-xs font-medium text-[#181c1a] transition-colors cursor-pointer"
-                    >
-                      Workspace &amp; SMTP Settings
-                    </button>
-                  )}
+
+                    {isAdmin ? (
+                      <Link
+                        href="/admin"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="block w-full text-center py-1.5 rounded-full border border-[#e5e7e2] hover:bg-[#f8f8f6] text-[11px] font-medium text-[#4a007e] transition-colors"
+                      >
+                        Open Admin Portal
+                      </Link>
+                    ) : (
+                      isOwner && (
+                        <Link
+                          href="/owner"
+                          onClick={() => setAccountMenuOpen(false)}
+                          className="block w-full text-center py-1.5 rounded-full border border-[#e5e7e2] hover:bg-[#f8f8f6] text-[11px] font-medium text-[#046638] transition-colors"
+                        >
+                          Open Owner Panel
+                        </Link>
+                      )
+                    )}
+                  </div>
                 </div>
 
                 {/* Linked / Other Accounts + Add + Sign Out */}

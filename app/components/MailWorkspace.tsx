@@ -246,10 +246,20 @@ export default function MailWorkspace({
         }
         setLabelsLoaded(true);
 
+        let activeSessionEmail: string | null = null;
         if (sessionRes.ok) {
           const s = await sessionRes.json();
-          setLoggedInEmail(s?.authenticated ? s.user?.email || null : null);
+          activeSessionEmail = s?.authenticated ? s.user?.email || null : null;
+          setLoggedInEmail(activeSessionEmail);
           setLoggedInRole(s?.authenticated ? s.user?.role || "user" : null);
+          if (activeSessionEmail) {
+            setSmtpConfig((prev) => ({
+              ...prev,
+              username: activeSessionEmail || prev.username,
+              senderDomain:
+                activeSessionEmail?.split("@")[1] || prev.senderDomain,
+            }));
+          }
         }
         setAuthLoading(false);
 
@@ -267,12 +277,13 @@ export default function MailWorkspace({
 
         if (inboxRes.ok) {
           const data = await inboxRes.json();
-          if (data?.account) {
-            setLoggedInEmail((prev) => prev || data.account);
+          const resolvedAccount = activeSessionEmail || data?.account;
+          if (resolvedAccount) {
+            setLoggedInEmail((prev) => prev || resolvedAccount);
             setSmtpConfig((prev) => ({
               ...prev,
-              username: data.account,
-              senderDomain: data.account.split("@")[1] || prev.senderDomain,
+              username: resolvedAccount,
+              senderDomain: resolvedAccount.split("@")[1] || prev.senderDomain,
               connected: true,
             }));
           }

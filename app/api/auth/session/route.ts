@@ -19,6 +19,53 @@ export async function GET(req: NextRequest) {
         [session.email.toLowerCase()]
       );
       if (!check.rows[0]) {
+        const tokens = readAccountTokensCookie(req);
+        delete tokens[session.email.toLowerCase()];
+
+        // Filter remaining accounts against virtual_users so we only switch to a valid account
+        const candidateEmails = Object.keys(tokens);
+        let validNextEmail: string | null = null;
+        if (candidateEmails.length > 0) {
+          const validRes = await query<{ email: string }>(
+            `SELECT LOWER(email) AS email FROM virtual_users WHERE LOWER(email) = ANY($1)`,
+            [candidateEmails]
+          );
+          const validSet = new Set(validRes.rows.map((r) => r.email));
+          for (const em of candidateEmails) {
+            if (!validSet.has(em)) {
+              delete tokens[em];
+            } else if (!validNextEmail) {
+              validNextEmail = em;
+            }
+          }
+        }
+
+        const remaining = Object.keys(tokens);
+        if (validNextEmail && tokens[validNextEmail]) {
+          const nextRes = NextResponse.json({
+            ok: true,
+            authenticated: true,
+            switchedTo: validNextEmail,
+            user: {
+              email: validNextEmail,
+              role: "user",
+            },
+          });
+          nextRes.cookies.set("smpt_token", tokens[validNextEmail], {
+            httpOnly: true,
+            sameSite: "lax",
+            path: "/",
+            maxAge: 60 * 60 * 24 * 7,
+          });
+          nextRes.cookies.set("onebox_accounts", signAccountTokensCookie(tokens), {
+            httpOnly: true,
+            sameSite: "lax",
+            path: "/",
+            maxAge: 60 * 60 * 24 * 7,
+          });
+          return nextRes;
+        }
+
         const res = NextResponse.json({
           ok: true,
           authenticated: false,
@@ -31,21 +78,16 @@ export async function GET(req: NextRequest) {
           path: "/",
           maxAge: 0,
         });
-        const tokens = readAccountTokensCookie(req);
-        if (tokens[session.email.toLowerCase()]) {
-          delete tokens[session.email.toLowerCase()];
-          const remaining = Object.keys(tokens);
-          res.cookies.set(
-            "onebox_accounts",
-            remaining.length > 0 ? signAccountTokensCookie(tokens) : "",
-            {
-              httpOnly: true,
-              sameSite: "lax",
-              path: "/",
-              maxAge: remaining.length > 0 ? 60 * 60 * 24 * 7 : 0,
-            }
-          );
-        }
+        res.cookies.set(
+          "onebox_accounts",
+          remaining.length > 0 ? signAccountTokensCookie(tokens) : "",
+          {
+            httpOnly: true,
+            sameSite: "lax",
+            path: "/",
+            maxAge: remaining.length > 0 ? 60 * 60 * 24 * 7 : 0,
+          }
+        );
         return res;
       }
     } catch {

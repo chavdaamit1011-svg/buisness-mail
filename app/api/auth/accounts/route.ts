@@ -50,12 +50,16 @@ export async function GET(req: NextRequest) {
       }
 
       if (pruned || (active && !activeEmail)) {
+        const remaining = Object.keys(tokens);
+        if (active && !activeEmail && remaining.length > 0) {
+          activeEmail = remaining[0];
+        }
+
         const res = NextResponse.json({
           ok: true,
           activeEmail,
           accounts: Array.from(byEmail.values()),
         });
-        const remaining = Object.keys(tokens);
         res.cookies.set(
           "onebox_accounts",
           remaining.length > 0 ? signAccountTokensCookie(tokens) : "",
@@ -66,7 +70,14 @@ export async function GET(req: NextRequest) {
             maxAge: remaining.length > 0 ? 60 * 60 * 24 * 7 : 0,
           }
         );
-        if (active && !activeEmail) {
+        if (active && remaining.length > 0 && activeEmail && tokens[activeEmail]) {
+          res.cookies.set("smpt_token", tokens[activeEmail], {
+            httpOnly: true,
+            sameSite: "lax",
+            path: "/",
+            maxAge: 60 * 60 * 24 * 7,
+          });
+        } else if (active && !activeEmail) {
           res.cookies.set("smpt_token", "", {
             httpOnly: true,
             sameSite: "lax",

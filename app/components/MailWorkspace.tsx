@@ -263,6 +263,15 @@ export default function MailWorkspace({
             router.replace("/login");
             return;
           }
+          if (s?.switchedTo) {
+            try {
+              sessionStorage.removeItem("kalpit_mail_cache_v1");
+            } catch {
+              // ignore
+            }
+            window.location.reload();
+            return;
+          }
           activeSessionEmail = s?.authenticated ? s.user?.email || null : null;
           setLoggedInEmail(activeSessionEmail);
           setLoggedInRole(s?.authenticated ? s.user?.role || "user" : null);

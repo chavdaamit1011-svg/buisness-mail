@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import CustomSelect from "./ui/CustomSelect";
+import OneBoxLoader from "./ui/OneBoxLoader";
 import Tooltip from "./ui/Tooltip";
 import {
   hoverScaleProps,
@@ -398,11 +399,7 @@ export default function OwnerWorkspace() {
   };
 
   if (authChecking) {
-    return (
-      <div className="min-h-screen bg-[#f8f8f6] flex items-center justify-center p-6">
-        <div className="w-72 h-24 rounded-3xl bg-white border border-[#e5e7e2] animate-pulse" />
-      </div>
-    );
+    return <OneBoxLoader label="Loading Owner Panel..." />;
   }
 
   if (!authorized) {

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, ChevronDown, User } from "lucide-react";
 import BrandLogo from "../components/ui/BrandLogo";
+import OneBoxLoader from "../components/ui/OneBoxLoader";
 import { hoverScaleProps, pageVariants } from "../../lib/motion";
 
 export default function LoginPage() {
@@ -62,11 +63,7 @@ export default function LoginPage() {
   };
 
   if (!mounted) {
-    return (
-      <div className="min-h-screen bg-[#f8f8f6] flex items-center justify-center p-4">
-        <div className="w-full max-w-4xl h-[380px] bg-white rounded-3xl border border-[#e5e7e2] animate-pulse" />
-      </div>
-    );
+    return <OneBoxLoader label="Loading Sign in..." />;
   }
 
   return (

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import CustomSelect from "./ui/CustomSelect";
+import OneBoxLoader from "./ui/OneBoxLoader";
 import Tooltip from "./ui/Tooltip";
 import {
   hoverScaleProps,
@@ -425,11 +426,7 @@ export default function AdminWorkspace({
   const verifiedDomainsCount = domains.filter((d) => d.is_verified).length;
 
   if (!mounted || authState === "checking") {
-    return (
-      <div className="h-screen bg-[#f8f8f6] p-6">
-        <div className="max-w-7xl mx-auto h-full rounded-3xl bg-white/70 border border-[#e5e7e2] animate-pulse" />
-      </div>
-    );
+    return <OneBoxLoader label="Loading Admin Portal..." />;
   }
 
   if (authState === "unauthenticated" || authState === "forbidden") {

@@ -18,6 +18,7 @@ import {
   Users,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
+import OneBoxLoader from "./ui/OneBoxLoader";
 import {
   hoverScaleProps,
   paneVariants,
@@ -175,11 +176,7 @@ export default function AccountWorkspace() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#f8f8f6] flex items-center justify-center p-6">
-        <div className="w-80 h-28 rounded-3xl bg-white border border-[#e5e7e2] animate-pulse" />
-      </div>
-    );
+    return <OneBoxLoader label="Loading account..." />;
   }
 
   if (!profile) {

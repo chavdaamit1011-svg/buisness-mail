@@ -140,6 +140,41 @@ export async function verifyImapCredentials(
   }
 }
 
+function buildCleanSnippet(rawBody: string): string {
+  const lines = rawBody.replace(/\r\n/g, "\n").split("\n");
+  let splitIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (
+      /^On .+wrote:\s*$/i.test(trimmed) ||
+      (/^On .+at .+$/i.test(trimmed) &&
+        i + 1 < lines.length &&
+        /^wrote:\s*$/i.test(lines[i + 1].trim())) ||
+      /^-{5,}\s*Forwarded message\s*-{5,}$/i.test(trimmed) ||
+      trimmed.startsWith(">")
+    ) {
+      splitIdx = i;
+      break;
+    }
+  }
+
+  const primary =
+    splitIdx > 0 ? lines.slice(0, splitIdx).join(" ").trim() : "";
+  const sourceText =
+    primary ||
+    lines
+      .filter((l) => !/^On .+wrote:\s*$/i.test(l.trim()) && !/^wrote:\s*$/i.test(l.trim()))
+      .map((l) => l.replace(/^\s*>+\s?/g, ""))
+      .join(" ");
+
+  return sourceText
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/\s*>+\s*$/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}
+
 export async function fetchImapInbox(
   creds: ImapCredentials,
   folder = "INBOX",
@@ -180,7 +215,7 @@ export async function fetchImapInbox(
 
         const rawText = msg.source ? msg.source.toString("utf8") : "";
         const body = rawText ? extractBodyFromRaw(rawText) : "";
-        const snippet = body.replace(/\s+/g, " ").slice(0, 120);
+        const snippet = body ? buildCleanSnippet(body) : "";
 
         const item: FetchedMailItem = {
           uid: msg.uid,

@@ -85,6 +85,15 @@ function cleanQuoteArtifacts(text: string): string {
     .trim();
 }
 
+function cleanSnippetPreview(text: string): string {
+  return text
+    .replace(/On\s+.+?wrote:\s*/gi, "")
+    .replace(/(^|\s)>+\s*/g, " ")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function splitQuotedBody(rawBody: string): ParsedBody {
   const normalized = rawBody.replace(/\r\n/g, "\n").trim();
   const lines = normalized.split("\n");
@@ -550,7 +559,7 @@ export default function EmailDetail({
                         {msg.senderName || msg.senderEmail}
                       </p>
                       <p className="text-xs text-[#5a655e] truncate">
-                        {msg.snippet}
+                        {cleanSnippetPreview(main || msg.snippet)}
                       </p>
                     </div>
                   </div>

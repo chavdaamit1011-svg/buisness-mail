@@ -14,8 +14,11 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    await query(
+      `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS is_default_signup BOOLEAN NOT NULL DEFAULT FALSE`
+    ).catch(() => null);
     const res = await query(
-      "SELECT id, name, is_verified, created_at FROM virtual_domains ORDER BY id DESC"
+      "SELECT id, name, is_verified, is_default_signup, created_at FROM virtual_domains ORDER BY id DESC"
     );
     return NextResponse.json({ ok: true, domains: res.rows });
   } catch (err) {
@@ -80,6 +83,49 @@ export async function POST(req: NextRequest) {
       {
         ok: false,
         error: err instanceof Error ? err.message : "Failed to create domain.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if (!auth.ok) return auth.response;
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json(
+      { ok: false, error: "DATABASE_URL is not configured." },
+      { status: 503 }
+    );
+  }
+
+  try {
+    await query(
+      `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS is_default_signup BOOLEAN NOT NULL DEFAULT FALSE`
+    ).catch(() => null);
+    const { defaultDomainId } = await req.json();
+    if (!defaultDomainId) {
+      return NextResponse.json(
+        { ok: false, error: "defaultDomainId is required." },
+        { status: 400 }
+      );
+    }
+
+    await query("UPDATE virtual_domains SET is_default_signup = FALSE");
+    await query(
+      "UPDATE virtual_domains SET is_default_signup = TRUE WHERE id = $1",
+      [Number(defaultDomainId)]
+    );
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Failed to update default signup domain.",
       },
       { status: 500 }
     );

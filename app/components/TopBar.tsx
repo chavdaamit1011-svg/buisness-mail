@@ -117,9 +117,6 @@ export default function TopBar({
 
         <div className="flex items-center gap-2.5 pl-1">
           <BrandLogo size="md" />
-          <span className="hidden md:inline-flex items-center px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-full bg-[#4a007e]/10 text-[#4a007e] border border-[#4a007e]/20">
-            Business
-          </span>
         </div>
       </div>
 

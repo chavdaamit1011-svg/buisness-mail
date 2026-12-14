@@ -103,6 +103,7 @@ export default function OwnerWorkspace() {
   } | null>(null);
   const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
   const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
+  const [expandedEmailsDomain, setExpandedEmailsDomain] = useState<string | null>(null);
   const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
   const [smtpHost, setSmtpHost] = useState("mail.kalpitevolution.in");
   const [users, setUsers] = useState<OwnerUserRow[]>([]);
@@ -436,9 +437,9 @@ export default function OwnerWorkspace() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8f8f6] flex flex-col">
+    <div className="h-screen w-screen bg-[#f8f8f6] flex flex-col overflow-hidden">
       {/* Top Header */}
-      <header className="h-16 px-4 sm:px-6 bg-white/90 backdrop-blur-md border-b border-[#e5e7e2] flex items-center justify-between sticky top-0 z-30">
+      <header className="h-16 px-4 sm:px-6 bg-white/90 backdrop-blur-md border-b border-[#e5e7e2] flex items-center justify-between shrink-0 z-30">
         <div className="flex items-center gap-3">
           <BrandLogo size="sm" />
           <div className="hidden sm:block pl-2 border-l border-[#e5e7e2]">
@@ -468,9 +469,9 @@ export default function OwnerWorkspace() {
         </div>
       </header>
 
-      <div className="flex-1 flex flex-col md:flex-row max-w-6xl w-full mx-auto p-4 sm:p-6 gap-5">
+      <div className="flex-1 flex flex-col md:flex-row w-full p-3 sm:p-5 gap-4 overflow-hidden">
         {/* Sidebar Navigation */}
-        <aside className="w-full md:w-60 shrink-0">
+        <aside className="w-full md:w-64 shrink-0 overflow-y-auto">
           <div className="bg-white rounded-3xl border border-[#e5e7e2] p-3 space-y-1 shadow-xs">
             <div className="px-3 py-2 mb-1 border-b border-[#f2f3ef]">
               <p className="text-[11px] font-semibold text-[#5a655e] uppercase tracking-wider">
@@ -522,7 +523,7 @@ export default function OwnerWorkspace() {
         </aside>
 
         {/* Main Content */}
-        <main className="flex-1 min-w-0 space-y-4">
+        <main className="flex-1 min-w-0 overflow-y-auto pr-1 space-y-4">
           {notice && (
             <div
               className={`px-4 py-3 rounded-2xl text-xs font-medium border ${
@@ -545,55 +546,172 @@ export default function OwnerWorkspace() {
                 exit="exit"
                 className="space-y-4"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5">
                     <p className="text-xs text-[#5a655e]">Registered Domains</p>
                     <p className="text-2xl font-semibold text-[#181c1a] mt-1">
                       {domains.length}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => router.push("/owner/dns")}
-                      className="text-[11px] text-[#2a7de1] font-medium mt-2 hover:underline cursor-pointer"
-                    >
-                      Manage domains &amp; DNS →
-                    </button>
+                    <p className="text-[11px] text-[#046638] font-medium mt-1">
+                      {domains.filter((d) => d.is_verified).length} DNS verified
+                    </p>
                   </div>
 
                   <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5">
-                    <p className="text-xs text-[#5a655e]">Team Mailboxes</p>
+                    <p className="text-xs text-[#5a655e]">Total Mailboxes</p>
                     <p className="text-2xl font-semibold text-[#2a7de1] mt-1">
                       {users.length}
                     </p>
                     <button
                       type="button"
                       onClick={() => router.push("/owner/users")}
-                      className="text-[11px] text-[#2a7de1] font-medium mt-2 hover:underline cursor-pointer"
+                      className="text-[11px] text-[#2a7de1] font-medium mt-1 hover:underline cursor-pointer"
                     >
                       Manage mailboxes →
                     </button>
                   </div>
 
                   <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5">
-                    <p className="text-xs text-[#5a655e]">Domain Reports</p>
+                    <p className="text-xs text-[#5a655e]">Total Storage Allocated</p>
+                    <p className="text-2xl font-semibold text-[#046638] mt-1">
+                      {(
+                        domains.reduce((s, d) => s + (d.allocated_quota_mb || 0), 0) /
+                        1024
+                      ).toFixed(1)}{" "}
+                      <span className="text-xs font-medium text-[#5a655e]">
+                        /{" "}
+                        {(
+                          domains.reduce(
+                            (s, d) => s + (d.storage_limit_mb || 10240),
+                            0
+                          ) / 1024
+                        ).toFixed(0)}{" "}
+                        GB
+                      </span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => router.push("/owner/dns")}
+                      className="text-[11px] text-[#046638] font-medium mt-1 hover:underline cursor-pointer"
+                    >
+                      Manage storage →
+                    </button>
+                  </div>
+
+                  <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5">
+                    <p className="text-xs text-[#5a655e]">Spam &amp; Phishing Reports</p>
                     <p className="text-2xl font-semibold text-[#4a007e] mt-1">
                       {reports.length}
                     </p>
                     <button
                       type="button"
                       onClick={() => router.push("/owner/reports")}
-                      className="text-[11px] text-[#4a007e] font-medium mt-2 hover:underline cursor-pointer"
+                      className="text-[11px] text-[#4a007e] font-medium mt-1 hover:underline cursor-pointer"
                     >
-                      View reports →
+                      View domain reports →
                     </button>
                   </div>
                 </div>
+
+                {/* Dashboard Graphs */}
+                {domains.length > 0 && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {/* Mailboxes per Domain Bar Graph */}
+                    <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 space-y-3.5">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-semibold text-[#181c1a]">
+                          Mailboxes by Domain
+                        </h3>
+                        <span className="text-[11px] text-[#5a655e]">
+                          Total: {users.length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {domains.map((d) => {
+                          const count = d.mailbox_count ?? 0;
+                          const maxCount = Math.max(
+                            1,
+                            ...domains.map((x) => x.mailbox_count ?? 0)
+                          );
+                          const pct = Math.max(6, Math.round((count / maxCount) * 100));
+                          return (
+                            <div key={`mb-${d.id}`} className="space-y-1">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-medium text-[#181c1a] truncate">
+                                  {d.name}
+                                </span>
+                                <span className="font-semibold text-[#2a7de1]">
+                                  {count} emails
+                                </span>
+                              </div>
+                              <div className="h-2.5 w-full rounded-full bg-[#f2f3ef] overflow-hidden">
+                                <motion.div
+                                  initial={{ width: 0 }}
+                                  animate={{ width: `${count === 0 ? 0 : pct}%` }}
+                                  transition={{ duration: 0.5, ease: "easeOut" }}
+                                  className="h-full rounded-full bg-gradient-to-r from-[#66a1e9] to-[#2a7de1]"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Storage Usage per Domain Graph */}
+                    <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 space-y-3.5">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-semibold text-[#181c1a]">
+                          Storage Utilization by Domain
+                        </h3>
+                        <span className="text-[11px] text-[#5a655e]">
+                          Allocated vs Limit
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {domains.map((d) => {
+                          const usedMb = d.allocated_quota_mb || 0;
+                          const limitMb = d.storage_limit_mb || 10240;
+                          const pct = Math.min(
+                            100,
+                            Math.round((usedMb / Math.max(1, limitMb)) * 100)
+                          );
+                          return (
+                            <div key={`st-${d.id}`} className="space-y-1">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-medium text-[#181c1a] truncate">
+                                  {d.name}
+                                </span>
+                                <span className="font-semibold text-[#046638]">
+                                  {(usedMb / 1024).toFixed(1)} /{" "}
+                                  {(limitMb / 1024).toFixed(1)} GB ({pct}%)
+                                </span>
+                              </div>
+                              <div className="h-2.5 w-full rounded-full bg-[#f2f3ef] overflow-hidden">
+                                <motion.div
+                                  initial={{ width: 0 }}
+                                  animate={{ width: `${pct}%` }}
+                                  transition={{ duration: 0.5, ease: "easeOut" }}
+                                  className={`h-full rounded-full ${
+                                    pct >= 85
+                                      ? "bg-[#4a007e]"
+                                      : "bg-gradient-to-r from-[#046638]/80 to-[#046638]"
+                                  }`}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Per-Domain Mailboxes & Storage Overview */}
                 <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 sm:p-6 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-[#181c1a]">
-                      Domain Usage &amp; Storage Breakdown
+                      Domain Emails &amp; Storage Breakdown
                     </h3>
                     <button
                       type="button"
@@ -612,29 +730,68 @@ export default function OwnerWorkspace() {
                       {domains.map((d) => {
                         const usedGb = ((d.allocated_quota_mb || 0) / 1024).toFixed(1);
                         const limitGb = ((d.storage_limit_mb || 10240) / 1024).toFixed(1);
+                        const domainUsers = users.filter(
+                          (u) => u.email.split("@")[1]?.toLowerCase() === d.name.toLowerCase()
+                        );
+                        const isOpen = expandedEmailsDomain === d.name;
                         return (
-                          <div
-                            key={d.id}
-                            className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-                          >
-                            <div className="flex items-center gap-2">
-                              {d.is_verified ? (
-                                <CheckCircle2 className="w-4 h-4 text-[#046638]" />
-                              ) : (
-                                <XCircle className="w-4 h-4 text-[#4a007e]" />
-                              )}
-                              <span className="font-semibold text-[#181c1a]">
-                                {d.name}
-                              </span>
+                          <div key={d.id} className="px-4 py-3 space-y-2.5 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                {d.is_verified ? (
+                                  <CheckCircle2 className="w-4 h-4 text-[#046638]" />
+                                ) : (
+                                  <XCircle className="w-4 h-4 text-[#4a007e]" />
+                                )}
+                                <span className="font-semibold text-[#181c1a]">
+                                  {d.name}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedEmailsDomain((prev) =>
+                                      prev === d.name ? null : d.name
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded-full bg-[#2a7de1]/10 hover:bg-[#2a7de1]/20 text-[#2a7de1] font-medium cursor-pointer transition-colors"
+                                >
+                                  {domainUsers.length} emails · {isOpen ? "Hide" : "View"}
+                                </button>
+                                <span className="px-2.5 py-1 rounded-full bg-[#046638]/10 text-[#046638] font-medium">
+                                  {usedGb} / {limitGb} GB
+                                </span>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <span className="px-2.5 py-1 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] font-medium">
-                                {d.mailbox_count ?? 0} mailboxes
-                              </span>
-                              <span className="px-2.5 py-1 rounded-full bg-[#046638]/10 text-[#046638] font-medium">
-                                {usedGb} / {limitGb} GB
-                              </span>
-                            </div>
+                            {isOpen && (
+                              <div className="rounded-xl bg-[#f8f8f6] border border-[#e5e7e2] p-3 space-y-1.5">
+                                {domainUsers.length === 0 ? (
+                                  <p className="text-[11px] text-[#5a655e]">
+                                    No emails created under {d.name} yet.
+                                  </p>
+                                ) : (
+                                  domainUsers.map((u) => (
+                                    <div
+                                      key={u.id}
+                                      className="flex flex-wrap items-center justify-between gap-2 text-[11px] py-1 border-b last:border-b-0 border-[#e5e7e2]/60"
+                                    >
+                                      <div className="flex items-center gap-2">
+                                        <span className="font-semibold text-[#181c1a]">
+                                          {u.email}
+                                        </span>
+                                        <span className="px-1.5 py-0.5 rounded-full bg-white border border-[#e5e7e2] text-[10px] uppercase font-medium text-[#5a655e]">
+                                          {u.role}
+                                        </span>
+                                      </div>
+                                      <span className="text-[#046638] font-medium">
+                                        {(u.quota_mb / 1024).toFixed(1)} GB ({u.quota_mb} MB)
+                                      </span>
+                                    </div>
+                                  ))
+                                )}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -1108,35 +1265,97 @@ export default function OwnerWorkspace() {
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="bg-white rounded-3xl border border-[#e5e7e2] p-5 sm:p-6 space-y-3"
+                className="space-y-4"
               >
-                <h2 className="text-sm font-semibold text-[#181c1a]">
-                  Spam &amp; Phishing Reports
-                </h2>
-                {reports.length === 0 ? (
-                  <p className="text-xs text-[#5a655e] py-6 text-center">
-                    No spam or phishing reports recorded yet.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[#f2f3ef]">
-                    {reports.map((r) => (
-                      <div key={r.id} className="py-3 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[#181c1a]">
-                            {r.subject || "(No subject)"}
-                          </span>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#4a007e]/10 text-[#4a007e] font-semibold uppercase">
-                            {r.report_type}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#5a655e]">
-                          Sender: {r.reported_sender} · Reported by:{" "}
-                          {r.reported_by}
-                        </p>
-                      </div>
-                    ))}
+                {/* Domain-wise Email & Storage Report */}
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 sm:p-6 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-[#181c1a]">
+                      Domain Mailboxes &amp; Storage Report
+                    </h2>
+                    <span className="text-xs text-[#5a655e]">
+                      {domains.length} domains · {users.length} total emails
+                    </span>
                   </div>
-                )}
+                  <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl">
+                    {domains.map((d) => {
+                      const domainUsers = users.filter(
+                        (u) => u.email.split("@")[1]?.toLowerCase() === d.name.toLowerCase()
+                      );
+                      const usedGb = ((d.allocated_quota_mb || 0) / 1024).toFixed(1);
+                      const limitGb = ((d.storage_limit_mb || 10240) / 1024).toFixed(1);
+                      return (
+                        <div key={`rep-${d.id}`} className="p-4 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-[#181c1a]">
+                              {d.name}
+                            </span>
+                            <div className="flex items-center gap-2 text-xs">
+                              <span className="px-2.5 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] font-medium">
+                                {domainUsers.length} emails
+                              </span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] font-medium">
+                                {usedGb} / {limitGb} GB allocated
+                              </span>
+                            </div>
+                          </div>
+                          {domainUsers.length === 0 ? (
+                            <p className="text-[11px] text-[#5a655e]">
+                              No emails created yet.
+                            </p>
+                          ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                              {domainUsers.map((u) => (
+                                <div
+                                  key={u.id}
+                                  className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#f8f8f6] border border-[#e5e7e2]/70 text-[11px]"
+                                >
+                                  <span className="font-medium text-[#181c1a] truncate">
+                                    {u.email}
+                                  </span>
+                                  <span className="text-[#046638] font-semibold shrink-0">
+                                    {(u.quota_mb / 1024).toFixed(1)} GB
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Spam & Phishing Reports */}
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 sm:p-6 space-y-3">
+                  <h2 className="text-sm font-semibold text-[#181c1a]">
+                    Spam &amp; Phishing Reports
+                  </h2>
+                  {reports.length === 0 ? (
+                    <p className="text-xs text-[#5a655e] py-6 text-center">
+                      No spam or phishing reports recorded yet.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#f2f3ef]">
+                      {reports.map((r) => (
+                        <div key={r.id} className="py-3 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#181c1a]">
+                              {r.subject || "(No subject)"}
+                            </span>
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#4a007e]/10 text-[#4a007e] font-semibold uppercase">
+                              {r.report_type}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#5a655e]">
+                            Sender: {r.reported_sender} · Reported by:{" "}
+                            {r.reported_by}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </motion.div>
             )}
           </AnimatePresence>

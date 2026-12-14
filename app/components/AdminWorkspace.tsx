@@ -41,7 +41,6 @@ interface DomainRow {
   id: number;
   name: string;
   is_verified: boolean;
-  is_default_signup?: boolean;
   created_at: string;
 }
 
@@ -131,7 +130,6 @@ export default function AdminWorkspace({
   const [newDomain, setNewDomain] = useState("");
   const [dnsResult, setDnsResult] = useState<DnsResult | null>(null);
   const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
-  const [settingDefaultDomainId, setSettingDefaultDomainId] = useState<number | null>(null);
   const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
   const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
 
@@ -267,33 +265,6 @@ export default function AdminWorkspace({
       setErrorMsg(err instanceof Error ? err.message : "DNS check failed");
     } finally {
       setVerifyingDomain(null);
-    }
-  };
-
-  const handleSetDefaultDomain = async (domainId: number, domainName: string) => {
-    setSettingDefaultDomainId(domainId);
-    setErrorMsg(null);
-    setStatusMsg(null);
-    try {
-      const res = await fetch("/api/domains", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ defaultDomainId: domainId }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || "Failed to set default signup domain");
-      }
-      setDomains((prev) =>
-        prev.map((d) => ({ ...d, is_default_signup: d.id === domainId }))
-      );
-      setStatusMsg(`'${domainName}' is now the default domain for new account signups.`);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Failed to set default signup domain"
-      );
-    } finally {
-      setSettingDefaultDomainId(null);
     }
   };
 
@@ -884,7 +855,7 @@ export default function AdminWorkspace({
                         key={d.id}
                         className="px-4 py-3 flex items-center justify-between gap-2"
                       >
-                        <div className="flex items-center gap-2.5 flex-wrap">
+                        <div className="flex items-center gap-2.5">
                           {d.is_verified ? (
                             <CheckCircle2 className="w-4 h-4 text-[#046638]" />
                           ) : (
@@ -893,25 +864,8 @@ export default function AdminWorkspace({
                           <span className="text-sm font-medium text-[#181c1a]">
                             {d.name}
                           </span>
-                          {d.is_default_signup && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] text-[10px] font-semibold">
-                              Default Signup
-                            </span>
-                          )}
                         </div>
-                        <div className="flex items-center gap-2 flex-wrap justify-end">
-                          {!d.is_default_signup && (
-                            <button
-                              type="button"
-                              onClick={() => handleSetDefaultDomain(d.id, d.name)}
-                              disabled={settingDefaultDomainId === d.id}
-                              className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#046638]/40 bg-white text-xs font-medium text-[#046638] cursor-pointer disabled:opacity-60"
-                            >
-                              {settingDefaultDomainId === d.id
-                                ? "Saving..."
-                                : "Set Signup Default"}
-                            </button>
-                          )}
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() =>

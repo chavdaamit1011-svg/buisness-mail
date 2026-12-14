@@ -187,21 +187,13 @@ export default function LoginPage() {
                         Back to OneBox
                       </Link>
 
-                      <div className="flex items-center gap-3">
-                        <Link
-                          href="/signup"
-                          className="px-4 py-2 rounded-full text-xs font-semibold text-[#003298] hover:bg-[#003298]/5 transition-colors"
-                        >
-                          Create account
-                        </Link>
-                        <motion.button
-                          {...hoverScaleProps}
-                          type="submit"
-                          className="px-6 py-2.5 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-semibold cursor-pointer shadow-sm transition-colors"
-                        >
-                          Next
-                        </motion.button>
-                      </div>
+                      <motion.button
+                        {...hoverScaleProps}
+                        type="submit"
+                        className="px-6 py-2.5 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-semibold cursor-pointer shadow-sm transition-colors"
+                      >
+                        Next
+                      </motion.button>
                     </div>
                   </motion.form>
                 ) : (

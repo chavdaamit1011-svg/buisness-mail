@@ -17,6 +17,43 @@ export async function GET(req: NextRequest) {
     await query(
       `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS is_default_signup BOOLEAN NOT NULL DEFAULT FALSE`
     ).catch(() => null);
+
+    // Ensure primary mail domain and any domains already present in virtual_users appear in virtual_domains
+    const primaryDomain = (
+      process.env.MAIL_DOMAIN || "test.kalpitevolution.in"
+    )
+      .trim()
+      .toLowerCase();
+    if (primaryDomain) {
+      await query(
+        `INSERT INTO virtual_domains (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`,
+        [primaryDomain]
+      ).catch(() => null);
+    }
+    await query(
+      `INSERT INTO virtual_domains (name)
+       SELECT DISTINCT LOWER(SPLIT_PART(email, '@', 2))
+       FROM virtual_users
+       WHERE POSITION('@' IN email) > 1
+       ON CONFLICT (name) DO NOTHING`
+    ).catch(() => null);
+
+    // If no domain is marked as default signup yet, default to primaryDomain (or first domain)
+    const defCheck = await query(
+      "SELECT id FROM virtual_domains WHERE is_default_signup = TRUE LIMIT 1"
+    );
+    if (defCheck.rows.length === 0) {
+      await query(
+        `UPDATE virtual_domains
+         SET is_default_signup = TRUE
+         WHERE id = COALESCE(
+           (SELECT id FROM virtual_domains WHERE name = $1 LIMIT 1),
+           (SELECT id FROM virtual_domains ORDER BY id ASC LIMIT 1)
+         )`,
+        [primaryDomain || "test.kalpitevolution.in"]
+      ).catch(() => null);
+    }
+
     const res = await query(
       "SELECT id, name, is_verified, is_default_signup, created_at FROM virtual_domains ORDER BY id DESC"
     );

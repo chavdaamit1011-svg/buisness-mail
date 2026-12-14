@@ -754,18 +754,18 @@ export default function OwnerWorkspace() {
                       })()}
                     </div>
 
-                    {/* Bar + Line Graph: Mailboxes (Bars) & Allocated Storage GB (Line) */}
+                    {/* Bar Graph: Mailboxes & Allocated Storage GB */}
                     <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 space-y-3">
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-semibold text-[#181c1a]">
-                          Mailboxes &amp; Storage (Bar + Line Graph)
+                          Mailboxes &amp; Storage (Bar Graph)
                         </h3>
                         <div className="flex items-center gap-3 text-[10px] font-medium">
                           <span className="inline-flex items-center gap-1 text-[#2a7de1]">
                             <span className="w-2 h-2 rounded-xs bg-[#2a7de1]" /> Emails
                           </span>
                           <span className="inline-flex items-center gap-1 text-[#046638]">
-                            <span className="w-2 h-2 rounded-full bg-[#046638]" /> Storage GB
+                            <span className="w-2 h-2 rounded-xs bg-[#046638]" /> Storage GB
                           </span>
                         </div>
                       </div>
@@ -780,17 +780,9 @@ export default function OwnerWorkspace() {
                           ...domains.map((d) => (d.allocated_quota_mb || 0) / 1024)
                         );
                         const chartW = 360;
-                        const chartH = 140;
+                        const chartH = 148;
                         const stepX =
                           domains.length > 1 ? chartW / domains.length : chartW;
-                        const linePoints = domains
-                          .map((d, i) => {
-                            const x = stepX * i + stepX / 2;
-                            const gb = (d.allocated_quota_mb || 0) / 1024;
-                            const y = chartH - 18 - (gb / maxGb) * (chartH - 38);
-                            return `${x},${y}`;
-                          })
-                          .join(" ");
 
                         return (
                           <div className="w-full">
@@ -801,33 +793,69 @@ export default function OwnerWorkspace() {
                                   key={g}
                                   x1="0"
                                   x2={chartW}
-                                  y1={chartH - 18 - g * (chartH - 38)}
-                                  y2={chartH - 18 - g * (chartH - 38)}
+                                  y1={chartH - 20 - g * (chartH - 42)}
+                                  y2={chartH - 20 - g * (chartH - 42)}
                                   stroke="#e5e7e2"
                                   strokeDasharray="3 3"
                                 />
                               ))}
 
-                              {/* Bars (Mailboxes) */}
+                              {/* Grouped Bars (Emails + Storage GB) */}
                               {domains.map((d, i) => {
                                 const count = d.mailbox_count ?? 0;
-                                const barH = Math.max(4, (count / maxMail) * (chartH - 42));
-                                const barW = Math.min(36, stepX * 0.45);
-                                const x = stepX * i + stepX / 2 - barW / 2;
-                                const y = chartH - 18 - barH;
+                                const gb = (d.allocated_quota_mb || 0) / 1024;
+                                const mailH = count > 0 ? Math.max(6, (count / maxMail) * (chartH - 46)) : 2;
+                                const gbH = gb > 0 ? Math.max(6, (gb / maxGb) * (chartH - 46)) : 2;
+                                const barW = Math.min(22, stepX * 0.24);
+                                const gap = 4;
+                                const center = stepX * i + stepX / 2;
+                                const mailX = center - barW - gap / 2;
+                                const gbX = center + gap / 2;
+                                const mailY = chartH - 20 - mailH;
+                                const gbY = chartH - 20 - gbH;
+
                                 return (
-                                  <g key={`bar-${d.id}`}>
+                                  <g key={`grp-${d.id}`}>
                                     <rect
-                                      x={x}
-                                      y={y}
+                                      x={mailX}
+                                      y={mailY}
                                       width={barW}
-                                      height={barH}
-                                      rx="6"
+                                      height={mailH}
+                                      rx="5"
                                       fill="#2a7de1"
-                                      fillOpacity="0.85"
                                     />
                                     <text
-                                      x={stepX * i + stepX / 2}
+                                      x={mailX + barW / 2}
+                                      y={mailY - 4}
+                                      textAnchor="middle"
+                                      fontSize="8.5"
+                                      fontWeight="600"
+                                      fill="#2a7de1"
+                                    >
+                                      {count}
+                                    </text>
+
+                                    <rect
+                                      x={gbX}
+                                      y={gbY}
+                                      width={barW}
+                                      height={gbH}
+                                      rx="5"
+                                      fill="#046638"
+                                    />
+                                    <text
+                                      x={gbX + barW / 2}
+                                      y={gbY - 4}
+                                      textAnchor="middle"
+                                      fontSize="8.5"
+                                      fontWeight="600"
+                                      fill="#046638"
+                                    >
+                                      {gb.toFixed(1)}G
+                                    </text>
+
+                                    <text
+                                      x={center}
                                       y={chartH - 4}
                                       textAnchor="middle"
                                       fontSize="9"
@@ -838,34 +866,6 @@ export default function OwnerWorkspace() {
                                         : d.name}
                                     </text>
                                   </g>
-                                );
-                              })}
-
-                              {/* Line (Allocated Storage GB) */}
-                              {domains.length > 1 && (
-                                <polyline
-                                  fill="none"
-                                  stroke="#046638"
-                                  strokeWidth="2.5"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  points={linePoints}
-                                />
-                              )}
-                              {domains.map((d, i) => {
-                                const x = stepX * i + stepX / 2;
-                                const gb = (d.allocated_quota_mb || 0) / 1024;
-                                const y = chartH - 18 - (gb / maxGb) * (chartH - 38);
-                                return (
-                                  <circle
-                                    key={`pt-${d.id}`}
-                                    cx={x}
-                                    cy={y}
-                                    r="4"
-                                    fill="#046638"
-                                    stroke="#ffffff"
-                                    strokeWidth="1.5"
-                                  />
                                 );
                               })}
                             </svg>

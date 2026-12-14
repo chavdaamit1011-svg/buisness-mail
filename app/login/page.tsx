@@ -162,6 +162,8 @@ export default function LoginPage() {
                       </label>
                       <input
                         type="email"
+                        name="email"
+                        autoComplete="username"
                         required
                         autoFocus
                         value={email}
@@ -213,11 +215,23 @@ export default function LoginPage() {
                     className="space-y-5"
                   >
                     <div>
+                      <input
+                        type="email"
+                        name="email"
+                        autoComplete="username"
+                        value={email}
+                        readOnly
+                        tabIndex={-1}
+                        aria-hidden="true"
+                        className="sr-only"
+                      />
                       <label className="block text-xs font-medium text-[#003298] mb-1.5">
                         Enter your password
                       </label>
                       <input
                         type={showPassword ? "text" : "password"}
+                        name="password"
+                        autoComplete="current-password"
                         required
                         autoFocus
                         value={password}

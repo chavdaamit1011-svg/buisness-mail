@@ -267,10 +267,6 @@ export default function LoginPage() {
         {/* Footer */}
         <div className="mt-4 px-2 flex flex-wrap items-center justify-between text-[11px] text-[#5a655e]">
           <span>OneBox Business Mail</span>
-          <div className="flex items-center gap-4">
-            <span>Encrypted IMAP / SMTP</span>
-            <span>Multi-Account Ready</span>
-          </div>
         </div>
       </motion.div>
     </div>

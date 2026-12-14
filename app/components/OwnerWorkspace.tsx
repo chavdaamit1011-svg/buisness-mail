@@ -797,25 +797,10 @@ export default function OwnerWorkspace() {
                               {domains.map((d, idx) => {
                                 const limit = d.storage_limit_mb || 10240;
                                 const pct = Math.round((limit / totalLimit) * 100);
-                                const isHovered = hoveredPie?.id === d.id;
                                 return (
                                   <div
                                     key={`leg-${d.id}`}
-                                    onMouseEnter={(e) => {
-                                      const parentRect =
-                                        e.currentTarget.parentElement?.parentElement?.getBoundingClientRect();
-                                      const itemRect = e.currentTarget.getBoundingClientRect();
-                                      if (!parentRect) return;
-                                      setHoveredPie({
-                                        id: d.id,
-                                        x: itemRect.left - parentRect.left + itemRect.width / 2,
-                                        y: itemRect.top - parentRect.top,
-                                      });
-                                    }}
-                                    onMouseLeave={() => setHoveredPie(null)}
-                                    className={`flex items-center justify-between text-xs gap-2 px-2 py-1 rounded-xl cursor-pointer transition-colors ${
-                                      isHovered ? "bg-[#f2f3ef]" : ""
-                                    }`}
+                                    className="flex items-center justify-between text-xs gap-2 px-2 py-1 rounded-xl"
                                   >
                                     <div className="flex items-center gap-2 min-w-0">
                                       <span

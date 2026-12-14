@@ -249,6 +249,20 @@ export default function MailWorkspace({
         let activeSessionEmail: string | null = null;
         if (sessionRes.ok) {
           const s = await sessionRes.json();
+          if (s?.revoked) {
+            try {
+              sessionStorage.removeItem("kalpit_mail_cache_v1");
+            } catch {
+              // ignore
+            }
+            setLoggedInEmail(null);
+            setLoggedInRole(null);
+            setAccounts([]);
+            setEmails([]);
+            setAuthLoading(false);
+            router.replace("/login");
+            return;
+          }
           activeSessionEmail = s?.authenticated ? s.user?.email || null : null;
           setLoggedInEmail(activeSessionEmail);
           setLoggedInRole(s?.authenticated ? s.user?.role || "user" : null);
@@ -367,7 +381,7 @@ export default function MailWorkspace({
         setLoadedFolders((prev) => ({ ...prev, [folder]: true }));
       }
     },
-    []
+    [router]
   );
 
   useEffect(() => {

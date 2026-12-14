@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isDatabaseConfigured, query } from "@/lib/config/db";
 import {
   getSessionFromRequest,
   getStoredAccounts,
@@ -22,9 +23,67 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  let activeEmail: string | null = active?.email || null;
+  const allEmails = Array.from(byEmail.keys());
+
+  if (isDatabaseConfigured() && allEmails.length > 0) {
+    try {
+      const existingRes = await query<{ email: string }>(
+        `SELECT LOWER(email) AS email FROM virtual_users WHERE LOWER(email) = ANY($1)`,
+        [allEmails]
+      );
+      const validSet = new Set(existingRes.rows.map((r) => r.email));
+      let pruned = false;
+      const tokens = readAccountTokensCookie(req);
+
+      for (const em of allEmails) {
+        if (!validSet.has(em)) {
+          byEmail.delete(em);
+          if (tokens[em]) {
+            delete tokens[em];
+            pruned = true;
+          }
+          if (activeEmail && activeEmail.toLowerCase() === em) {
+            activeEmail = null;
+          }
+        }
+      }
+
+      if (pruned || (active && !activeEmail)) {
+        const res = NextResponse.json({
+          ok: true,
+          activeEmail,
+          accounts: Array.from(byEmail.values()),
+        });
+        const remaining = Object.keys(tokens);
+        res.cookies.set(
+          "onebox_accounts",
+          remaining.length > 0 ? signAccountTokensCookie(tokens) : "",
+          {
+            httpOnly: true,
+            sameSite: "lax",
+            path: "/",
+            maxAge: remaining.length > 0 ? 60 * 60 * 24 * 7 : 0,
+          }
+        );
+        if (active && !activeEmail) {
+          res.cookies.set("smpt_token", "", {
+            httpOnly: true,
+            sameSite: "lax",
+            path: "/",
+            maxAge: 0,
+          });
+        }
+        return res;
+      }
+    } catch {
+      // Keep existing accounts if DB check fails transiently
+    }
+  }
+
   return NextResponse.json({
     ok: true,
-    activeEmail: active?.email || null,
+    activeEmail,
     accounts: Array.from(byEmail.values()),
   });
 }

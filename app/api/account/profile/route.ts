@@ -9,6 +9,7 @@ import {
   signAuthToken,
   verifyPassword,
 } from "@/lib/services/auth.service";
+import { fetchImapQuota } from "@/lib/services/imap.service";
 import { updateStalwartPassword } from "@/lib/services/stalwart.service";
 
 export async function GET(req: NextRequest) {
@@ -66,6 +67,17 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  let usedMb = 0;
+  if (session.password) {
+    const quota = await fetchImapQuota({
+      user: session.email,
+      pass: session.password,
+    }).catch(() => null);
+    if (quota) {
+      usedMb = Number((quota.usedBytes / (1024 * 1024)).toFixed(2));
+    }
+  }
+
   return NextResponse.json({
     ok: true,
     profile: {
@@ -73,6 +85,7 @@ export async function GET(req: NextRequest) {
       role: session.role,
       displayName,
       quotaMb,
+      usedMb,
       domainName,
       createdAt,
       labelsCount,

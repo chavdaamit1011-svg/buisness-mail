@@ -98,6 +98,18 @@ export async function updateStalwartPassword(
   );
 }
 
+export async function updateStalwartQuota(
+  email: string,
+  quotaMb: number
+): Promise<StalwartSyncResult> {
+  const quotaBytes = Math.max(100, quotaMb) * 1024 * 1024;
+  return stalwartRequest(
+    `/api/principal/${encodeURIComponent(email)}`,
+    "PATCH",
+    [{ action: "set", field: "quota", value: quotaBytes }]
+  );
+}
+
 export async function deleteStalwartPrincipal(
   email: string
 ): Promise<StalwartSyncResult> {

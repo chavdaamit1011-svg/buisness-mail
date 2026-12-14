@@ -6,6 +6,7 @@ import {
   isStalwartApiConfigured,
   syncStalwartMailbox,
   updateStalwartPassword,
+  updateStalwartQuota,
 } from "@/lib/services/stalwart.service";
 
 export async function GET(req: NextRequest) {
@@ -172,7 +173,7 @@ export async function PATCH(req: NextRequest) {
   }
 
   try {
-    const { id, email, newPassword, isActive, role } = await req.json();
+    const { id, email, newPassword, isActive, role, quotaMb } = await req.json();
     if (!id) {
       return NextResponse.json(
         { ok: false, error: "User id is required." },
@@ -228,6 +229,48 @@ export async function PATCH(req: NextRequest) {
         role,
         Number(id),
       ]);
+    }
+
+    if (typeof quotaMb === "number" && Number.isFinite(quotaMb)) {
+      const nextQuotaMb = Math.max(100, Math.round(quotaMb));
+      const userDomRes = await query<{
+        domain_id: number;
+        old_quota_mb: number;
+        storage_limit_mb: number;
+        email: string;
+      }>(
+        `SELECT u.domain_id, u.quota_mb AS old_quota_mb, COALESCE(d.storage_limit_mb, 10240) AS storage_limit_mb, u.email
+         FROM virtual_users u
+         JOIN virtual_domains d ON d.id = u.domain_id
+         WHERE u.id = $1`,
+        [Number(id)]
+      );
+      if (userDomRes.rows[0]) {
+        const info = userDomRes.rows[0];
+        const sumRes = await query<{ total_mb: number }>(
+          `SELECT COALESCE(SUM(quota_mb), 0)::int AS total_mb FROM virtual_users WHERE domain_id = $1 AND id <> $2`,
+          [info.domain_id, Number(id)]
+        );
+        const otherUsedMb = sumRes.rows[0]?.total_mb || 0;
+        if (otherUsedMb + nextQuotaMb > info.storage_limit_mb) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `Domain storage limit exceeded (${((otherUsedMb + nextQuotaMb) / 1024).toFixed(1)} / ${(info.storage_limit_mb / 1024).toFixed(1)} GB).`,
+            },
+            { status: 400 }
+          );
+        }
+        await query("UPDATE virtual_users SET quota_mb = $1 WHERE id = $2", [
+          nextQuotaMb,
+          Number(id),
+        ]);
+        const targetEmail = typeof email === "string" && email ? email : info.email;
+        if (targetEmail) {
+          const sync = await updateStalwartQuota(targetEmail, nextQuotaMb);
+          stalwartSynced = stalwartSynced || sync.synced;
+        }
+      }
     }
 
     return NextResponse.json({ ok: true, stalwartSynced });

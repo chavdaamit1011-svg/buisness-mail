@@ -297,3 +297,26 @@ export async function appendSentMessage(
     await client.logout().catch(() => {});
   }
 }
+
+export async function fetchImapQuota(
+  creds: ImapCredentials
+): Promise<{ usedBytes: number; limitBytes: number } | null> {
+  const client = createImapClient(creds);
+  await client.connect();
+  try {
+    const quota = await client.getQuota("INBOX");
+    if (quota && quota.storage) {
+      const usedKb = Number(quota.storage.usage || 0);
+      const limitKb = Number(quota.storage.limit || 0);
+      return {
+        usedBytes: usedKb * 1024,
+        limitBytes: limitKb * 1024,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    await client.logout().catch(() => {});
+  }
+}

@@ -113,8 +113,15 @@ export default function OwnerWorkspace() {
   const [newEmail, setNewEmail] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [newQuotaGb, setNewQuotaGb] = useState("1");
   const [newRole, setNewRole] = useState<"user" | "admin" | "owner">("user");
   const [showNewPass, setShowNewPass] = useState(false);
+
+  const [editingUserQuota, setEditingUserQuota] = useState<{
+    id: number;
+    email: string;
+    gb: string;
+  } | null>(null);
 
   const [resetUser, setResetUser] = useState<OwnerUserRow | null>(null);
   const [resetPassword, setResetPassword] = useState("");
@@ -309,6 +316,7 @@ export default function OwnerWorkspace() {
     setBusy(true);
     setNotice(null);
     try {
+      const quotaMb = Math.max(100, Math.round(Number(newQuotaGb || 1) * 1024));
       const res = await fetch("/api/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -316,6 +324,7 @@ export default function OwnerWorkspace() {
           email: newEmail.trim(),
           displayName: newDisplayName.trim(),
           password: newPassword,
+          quotaMb,
           role: newRole,
         }),
       });
@@ -330,11 +339,53 @@ export default function OwnerWorkspace() {
         setNewEmail("");
         setNewDisplayName("");
         setNewPassword("");
+        setNewQuotaGb("1");
         setNewRole("user");
         setNotice({
           type: "ok",
-          text: `Created mailbox ${data.user.email} (${data.user.role}) live!`,
+          text: `Created mailbox ${data.user.email} (${(quotaMb / 1024).toFixed(1)} GB) live!`,
         });
+        void loadOwnerData();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveUserQuota = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUserQuota) return;
+    const quotaMb = Math.max(100, Math.round(Number(editingUserQuota.gb || 1) * 1024));
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingUserQuota.id,
+          email: editingUserQuota.email,
+          quotaMb,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setNotice({
+          type: "err",
+          text: data?.error || "Failed to update mailbox storage.",
+        });
+      } else {
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === editingUserQuota.id ? { ...u, quota_mb: quotaMb } : u
+          )
+        );
+        setNotice({
+          type: "ok",
+          text: `Storage for ${editingUserQuota.email} updated to ${(quotaMb / 1024).toFixed(1)} GB.`,
+        });
+        setEditingUserQuota(null);
+        void loadOwnerData();
       }
     } finally {
       setBusy(false);
@@ -613,96 +664,214 @@ export default function OwnerWorkspace() {
                   </div>
                 </div>
 
-                {/* Dashboard Graphs */}
+                {/* Dashboard Graphs: Pie Chart + Bar/Line Combo Chart */}
                 {domains.length > 0 && (
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    {/* Mailboxes per Domain Bar Graph */}
-                    <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 space-y-3.5">
+                    {/* Pie / Donut Chart: Storage Split Across Domains */}
+                    <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 space-y-4">
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-semibold text-[#181c1a]">
-                          Mailboxes by Domain
+                          Storage Split (Pie Graph)
                         </h3>
                         <span className="text-[11px] text-[#5a655e]">
-                          Total: {users.length}
+                          Server Storage Share
                         </span>
                       </div>
-                      <div className="space-y-3">
-                        {domains.map((d) => {
-                          const count = d.mailbox_count ?? 0;
-                          const maxCount = Math.max(
-                            1,
-                            ...domains.map((x) => x.mailbox_count ?? 0)
-                          );
-                          const pct = Math.max(6, Math.round((count / maxCount) * 100));
-                          return (
-                            <div key={`mb-${d.id}`} className="space-y-1">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-medium text-[#181c1a] truncate">
-                                  {d.name}
+                      {(() => {
+                        const palette = ["#2a7de1", "#046638", "#4a007e", "#66a1e9", "#1e64c2"];
+                        const totalLimit = Math.max(
+                          1,
+                          domains.reduce((s, d) => s + (d.storage_limit_mb || 10240), 0)
+                        );
+                        const radius = 54;
+                        const circumference = 2 * Math.PI * radius;
+                        let accOffset = 0;
+
+                        return (
+                          <div className="flex flex-col sm:flex-row items-center gap-6">
+                            <div className="relative w-36 h-36 shrink-0 flex items-center justify-center">
+                              <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90">
+                                {domains.map((d, idx) => {
+                                  const limit = d.storage_limit_mb || 10240;
+                                  const frac = limit / totalLimit;
+                                  const dash = frac * circumference;
+                                  const offset = accOffset;
+                                  accOffset += dash;
+                                  return (
+                                    <circle
+                                      key={`pie-${d.id}`}
+                                      cx="70"
+                                      cy="70"
+                                      r={radius}
+                                      fill="transparent"
+                                      stroke={palette[idx % palette.length]}
+                                      strokeWidth="20"
+                                      strokeDasharray={`${dash} ${circumference}`}
+                                      strokeDashoffset={-offset}
+                                    />
+                                  );
+                                })}
+                              </svg>
+                              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                                <span className="text-base font-bold text-[#181c1a]">
+                                  {(totalLimit / 1024).toFixed(0)} GB
                                 </span>
-                                <span className="font-semibold text-[#2a7de1]">
-                                  {count} emails
+                                <span className="text-[10px] text-[#5a655e]">
+                                  Total Cap
                                 </span>
-                              </div>
-                              <div className="h-2.5 w-full rounded-full bg-[#f2f3ef] overflow-hidden">
-                                <motion.div
-                                  initial={{ width: 0 }}
-                                  animate={{ width: `${count === 0 ? 0 : pct}%` }}
-                                  transition={{ duration: 0.5, ease: "easeOut" }}
-                                  className="h-full rounded-full bg-gradient-to-r from-[#66a1e9] to-[#2a7de1]"
-                                />
                               </div>
                             </div>
-                          );
-                        })}
-                      </div>
+
+                            <div className="flex-1 w-full space-y-2">
+                              {domains.map((d, idx) => {
+                                const limit = d.storage_limit_mb || 10240;
+                                const pct = Math.round((limit / totalLimit) * 100);
+                                return (
+                                  <div
+                                    key={`leg-${d.id}`}
+                                    className="flex items-center justify-between text-xs gap-2"
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span
+                                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                                        style={{
+                                          backgroundColor: palette[idx % palette.length],
+                                        }}
+                                      />
+                                      <span className="font-medium text-[#181c1a] truncate">
+                                        {d.name}
+                                      </span>
+                                    </div>
+                                    <span className="text-[#5a655e] font-semibold shrink-0">
+                                      {(limit / 1024).toFixed(0)} GB ({pct}%)
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
 
-                    {/* Storage Usage per Domain Graph */}
-                    <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 space-y-3.5">
+                    {/* Bar + Line Graph: Mailboxes (Bars) & Allocated Storage GB (Line) */}
+                    <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 space-y-3">
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-semibold text-[#181c1a]">
-                          Storage Utilization by Domain
+                          Mailboxes &amp; Storage (Bar + Line Graph)
                         </h3>
-                        <span className="text-[11px] text-[#5a655e]">
-                          Allocated vs Limit
-                        </span>
+                        <div className="flex items-center gap-3 text-[10px] font-medium">
+                          <span className="inline-flex items-center gap-1 text-[#2a7de1]">
+                            <span className="w-2 h-2 rounded-xs bg-[#2a7de1]" /> Emails
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[#046638]">
+                            <span className="w-2 h-2 rounded-full bg-[#046638]" /> Storage GB
+                          </span>
+                        </div>
                       </div>
-                      <div className="space-y-3">
-                        {domains.map((d) => {
-                          const usedMb = d.allocated_quota_mb || 0;
-                          const limitMb = d.storage_limit_mb || 10240;
-                          const pct = Math.min(
-                            100,
-                            Math.round((usedMb / Math.max(1, limitMb)) * 100)
-                          );
-                          return (
-                            <div key={`st-${d.id}`} className="space-y-1">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-medium text-[#181c1a] truncate">
-                                  {d.name}
-                                </span>
-                                <span className="font-semibold text-[#046638]">
-                                  {(usedMb / 1024).toFixed(1)} /{" "}
-                                  {(limitMb / 1024).toFixed(1)} GB ({pct}%)
-                                </span>
-                              </div>
-                              <div className="h-2.5 w-full rounded-full bg-[#f2f3ef] overflow-hidden">
-                                <motion.div
-                                  initial={{ width: 0 }}
-                                  animate={{ width: `${pct}%` }}
-                                  transition={{ duration: 0.5, ease: "easeOut" }}
-                                  className={`h-full rounded-full ${
-                                    pct >= 85
-                                      ? "bg-[#4a007e]"
-                                      : "bg-gradient-to-r from-[#046638]/80 to-[#046638]"
-                                  }`}
+
+                      {(() => {
+                        const maxMail = Math.max(
+                          1,
+                          ...domains.map((d) => d.mailbox_count ?? 0)
+                        );
+                        const maxGb = Math.max(
+                          1,
+                          ...domains.map((d) => (d.allocated_quota_mb || 0) / 1024)
+                        );
+                        const chartW = 360;
+                        const chartH = 140;
+                        const stepX =
+                          domains.length > 1 ? chartW / domains.length : chartW;
+                        const linePoints = domains
+                          .map((d, i) => {
+                            const x = stepX * i + stepX / 2;
+                            const gb = (d.allocated_quota_mb || 0) / 1024;
+                            const y = chartH - 18 - (gb / maxGb) * (chartH - 38);
+                            return `${x},${y}`;
+                          })
+                          .join(" ");
+
+                        return (
+                          <div className="w-full">
+                            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-40 overflow-visible">
+                              {/* Grid lines */}
+                              {[0.25, 0.5, 0.75].map((g) => (
+                                <line
+                                  key={g}
+                                  x1="0"
+                                  x2={chartW}
+                                  y1={chartH - 18 - g * (chartH - 38)}
+                                  y2={chartH - 18 - g * (chartH - 38)}
+                                  stroke="#e5e7e2"
+                                  strokeDasharray="3 3"
                                 />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                              ))}
+
+                              {/* Bars (Mailboxes) */}
+                              {domains.map((d, i) => {
+                                const count = d.mailbox_count ?? 0;
+                                const barH = Math.max(4, (count / maxMail) * (chartH - 42));
+                                const barW = Math.min(36, stepX * 0.45);
+                                const x = stepX * i + stepX / 2 - barW / 2;
+                                const y = chartH - 18 - barH;
+                                return (
+                                  <g key={`bar-${d.id}`}>
+                                    <rect
+                                      x={x}
+                                      y={y}
+                                      width={barW}
+                                      height={barH}
+                                      rx="6"
+                                      fill="#2a7de1"
+                                      fillOpacity="0.85"
+                                    />
+                                    <text
+                                      x={stepX * i + stepX / 2}
+                                      y={chartH - 4}
+                                      textAnchor="middle"
+                                      fontSize="9"
+                                      fill="#5a655e"
+                                    >
+                                      {d.name.length > 14
+                                        ? `${d.name.slice(0, 12)}..`
+                                        : d.name}
+                                    </text>
+                                  </g>
+                                );
+                              })}
+
+                              {/* Line (Allocated Storage GB) */}
+                              {domains.length > 1 && (
+                                <polyline
+                                  fill="none"
+                                  stroke="#046638"
+                                  strokeWidth="2.5"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  points={linePoints}
+                                />
+                              )}
+                              {domains.map((d, i) => {
+                                const x = stepX * i + stepX / 2;
+                                const gb = (d.allocated_quota_mb || 0) / 1024;
+                                const y = chartH - 18 - (gb / maxGb) * (chartH - 38);
+                                return (
+                                  <circle
+                                    key={`pt-${d.id}`}
+                                    cx={x}
+                                    cy={y}
+                                    r="4"
+                                    fill="#046638"
+                                    stroke="#ffffff"
+                                    strokeWidth="1.5"
+                                  />
+                                );
+                              })}
+                            </svg>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 )}
@@ -798,6 +967,51 @@ export default function OwnerWorkspace() {
                     </div>
                   )}
                 </div>
+
+                {editingUserQuota && (
+                  <form
+                    onSubmit={handleSaveUserQuota}
+                    className="bg-white rounded-3xl border border-[#e5e7e2] p-4 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <p className="text-xs font-medium text-[#181c1a]">
+                      Update storage quota for{" "}
+                      <strong>{editingUserQuota.email}</strong>:
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] px-3">
+                        <input
+                          type="number"
+                          min={0.5}
+                          step={0.5}
+                          max={1000}
+                          required
+                          value={editingUserQuota.gb}
+                          onChange={(e) =>
+                            setEditingUserQuota((prev) =>
+                              prev ? { ...prev, gb: e.target.value } : null
+                            )
+                          }
+                          className="w-16 py-1.5 text-xs bg-transparent focus:outline-none"
+                        />
+                        <span className="text-[11px] text-[#5a655e]">GB</span>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="px-4 py-1.5 rounded-full bg-[#046638] text-white text-xs font-medium cursor-pointer"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingUserQuota(null)}
+                        className="px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white text-xs font-medium text-[#5a655e] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
               </motion.div>
             )}
 
@@ -820,7 +1034,7 @@ export default function OwnerWorkspace() {
 
                   <form
                     onSubmit={handleCreateMailbox}
-                    className="grid grid-cols-1 sm:grid-cols-4 gap-3"
+                    className="grid grid-cols-1 sm:grid-cols-5 gap-3"
                   >
                     <input
                       type="email"
@@ -862,6 +1076,22 @@ export default function OwnerWorkspace() {
                       </button>
                     </div>
 
+                    <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] px-3 focus-within:border-[#2a7de1] focus-within:bg-white">
+                      <input
+                        type="number"
+                        min={0.5}
+                        step={0.5}
+                        max={1000}
+                        required
+                        value={newQuotaGb}
+                        onChange={(e) => setNewQuotaGb(e.target.value)}
+                        className="w-full py-2.5 text-xs bg-transparent focus:outline-none text-[#181c1a]"
+                      />
+                      <span className="text-[11px] font-medium text-[#5a655e] shrink-0">
+                        GB
+                      </span>
+                    </div>
+
                     <CustomSelect<"user" | "admin" | "owner">
                       value={newRole}
                       onChange={setNewRole}
@@ -873,7 +1103,7 @@ export default function OwnerWorkspace() {
                       className="w-full"
                     />
 
-                    <div className="sm:col-span-4 flex justify-end">
+                    <div className="sm:col-span-5 flex justify-end">
                       <button
                         type="submit"
                         disabled={busy}
@@ -921,7 +1151,20 @@ export default function OwnerWorkspace() {
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingUserQuota({
+                                  id: u.id,
+                                  email: u.email,
+                                  gb: String(Number((u.quota_mb / 1024).toFixed(1))),
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] text-[11px] font-medium text-[#046638] hover:bg-[#f2f3ef] cursor-pointer"
+                            >
+                              {(u.quota_mb / 1024).toFixed(1)} GB · Edit
+                            </button>
                             <button
                               type="button"
                               onClick={() => {
@@ -949,6 +1192,51 @@ export default function OwnerWorkspace() {
                     </div>
                   )}
                 </div>
+
+                {editingUserQuota && (
+                  <form
+                    onSubmit={handleSaveUserQuota}
+                    className="bg-white rounded-3xl border border-[#e5e7e2] p-4 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <p className="text-xs font-medium text-[#181c1a]">
+                      Update storage quota for{" "}
+                      <strong>{editingUserQuota.email}</strong>:
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] px-3">
+                        <input
+                          type="number"
+                          min={0.5}
+                          step={0.5}
+                          max={1000}
+                          required
+                          value={editingUserQuota.gb}
+                          onChange={(e) =>
+                            setEditingUserQuota((prev) =>
+                              prev ? { ...prev, gb: e.target.value } : null
+                            )
+                          }
+                          className="w-16 py-1.5 text-xs bg-transparent focus:outline-none"
+                        />
+                        <span className="text-[11px] text-[#5a655e]">GB</span>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="px-4 py-1.5 rounded-full bg-[#046638] text-white text-xs font-medium cursor-pointer"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingUserQuota(null)}
+                        className="px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white text-xs font-medium text-[#5a655e] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
               </motion.div>
             )}
 
@@ -1356,6 +1644,51 @@ export default function OwnerWorkspace() {
                     </div>
                   )}
                 </div>
+
+                {editingUserQuota && (
+                  <form
+                    onSubmit={handleSaveUserQuota}
+                    className="bg-white rounded-3xl border border-[#e5e7e2] p-4 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <p className="text-xs font-medium text-[#181c1a]">
+                      Update storage quota for{" "}
+                      <strong>{editingUserQuota.email}</strong>:
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] px-3">
+                        <input
+                          type="number"
+                          min={0.5}
+                          step={0.5}
+                          max={1000}
+                          required
+                          value={editingUserQuota.gb}
+                          onChange={(e) =>
+                            setEditingUserQuota((prev) =>
+                              prev ? { ...prev, gb: e.target.value } : null
+                            )
+                          }
+                          className="w-16 py-1.5 text-xs bg-transparent focus:outline-none"
+                        />
+                        <span className="text-[11px] text-[#5a655e]">GB</span>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="px-4 py-1.5 rounded-full bg-[#046638] text-white text-xs font-medium cursor-pointer"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingUserQuota(null)}
+                        className="px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white text-xs font-medium text-[#5a655e] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
               </motion.div>
             )}
           </AnimatePresence>

@@ -37,6 +37,9 @@ interface OwnerDomain {
   id: number;
   name: string;
   is_verified: boolean;
+  storage_limit_mb?: number;
+  mailbox_count?: number;
+  allocated_quota_mb?: number;
   created_at: string;
 }
 
@@ -91,6 +94,12 @@ export default function OwnerWorkspace() {
   const [ownerEmail, setOwnerEmail] = useState("");
   const [domains, setDomains] = useState<OwnerDomain[]>([]);
   const [newDomain, setNewDomain] = useState("");
+  const [newDomainStorageGb, setNewDomainStorageGb] = useState("10");
+  const [editingStorage, setEditingStorage] = useState<{
+    id: number;
+    name: string;
+    gb: string;
+  } | null>(null);
   const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
   const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
   const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
@@ -200,23 +209,61 @@ export default function OwnerWorkspace() {
     setBusy(true);
     setNotice(null);
     try {
+      const storageLimitMb = Math.max(1, Number(newDomainStorageGb || 10)) * 1024;
       const res = await fetch("/api/domains", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newDomain.trim() }),
+        body: JSON.stringify({ name: newDomain.trim(), storageLimitMb }),
       });
       const data = await res.json();
       if (!res.ok || !data?.ok) {
         setNotice({ type: "err", text: data?.error || "Failed to add domain." });
       } else {
         setNewDomain("");
+        setNewDomainStorageGb("10");
         setNotice({
           type: "ok",
           text: data.stalwartSynced
-            ? `Domain '${data.domain.name}' added & synced to Stalwart.`
-            : `Domain '${data.domain.name}' added to PostgreSQL.`,
+            ? `Domain '${data.domain.name}' added (${Math.round(storageLimitMb / 1024)} GB storage) & synced to Stalwart.`
+            : `Domain '${data.domain.name}' added (${Math.round(storageLimitMb / 1024)} GB storage) to PostgreSQL.`,
         });
         await loadOwnerData();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveDomainStorage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStorage) return;
+    const gb = Math.max(1, Number(editingStorage.gb || 10));
+    const storageLimitMb = gb * 1024;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/domains", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domainId: editingStorage.id, storageLimitMb }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setNotice({
+          type: "err",
+          text: data?.error || "Failed to update domain storage.",
+        });
+      } else {
+        setDomains((prev) =>
+          prev.map((d) =>
+            d.id === editingStorage.id ? { ...d, storage_limit_mb: storageLimitMb } : d
+          )
+        );
+        setNotice({
+          type: "ok",
+          text: `Storage limit for ${editingStorage.name} updated to ${gb} GB.`,
+        });
+        setEditingStorage(null);
       }
     } finally {
       setBusy(false);
@@ -544,6 +591,59 @@ export default function OwnerWorkspace() {
                     </button>
                   </div>
                 </div>
+
+                {/* Per-Domain Mailboxes & Storage Overview */}
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 sm:p-6 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-[#181c1a]">
+                      Domain Usage &amp; Storage Breakdown
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => router.push("/owner/dns")}
+                      className="text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
+                    >
+                      Manage Domains &amp; Storage →
+                    </button>
+                  </div>
+                  {domains.length === 0 ? (
+                    <p className="text-xs text-[#5a655e] py-3">
+                      No domains registered yet.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl">
+                      {domains.map((d) => {
+                        const usedGb = ((d.allocated_quota_mb || 0) / 1024).toFixed(1);
+                        const limitGb = ((d.storage_limit_mb || 10240) / 1024).toFixed(1);
+                        return (
+                          <div
+                            key={d.id}
+                            className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2">
+                              {d.is_verified ? (
+                                <CheckCircle2 className="w-4 h-4 text-[#046638]" />
+                              ) : (
+                                <XCircle className="w-4 h-4 text-[#4a007e]" />
+                              )}
+                              <span className="font-semibold text-[#181c1a]">
+                                {d.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="px-2.5 py-1 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] font-medium">
+                                {d.mailbox_count ?? 0} mailboxes
+                              </span>
+                              <span className="px-2.5 py-1 rounded-full bg-[#046638]/10 text-[#046638] font-medium">
+                                {usedGb} / {limitGb} GB
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </motion.div>
             )}
 
@@ -714,15 +814,29 @@ export default function OwnerWorkspace() {
                   </h2>
                 </div>
 
-                <form onSubmit={handleAddDomain} className="flex gap-2 max-w-xl">
+                <form onSubmit={handleAddDomain} className="flex flex-wrap gap-2 max-w-2xl">
                   <input
                     type="text"
                     required
                     value={newDomain}
                     onChange={(e) => setNewDomain(e.target.value)}
                     placeholder="kalpitevolution.in"
-                    className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                    className="flex-1 min-w-[200px] px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                   />
+                  <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] px-3 focus-within:border-[#2a7de1] focus-within:bg-white">
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      required
+                      value={newDomainStorageGb}
+                      onChange={(e) => setNewDomainStorageGb(e.target.value)}
+                      className="w-16 py-2 text-sm bg-transparent focus:outline-none text-[#181c1a]"
+                    />
+                    <span className="text-xs font-medium text-[#5a655e] pl-1">
+                      GB Storage
+                    </span>
+                  </div>
                   <button
                     type="submit"
                     disabled={busy}
@@ -738,12 +852,15 @@ export default function OwnerWorkspace() {
                       No domains registered yet. Add a domain above.
                     </p>
                   ) : (
-                    domains.map((d) => (
+                    domains.map((d) => {
+                      const usedGb = ((d.allocated_quota_mb || 0) / 1024).toFixed(1);
+                      const limitGb = ((d.storage_limit_mb || 10240) / 1024).toFixed(1);
+                      return (
                       <div
                         key={d.id}
-                        className="px-4 py-3 flex items-center justify-between gap-2"
+                        className="px-4 py-3 flex flex-wrap items-center justify-between gap-2"
                       >
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-2.5 flex-wrap">
                           {d.is_verified ? (
                             <CheckCircle2 className="w-4 h-4 text-[#046638]" />
                           ) : (
@@ -752,8 +869,27 @@ export default function OwnerWorkspace() {
                           <span className="text-sm font-medium text-[#181c1a]">
                             {d.name}
                           </span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-[11px] font-medium">
+                            {d.mailbox_count ?? 0} mailboxes
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] text-[11px] font-medium">
+                            {usedGb} / {limitGb} GB
+                          </span>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingStorage({
+                                id: d.id,
+                                name: d.name,
+                                gb: String(Math.round((d.storage_limit_mb || 10240) / 1024)),
+                              })
+                            }
+                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#046638]/40 bg-white text-xs font-medium text-[#046638] cursor-pointer"
+                          >
+                            Edit Storage
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
@@ -779,9 +915,54 @@ export default function OwnerWorkspace() {
                           </button>
                         </div>
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
+
+                {editingStorage && (
+                  <form
+                    onSubmit={handleSaveDomainStorage}
+                    className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <p className="text-xs font-medium text-[#181c1a]">
+                      Update storage limit for{" "}
+                      <strong>{editingStorage.name}</strong>:
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-white px-3">
+                        <input
+                          type="number"
+                          min={1}
+                          max={10000}
+                          required
+                          value={editingStorage.gb}
+                          onChange={(e) =>
+                            setEditingStorage((prev) =>
+                              prev ? { ...prev, gb: e.target.value } : null
+                            )
+                          }
+                          className="w-16 py-1.5 text-xs bg-transparent focus:outline-none"
+                        />
+                        <span className="text-[11px] text-[#5a655e]">GB</span>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="px-4 py-1.5 rounded-full bg-[#046638] text-white text-xs font-medium cursor-pointer"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingStorage(null)}
+                        className="px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white text-xs font-medium text-[#5a655e] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 {dnsGuideDomain && (
                   <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-2.5">

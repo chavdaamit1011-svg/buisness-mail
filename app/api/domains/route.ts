@@ -17,6 +17,9 @@ export async function GET(req: NextRequest) {
     await query(
       `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS is_default_signup BOOLEAN NOT NULL DEFAULT FALSE`
     ).catch(() => null);
+    await query(
+      `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS storage_limit_mb INTEGER NOT NULL DEFAULT 10240`
+    ).catch(() => null);
 
     // Ensure primary mail domain and any domains already present in virtual_users appear in virtual_domains
     const primaryDomain = (
@@ -57,10 +60,23 @@ export async function GET(req: NextRequest) {
     const res =
       auth.role === "owner"
         ? await query(
-            "SELECT id, name, is_verified, is_default_signup, created_at FROM virtual_domains ORDER BY id DESC"
+            `SELECT d.id, d.name, d.is_verified, d.is_default_signup, d.storage_limit_mb, d.created_at,
+                    COUNT(u.id)::int AS mailbox_count,
+                    COALESCE(SUM(u.quota_mb), 0)::int AS allocated_quota_mb
+             FROM virtual_domains d
+             LEFT JOIN virtual_users u ON u.domain_id = d.id
+             GROUP BY d.id
+             ORDER BY d.id DESC`
           )
         : await query(
-            "SELECT id, name, is_verified, is_default_signup, created_at FROM virtual_domains WHERE name = $1 ORDER BY id DESC",
+            `SELECT d.id, d.name, d.is_verified, d.is_default_signup, d.storage_limit_mb, d.created_at,
+                    COUNT(u.id)::int AS mailbox_count,
+                    COALESCE(SUM(u.quota_mb), 0)::int AS allocated_quota_mb
+             FROM virtual_domains d
+             LEFT JOIN virtual_users u ON u.domain_id = d.id
+             WHERE d.name = $1
+             GROUP BY d.id
+             ORDER BY d.id DESC`,
             [auth.domain]
           );
     return NextResponse.json({ ok: true, role: auth.role, domains: res.rows });
@@ -86,8 +102,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { name } = await req.json();
+    await query(
+      `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS storage_limit_mb INTEGER NOT NULL DEFAULT 10240`
+    ).catch(() => null);
+    const { name, storageLimitMb } = await req.json();
     const clean = typeof name === "string" ? name.trim().toLowerCase() : "";
+    const parsedStorageMb = Math.max(512, Number(storageLimitMb || 10240));
     if (!clean || !clean.includes(".")) {
       return NextResponse.json(
         { ok: false, error: "Valid domain name is required (e.g. company.com)." },
@@ -96,11 +116,11 @@ export async function POST(req: NextRequest) {
     }
 
     const res = await query(
-      `INSERT INTO virtual_domains (name)
-       VALUES ($1)
+      `INSERT INTO virtual_domains (name, storage_limit_mb)
+       VALUES ($1, $2)
        ON CONFLICT (name) DO NOTHING
-       RETURNING id, name, is_verified, created_at`,
-      [clean]
+       RETURNING id, name, is_verified, storage_limit_mb, created_at`,
+      [clean, parsedStorageMb]
     );
 
     if (res.rowCount === 0) {
@@ -146,10 +166,29 @@ export async function PATCH(req: NextRequest) {
     await query(
       `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS is_default_signup BOOLEAN NOT NULL DEFAULT FALSE`
     ).catch(() => null);
-    const { defaultDomainId } = await req.json();
+    await query(
+      `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS storage_limit_mb INTEGER NOT NULL DEFAULT 10240`
+    ).catch(() => null);
+    const { defaultDomainId, domainId, storageLimitMb } = await req.json();
+
+    if (domainId && storageLimitMb !== undefined) {
+      const nextLimit = Math.max(512, Number(storageLimitMb));
+      if (!Number.isFinite(nextLimit)) {
+        return NextResponse.json(
+          { ok: false, error: "Valid storageLimitMb is required." },
+          { status: 400 }
+        );
+      }
+      await query(
+        "UPDATE virtual_domains SET storage_limit_mb = $1 WHERE id = $2",
+        [nextLimit, Number(domainId)]
+      );
+      return NextResponse.json({ ok: true, storageLimitMb: nextLimit });
+    }
+
     if (!defaultDomainId) {
       return NextResponse.json(
-        { ok: false, error: "defaultDomainId is required." },
+        { ok: false, error: "domainId + storageLimitMb or defaultDomainId is required." },
         { status: 400 }
       );
     }

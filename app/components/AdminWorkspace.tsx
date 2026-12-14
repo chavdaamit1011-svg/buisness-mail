@@ -41,6 +41,9 @@ interface DomainRow {
   id: number;
   name: string;
   is_verified: boolean;
+  storage_limit_mb?: number;
+  mailbox_count?: number;
+  allocated_quota_mb?: number;
   created_at: string;
 }
 
@@ -866,7 +869,7 @@ export default function AdminWorkspace({
                         key={d.id}
                         className="px-4 py-3 flex items-center justify-between gap-2"
                       >
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-2.5 flex-wrap">
                           {d.is_verified ? (
                             <CheckCircle2 className="w-4 h-4 text-[#046638]" />
                           ) : (
@@ -874,6 +877,13 @@ export default function AdminWorkspace({
                           )}
                           <span className="text-sm font-medium text-[#181c1a]">
                             {d.name}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-[11px] font-medium">
+                            {d.mailbox_count ?? 0} mailboxes
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] text-[11px] font-medium">
+                            {((d.allocated_quota_mb || 0) / 1024).toFixed(1)} /{" "}
+                            {((d.storage_limit_mb || 10240) / 1024).toFixed(1)} GB
                           </span>
                         </div>
                         <div className="flex items-center gap-2">

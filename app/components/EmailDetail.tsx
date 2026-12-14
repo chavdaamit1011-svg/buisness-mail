@@ -399,7 +399,7 @@ export default function EmailDetail({
               <motion.button
                 {...hoverScaleProps}
                 onClick={onBack}
-                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
               </motion.button>
@@ -427,7 +427,7 @@ export default function EmailDetail({
             <motion.button
               {...hoverScaleProps}
               onClick={() => onMarkUnread(latestMsg.id)}
-              className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+              className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
             >
               <Mail className="w-4 h-4" />
             </motion.button>
@@ -466,7 +466,7 @@ export default function EmailDetail({
                             <span className="truncate">{lbl.name}</span>
                           </span>
                           {hasLabel && (
-                            <Check className="w-3.5 h-3.5 text-[#003298] shrink-0" />
+                            <Check className="w-3.5 h-3.5 text-[#2a7de1] shrink-0" />
                           )}
                         </button>
                       );
@@ -535,12 +535,12 @@ export default function EmailDetail({
                 <div
                   key={msg.id}
                   onClick={() => toggleExpand(msg.id)}
-                  className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#f8f8f6]/90 border border-[#e5e7e2]/80 hover:bg-white hover:border-[#003298]/25 cursor-pointer transition-colors"
+                  className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#f8f8f6]/90 border border-[#e5e7e2]/80 hover:bg-white hover:border-[#2a7de1]/25 cursor-pointer transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={`w-9 h-9 rounded-full text-white flex items-center justify-center text-xs font-semibold shrink-0 ${
-                        isMe ? "bg-[#046638]" : "bg-[#003298]"
+                        isMe ? "bg-[#046638]" : "bg-[#2a7de1]"
                       }`}
                     >
                       {getInitials(msg.senderName || msg.senderEmail)}
@@ -596,7 +596,7 @@ export default function EmailDetail({
                   <div className="flex items-start gap-3">
                     <div
                       className={`w-10 h-10 rounded-full text-white flex items-center justify-center text-sm font-semibold shrink-0 ${
-                        isMe ? "bg-[#046638]" : "bg-[#003298]"
+                        isMe ? "bg-[#046638]" : "bg-[#2a7de1]"
                       }`}
                     >
                       {getInitials(msg.senderName || msg.senderEmail)}
@@ -690,7 +690,7 @@ export default function EmailDetail({
                         <button
                           type="button"
                           onClick={() => openInlineComposer("reply")}
-                          className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#003298] cursor-pointer transition-colors"
+                          className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer transition-colors"
                         >
                           <Reply className="w-3.5 h-3.5" />
                         </button>
@@ -727,7 +727,7 @@ export default function EmailDetail({
                                   }}
                                   className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
                                 >
-                                  <Reply className="w-3.5 h-3.5 text-[#003298]" />
+                                  <Reply className="w-3.5 h-3.5 text-[#2a7de1]" />
                                   <span>Reply</span>
                                 </button>
                                 <button
@@ -761,7 +761,7 @@ export default function EmailDetail({
                                   }}
                                   className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
                                 >
-                                  <Mail className="w-3.5 h-3.5 text-[#003298]" />
+                                  <Mail className="w-3.5 h-3.5 text-[#2a7de1]" />
                                   <span>Mark as unread</span>
                                 </button>
                                 <button
@@ -871,7 +871,7 @@ export default function EmailDetail({
                           key={emoji}
                           type="button"
                           onClick={() => handleReact(msg, emoji)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#f8f8f6] border border-[#003298]/25 hover:bg-[#003298]/10 text-xs font-semibold text-[#003298] cursor-pointer transition-colors"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#f8f8f6] border border-[#2a7de1]/25 hover:bg-[#2a7de1]/10 text-xs font-semibold text-[#2a7de1] cursor-pointer transition-colors"
                         >
                           <span className="text-sm leading-none">{emoji}</span>
                           <span>{count}</span>
@@ -924,9 +924,9 @@ export default function EmailDetail({
                           key={att.id}
                           {...hoverScaleProps}
                           onClick={() => onDownloadAttachment(att.name)}
-                          className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] hover:border-[#003298]/40 transition-colors text-left cursor-pointer"
+                          className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] hover:border-[#2a7de1]/40 transition-colors text-left cursor-pointer"
                         >
-                          <div className="w-8 h-8 rounded-lg bg-[#003298]/10 text-[#003298] flex items-center justify-center text-[10px] font-bold uppercase">
+                          <div className="w-8 h-8 rounded-lg bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center text-[10px] font-bold uppercase">
                             {att.type}
                           </div>
                           <div>
@@ -952,7 +952,7 @@ export default function EmailDetail({
             <motion.button
               {...hoverScaleProps}
               onClick={() => openInlineComposer("reply")}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-[#003298]/30 bg-[#003298]/5 text-sm font-medium text-[#003298] hover:bg-[#003298] hover:text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-[#2a7de1]/30 bg-[#2a7de1]/5 text-sm font-medium text-[#2a7de1] hover:bg-[#2a7de1] hover:text-white transition-colors cursor-pointer"
             >
               <Reply className="w-4 h-4" />
               <span>Reply</span>
@@ -978,7 +978,7 @@ export default function EmailDetail({
             <div className="px-4 py-2.5 bg-[#f8f8f6] border-b border-[#e5e7e2] flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 flex-1 min-w-0">
                 {composeMode === "reply" ? (
-                  <Reply className="w-4 h-4 text-[#003298] shrink-0" />
+                  <Reply className="w-4 h-4 text-[#2a7de1] shrink-0" />
                 ) : (
                   <Forward className="w-4 h-4 text-[#4a007e] shrink-0" />
                 )}
@@ -1006,7 +1006,7 @@ export default function EmailDetail({
                   <button
                     type="button"
                     onClick={() => setShowCc(true)}
-                    className="text-xs text-[#5a655e] hover:text-[#003298] cursor-pointer"
+                    className="text-xs text-[#5a655e] hover:text-[#2a7de1] cursor-pointer"
                   >
                     Cc
                   </button>
@@ -1088,7 +1088,7 @@ export default function EmailDetail({
                   {...hoverScaleProps}
                   type="submit"
                   disabled={sending}
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer mr-1.5 shadow-xs"
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer mr-1.5 shadow-xs"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{sending ? "Sending..." : "Send"}</span>
@@ -1162,7 +1162,7 @@ export default function EmailDetail({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="p-2 rounded-full hover:bg-white border border-transparent hover:border-[#e5e7e2] text-[#003298] cursor-pointer transition-colors"
+                    className="p-2 rounded-full hover:bg-white border border-transparent hover:border-[#e5e7e2] text-[#2a7de1] cursor-pointer transition-colors"
                   >
                     <Paperclip className="w-4 h-4" />
                   </button>

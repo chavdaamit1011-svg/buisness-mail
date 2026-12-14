@@ -6,7 +6,7 @@
   --surface-muted: #f2f3ef;
   --border-subtle: #e5e7e2;
   --foreground: #181c1a;
-  --brand-blue: #003298;
+  --brand-blue: #2a7de1;
   --brand-green: #046638;
   --brand-purple: #4a007e;
 }
@@ -38,7 +38,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #003298;
+  background: #2a7de1;
 }
 
 /* Override browser autofill ice-blue background to keep off-white theme clean */

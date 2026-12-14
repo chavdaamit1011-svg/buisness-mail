@@ -125,8 +125,8 @@ export default function TopBar({
 
       {/* Center: Off-white Pill Search Bar */}
       <div className="flex-1 max-w-[700px] relative">
-        <div className="flex items-center bg-[#f2f3ef] focus-within:bg-white focus-within:shadow-md rounded-full px-3 py-1.5 transition-all border border-[#e5e7e2] focus-within:border-[#003298]/40">
-          <Search className="w-4 h-4 text-[#003298] ml-1.5 shrink-0" />
+        <div className="flex items-center bg-[#f2f3ef] focus-within:bg-white focus-within:shadow-md rounded-full px-3 py-1.5 transition-all border border-[#e5e7e2] focus-within:border-[#2a7de1]/40">
+          <Search className="w-4 h-4 text-[#2a7de1] ml-1.5 shrink-0" />
           <input
             ref={searchInputRef}
             type="text"
@@ -152,7 +152,7 @@ export default function TopBar({
               onClick={() => setShowFilters((v) => !v)}
               className={`p-2 rounded-full transition-colors cursor-pointer ${
                 showFilters || onlyUnread || onlyAttachments
-                  ? "bg-[#003298] text-white"
+                  ? "bg-[#2a7de1] text-white"
                   : "hover:bg-[#e5e7e2] text-[#181c1a]"
               }`}
             >
@@ -178,7 +178,7 @@ export default function TopBar({
                 </span>
                 <button
                   onClick={() => setShowFilters(false)}
-                  className="text-xs font-medium text-[#003298] hover:underline cursor-pointer"
+                  className="text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
                 >
                   Done
                 </button>
@@ -189,7 +189,7 @@ export default function TopBar({
                   onClick={onToggleOnlyUnread}
                   className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                     onlyUnread
-                      ? "bg-[#003298]/10 border-[#003298] text-[#003298]"
+                      ? "bg-[#2a7de1]/10 border-[#2a7de1] text-[#2a7de1]"
                       : "bg-[#f8f8f6] border-[#e5e7e2] text-[#181c1a] hover:bg-[#f2f3ef]"
                   }`}
                 >
@@ -232,9 +232,9 @@ export default function TopBar({
               <motion.div {...hoverScaleProps}>
                 <Link
                   href="/owner"
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#003298]/40 hover:text-[#003298] transition-colors"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#2a7de1]/40 hover:text-[#2a7de1] transition-colors"
                 >
-                  <Shield className="w-3.5 h-3.5 text-[#003298]" />
+                  <Shield className="w-3.5 h-3.5 text-[#2a7de1]" />
                   <span>Owner Panel</span>
                 </Link>
               </motion.div>
@@ -262,10 +262,10 @@ export default function TopBar({
               {...hoverScaleProps}
               type="button"
               onClick={() => setAccountMenuOpen((v) => !v)}
-              className="ml-0.5 p-0.5 rounded-full bg-gradient-to-tr from-[#003298] via-[#046638] to-[#4a007e] cursor-pointer shadow-xs"
+              className="ml-0.5 p-0.5 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] cursor-pointer shadow-xs"
             >
               <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center">
-                <span className="w-7 h-7 rounded-full bg-[#003298] text-white flex items-center justify-center text-xs font-semibold">
+                <span className="w-7 h-7 rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-xs font-semibold">
                   {(loggedInEmail[0] || "O").toUpperCase()}
                 </span>
               </div>
@@ -276,7 +276,7 @@ export default function TopBar({
             <motion.div {...hoverScaleProps}>
               <Link
                 href="/login"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#003298] text-white hover:bg-[#4a007e] transition-colors shadow-xs"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#2a7de1] text-white hover:bg-[#4a007e] transition-colors shadow-xs"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Sign in</span>
@@ -317,8 +317,8 @@ export default function TopBar({
                 <div className="bg-white rounded-2xl border border-[#e5e7e2] p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-[#003298] via-[#046638] to-[#4a007e] p-0.5 shrink-0">
-                        <div className="w-full h-full rounded-full bg-[#003298] text-white flex items-center justify-center text-base font-semibold">
+                      <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] p-0.5 shrink-0">
+                        <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-base font-semibold">
                           {(loggedInEmail[0] || "O").toUpperCase()}
                         </div>
                       </div>
@@ -352,7 +352,7 @@ export default function TopBar({
                     <Link
                       href="/account"
                       onClick={() => setAccountMenuOpen(false)}
-                      className="block w-full text-center py-2 rounded-full border border-[#e5e7e2] hover:border-[#003298]/40 hover:bg-[#f8f8f6] text-xs font-semibold text-[#003298] transition-colors"
+                      className="block w-full text-center py-2 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 hover:bg-[#f8f8f6] text-xs font-semibold text-[#2a7de1] transition-colors"
                     >
                       Manage your OneBox Account
                     </Link>
@@ -416,7 +416,7 @@ export default function TopBar({
                       onClick={() => setAccountMenuOpen(false)}
                       className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] transition-colors"
                     >
-                      <span className="w-7 h-7 rounded-full bg-[#003298]/10 text-[#003298] flex items-center justify-center shrink-0">
+                      <span className="w-7 h-7 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center shrink-0">
                         <Plus className="w-4 h-4" />
                       </span>
                       <span>Add another account</span>

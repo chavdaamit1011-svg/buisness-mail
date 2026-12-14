@@ -454,7 +454,7 @@ export default function AdminWorkspace({
             {authState === "unauthenticated" && (
               <Link
                 href="/login"
-                className="px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium transition-colors"
+                className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium transition-colors"
               >
                 Sign in
               </Link>
@@ -487,10 +487,10 @@ export default function AdminWorkspace({
             <motion.button
               {...hoverScaleProps}
               onClick={loadAll}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] text-xs font-medium text-[#181c1a] hover:border-[#003298]/40 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] text-xs font-medium text-[#181c1a] hover:border-[#2a7de1]/40 cursor-pointer"
             >
               <RefreshCw
-                className={`w-3.5 h-3.5 text-[#003298] ${
+                className={`w-3.5 h-3.5 text-[#2a7de1] ${
                   refreshing ? "animate-spin" : ""
                 }`}
               />
@@ -500,7 +500,7 @@ export default function AdminWorkspace({
           <motion.div {...hoverScaleProps}>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#003298] text-white text-xs font-medium hover:bg-[#4a007e] transition-colors shadow-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#2a7de1] text-white text-xs font-medium hover:bg-[#4a007e] transition-colors shadow-xs"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Open Webmail</span>
@@ -540,7 +540,7 @@ export default function AdminWorkspace({
                     onClick={() => selectTab(tab.id)}
                     className={`relative w-full flex items-center justify-center sm:justify-between px-2.5 sm:px-3.5 h-10 rounded-2xl text-[13px] font-medium transition-colors cursor-pointer ${
                       isActive
-                        ? "text-[#003298] font-semibold"
+                        ? "text-[#2a7de1] font-semibold"
                         : "text-[#5a655e] hover:text-[#181c1a] hover:bg-[#f2f3ef]/80"
                     }`}
                   >
@@ -548,13 +548,13 @@ export default function AdminWorkspace({
                       <motion.span
                         layoutId="admin-active-tab"
                         transition={springTransition}
-                        className="absolute inset-0 rounded-2xl bg-[#003298]/10 border border-[#003298]/20"
+                        className="absolute inset-0 rounded-2xl bg-[#2a7de1]/10 border border-[#2a7de1]/20"
                       />
                     )}
                     <span className="relative z-10 flex items-center gap-2.5 min-w-0">
                       <Icon
                         className={`w-4 h-4 shrink-0 ${
-                          isActive ? "text-[#003298]" : "text-[#5a655e]"
+                          isActive ? "text-[#2a7de1]" : "text-[#5a655e]"
                         }`}
                       />
                       <span className="hidden sm:inline truncate">
@@ -567,7 +567,7 @@ export default function AdminWorkspace({
                           tab.id === "reports"
                             ? "bg-[#4a007e]/10 text-[#4a007e]"
                             : isActive
-                            ? "bg-[#003298] text-white"
+                            ? "bg-[#2a7de1] text-white"
                             : "bg-[#f2f3ef] text-[#181c1a]"
                         }`}
                       >
@@ -619,11 +619,11 @@ export default function AdminWorkspace({
                 <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <div
                     onClick={() => selectTab("domains")}
-                    className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs hover:border-[#003298]/35 cursor-pointer transition-colors"
+                    className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs hover:border-[#2a7de1]/35 cursor-pointer transition-colors"
                   >
                     <div className="flex items-center justify-between text-xs font-medium text-[#5a655e] mb-2">
                       <span>Domains</span>
-                      <Globe className="w-4 h-4 text-[#003298]" />
+                      <Globe className="w-4 h-4 text-[#2a7de1]" />
                     </div>
                     <p className="text-2xl font-semibold text-[#181c1a]">
                       {domains.length}
@@ -635,7 +635,7 @@ export default function AdminWorkspace({
 
                   <div
                     onClick={() => selectTab("mailboxes")}
-                    className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs hover:border-[#003298]/35 cursor-pointer transition-colors"
+                    className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs hover:border-[#2a7de1]/35 cursor-pointer transition-colors"
                   >
                     <div className="flex items-center justify-between text-xs font-medium text-[#5a655e] mb-2">
                       <span>Mailboxes</span>
@@ -695,7 +695,7 @@ export default function AdminWorkspace({
                 {/* Live Infrastructure Health */}
                 <section className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs space-y-3">
                   <div className="flex items-center gap-2">
-                    <Server className="w-4 h-4 text-[#003298]" />
+                    <Server className="w-4 h-4 text-[#2a7de1]" />
                     <h2 className="text-sm font-semibold text-[#181c1a]">
                       Live Infrastructure Health
                     </h2>
@@ -703,7 +703,7 @@ export default function AdminWorkspace({
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div className="p-3.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
                       <div className="flex items-center gap-2 text-xs text-[#5a655e] mb-1">
-                        <Database className="w-3.5 h-3.5 text-[#003298]" />
+                        <Database className="w-3.5 h-3.5 text-[#2a7de1]" />
                         <span>PostgreSQL (Neon)</span>
                       </div>
                       <p className="text-sm font-semibold capitalize text-[#181c1a]">
@@ -750,7 +750,7 @@ export default function AdminWorkspace({
                     <button
                       type="button"
                       onClick={() => selectTab("reports")}
-                      className="text-xs font-medium text-[#003298] hover:underline cursor-pointer"
+                      className="text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
                     >
                       View all →
                     </button>
@@ -773,7 +773,7 @@ export default function AdminWorkspace({
                                 r.type === "spam"
                                   ? "bg-[#4a007e]/10 text-[#4a007e]"
                                   : r.type === "bounce" || r.type === "failed"
-                                  ? "bg-[#003298]/10 text-[#003298]"
+                                  ? "bg-[#2a7de1]/10 text-[#2a7de1]"
                                   : "bg-[#046638]/10 text-[#046638]"
                               }`}
                             >
@@ -815,7 +815,7 @@ export default function AdminWorkspace({
                 className="bg-white/90 rounded-3xl border border-[#e5e7e2] shadow-xs p-5 sm:p-6 space-y-4"
               >
                 <div className="flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-[#003298]" />
+                  <Globe className="w-4 h-4 text-[#2a7de1]" />
                   <h2 className="text-sm font-semibold text-[#181c1a]">
                     Virtual Domains & Live DNS Verification
                   </h2>
@@ -828,11 +828,11 @@ export default function AdminWorkspace({
                     value={newDomain}
                     onChange={(e) => setNewDomain(e.target.value)}
                     placeholder="kalpitevolution.in"
-                    className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                    className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                   />
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium cursor-pointer transition-colors"
+                    className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
                   >
                     Add Domain
                   </button>
@@ -873,7 +873,7 @@ export default function AdminWorkspace({
                                 prev === d.name ? null : d.name
                               )
                             }
-                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#003298]/40 bg-white text-xs font-medium text-[#003298] cursor-pointer"
+                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 bg-white text-xs font-medium text-[#2a7de1] cursor-pointer"
                           >
                             {dnsGuideDomain === d.name
                               ? "Hide Records"
@@ -883,7 +883,7 @@ export default function AdminWorkspace({
                             type="button"
                             onClick={() => handleVerifyDns(d.name)}
                             disabled={verifyingDomain === d.name}
-                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#003298]/40 bg-[#f8f8f6] text-xs font-medium text-[#181c1a] cursor-pointer"
+                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 bg-[#f8f8f6] text-xs font-medium text-[#181c1a] cursor-pointer"
                           >
                             {verifyingDomain === d.name
                               ? "Checking..."
@@ -942,7 +942,7 @@ export default function AdminWorkspace({
                           setCopiedDnsDomain(dnsGuideDomain);
                           setTimeout(() => setCopiedDnsDomain(null), 2500);
                         }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
                       >
                         {copiedDnsDomain === dnsGuideDomain ? (
                           <>
@@ -1045,7 +1045,7 @@ export default function AdminWorkspace({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <UserPlus className="w-4 h-4 text-[#003298]" />
+                    <UserPlus className="w-4 h-4 text-[#2a7de1]" />
                     <h2 className="text-sm font-semibold text-[#181c1a]">
                       Create Business Mailbox (virtual_users)
                     </h2>
@@ -1077,7 +1077,7 @@ export default function AdminWorkspace({
                             ).trim();
                             setUserEmail(`${local}@${d.name}`);
                           }}
-                          className="px-2.5 py-0.5 rounded-full bg-[#f2f3ef] hover:bg-[#003298]/10 text-[#003298] font-medium cursor-pointer transition-colors"
+                          className="px-2.5 py-0.5 rounded-full bg-[#f2f3ef] hover:bg-[#2a7de1]/10 text-[#2a7de1] font-medium cursor-pointer transition-colors"
                         >
                           @{d.name}
                         </button>
@@ -1092,9 +1092,9 @@ export default function AdminWorkspace({
                       value={userEmail}
                       onChange={(e) => setUserEmail(e.target.value)}
                       placeholder="user@kalpitevolution.in"
-                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                     />
-                    <div className="flex items-center px-3.5 py-2 rounded-xl border border-[#e5e7e2] focus-within:border-[#003298] bg-white">
+                    <div className="flex items-center px-3.5 py-2 rounded-xl border border-[#e5e7e2] focus-within:border-[#2a7de1] bg-white">
                       <input
                         type={showUserPassword ? "text" : "password"}
                         required
@@ -1112,7 +1112,7 @@ export default function AdminWorkspace({
                         <button
                           type="button"
                           onClick={() => setShowUserPassword((v) => !v)}
-                          className="p-1 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#003298] cursor-pointer shrink-0"
+                          className="p-1 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#2a7de1] cursor-pointer shrink-0"
                         >
                           {showUserPassword ? (
                             <EyeOff className="w-4 h-4" />
@@ -1130,7 +1130,7 @@ export default function AdminWorkspace({
                       value={userDisplayName}
                       onChange={(e) => setUserDisplayName(e.target.value)}
                       placeholder="Display Name"
-                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                     />
                     <input
                       type="number"
@@ -1139,7 +1139,7 @@ export default function AdminWorkspace({
                         setUserQuotaMb(Number(e.target.value) || 5120)
                       }
                       placeholder="Quota (MB)"
-                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                     />
                     <CustomSelect<"user" | "owner" | "admin">
                       value={userRole}
@@ -1154,7 +1154,7 @@ export default function AdminWorkspace({
 
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium cursor-pointer transition-colors"
+                    className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
                   >
                     Create Mailbox
                   </button>
@@ -1196,7 +1196,7 @@ export default function AdminWorkspace({
                             >
                               {u.is_active ? "Active" : "Disabled"}
                             </button>
-                            <span className="px-2.5 py-0.5 rounded-full bg-[#003298]/10 text-[#003298] font-semibold uppercase text-[10px]">
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] font-semibold uppercase text-[10px]">
                               {u.role}
                             </span>
                             <Tooltip content="Reset password" side="top">
@@ -1208,7 +1208,7 @@ export default function AdminWorkspace({
                                   );
                                   setResetPasswordVal("");
                                 }}
-                                className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+                                className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
                               >
                                 <KeyRound className="w-3.5 h-3.5" />
                               </button>
@@ -1234,12 +1234,12 @@ export default function AdminWorkspace({
                                 setResetPasswordVal(e.target.value)
                               }
                               placeholder="New password (min 6 chars)"
-                              className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                              className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                             />
                             <button
                               type="button"
                               onClick={() => handleResetPassword(u)}
-                              className="px-3.5 py-1.5 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-medium cursor-pointer"
+                              className="px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer"
                             >
                               Save Password
                             </button>
@@ -1284,7 +1284,7 @@ export default function AdminWorkspace({
                     <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#4a007e]/10 text-[#4a007e]">
                       Spam: {reportSummary.spamCount}
                     </span>
-                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#003298]/10 text-[#003298]">
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#2a7de1]/10 text-[#2a7de1]">
                       Bounces: {reportSummary.bounceCount}
                     </span>
                   </div>
@@ -1298,7 +1298,7 @@ export default function AdminWorkspace({
                       onClick={() => setReportFilter(f)}
                       className={`px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                         reportFilter === f
-                          ? "bg-[#003298] text-white"
+                          ? "bg-[#2a7de1] text-white"
                           : "bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a]"
                       }`}
                     >
@@ -1337,7 +1337,7 @@ export default function AdminWorkspace({
                                 r.type === "spam"
                                   ? "bg-[#4a007e]/10 text-[#4a007e]"
                                   : r.type === "bounce" || r.type === "failed"
-                                  ? "bg-[#003298]/10 text-[#003298]"
+                                  ? "bg-[#2a7de1]/10 text-[#2a7de1]"
                                   : "bg-[#046638]/10 text-[#046638]"
                               }`}
                             >

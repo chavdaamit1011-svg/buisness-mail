@@ -129,7 +129,7 @@ export default function LabelModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Client Invoices"
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border-2 border-[#003298]/70 focus:border-[#003298] focus:outline-none text-[#181c1a]"
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl border-2 border-[#2a7de1]/70 focus:border-[#2a7de1] focus:outline-none text-[#181c1a]"
             />
           </div>
 
@@ -139,7 +139,7 @@ export default function LabelModal({
                 type="checkbox"
                 checked={nestEnabled}
                 onChange={(e) => setNestEnabled(e.target.checked)}
-                className="w-4 h-4 accent-[#003298] rounded cursor-pointer"
+                className="w-4 h-4 accent-[#2a7de1] rounded cursor-pointer"
               />
               <span>Nest label under:</span>
             </label>
@@ -156,8 +156,8 @@ export default function LabelModal({
                   availableParents.length === 0
                     ? "border-[#e5e7e2] bg-[#f8f8f6] text-[#5a655e] cursor-not-allowed"
                     : nestEnabled || dropdownOpen
-                    ? "border-[#003298] bg-white text-[#181c1a] cursor-pointer"
-                    : "border-[#e5e7e2] bg-[#f8f8f6] text-[#5a655e] hover:border-[#003298]/50 cursor-pointer"
+                    ? "border-[#2a7de1] bg-white text-[#181c1a] cursor-pointer"
+                    : "border-[#e5e7e2] bg-[#f8f8f6] text-[#5a655e] hover:border-[#2a7de1]/50 cursor-pointer"
                 }`}
               >
                 <span className="flex items-center gap-2 truncate">
@@ -192,7 +192,7 @@ export default function LabelModal({
                 </span>
                 <ChevronDown
                   className={`w-4 h-4 text-[#5a655e] shrink-0 transition-transform duration-150 ${
-                    dropdownOpen ? "rotate-180 text-[#003298]" : ""
+                    dropdownOpen ? "rotate-180 text-[#2a7de1]" : ""
                   }`}
                 />
               </button>
@@ -214,12 +214,12 @@ export default function LabelModal({
                       }}
                       className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between hover:bg-[#f2f3ef] cursor-pointer ${
                         !parentId
-                          ? "bg-[#003298]/6 text-[#003298] font-medium"
+                          ? "bg-[#2a7de1]/6 text-[#2a7de1] font-medium"
                           : "text-[#5a655e]"
                       }`}
                     >
                       <span>Please select a parent...</span>
-                      {!parentId && <Check className="w-3.5 h-3.5 text-[#003298]" />}
+                      {!parentId && <Check className="w-3.5 h-3.5 text-[#2a7de1]" />}
                     </button>
                     {availableParents.map((p) => {
                       const selected = parentId === p.id;
@@ -234,7 +234,7 @@ export default function LabelModal({
                           }}
                           className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center justify-between hover:bg-[#f2f3ef] cursor-pointer transition-colors ${
                             selected
-                              ? "bg-[#003298]/8 text-[#003298] font-medium"
+                              ? "bg-[#2a7de1]/8 text-[#2a7de1] font-medium"
                               : "text-[#181c1a]"
                           }`}
                         >
@@ -248,7 +248,7 @@ export default function LabelModal({
                             </span>
                           </span>
                           {selected && (
-                            <Check className="w-3.5 h-3.5 text-[#003298] shrink-0" />
+                            <Check className="w-3.5 h-3.5 text-[#2a7de1] shrink-0" />
                           )}
                         </button>
                       );
@@ -263,14 +263,14 @@ export default function LabelModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-full text-xs font-medium text-[#003298] hover:bg-[#f2f3ef] cursor-pointer"
+              className="px-4 py-2 rounded-full text-xs font-medium text-[#2a7de1] hover:bg-[#f2f3ef] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving || !name.trim()}
-              className="px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
+              className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
             >
               {saving ? "Saving..." : mode === "edit" ? "Save" : "Create"}
             </button>

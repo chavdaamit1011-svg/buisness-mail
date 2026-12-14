@@ -1498,7 +1498,7 @@ export default function MailWorkspace({
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            className="fixed bottom-5 left-5 z-50 bg-[#181c1a] text-white text-xs sm:text-[13px] px-4 py-3 rounded-xl shadow-lg border border-[#003298]/40 flex items-center gap-3"
+            className="fixed bottom-5 left-5 z-50 bg-[#181c1a] text-white text-xs sm:text-[13px] px-4 py-3 rounded-xl shadow-lg border border-[#2a7de1]/40 flex items-center gap-3"
           >
             <span>{toast}</span>
             <button

@@ -47,7 +47,7 @@ export default function SmtpSettingsModal({
         {/* Header */}
         <div className="px-6 py-4 bg-[#f8f8f6] border-b border-[#e5e7e2] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#003298]/10 text-[#003298] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center">
               <Server className="w-4 h-4" />
             </div>
             <div>
@@ -172,7 +172,7 @@ export default function SmtpSettingsModal({
             <motion.button
               {...hoverScaleProps}
               type="submit"
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#003298] hover:bg-[#046638] text-white text-xs font-medium cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#046638] text-white text-xs font-medium cursor-pointer transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
               <span>Save Settings</span>

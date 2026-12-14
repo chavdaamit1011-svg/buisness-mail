@@ -122,7 +122,7 @@ export default function LoginPage() {
                       }}
                       className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer transition-colors"
                     >
-                      <span className="w-5 h-5 rounded-full bg-[#003298] text-white flex items-center justify-center">
+                      <span className="w-5 h-5 rounded-full bg-[#2a7de1] text-white flex items-center justify-center">
                         <User className="w-3 h-3" />
                       </span>
                       <span className="truncate max-w-[220px]">{email}</span>
@@ -157,7 +157,7 @@ export default function LoginPage() {
                     className="space-y-5"
                   >
                     <div>
-                      <label className="block text-xs font-medium text-[#003298] mb-1.5">
+                      <label className="block text-xs font-medium text-[#2a7de1] mb-1.5">
                         Email address
                       </label>
                       <input
@@ -169,7 +169,7 @@ export default function LoginPage() {
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@yourcompany.com"
-                        className="w-full px-4 py-3 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:ring-2 focus:ring-[#003298]/15 focus:outline-none text-[#181c1a]"
+                        className="w-full px-4 py-3 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:ring-2 focus:ring-[#2a7de1]/15 focus:outline-none text-[#181c1a]"
                       />
                     </div>
 
@@ -190,7 +190,7 @@ export default function LoginPage() {
                       <motion.button
                         {...hoverScaleProps}
                         type="submit"
-                        className="px-6 py-2.5 rounded-full bg-[#003298] hover:bg-[#4a007e] text-white text-xs font-semibold cursor-pointer shadow-sm transition-colors"
+                        className="px-6 py-2.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer shadow-sm transition-colors"
                       >
                         Next
                       </motion.button>
@@ -217,7 +217,7 @@ export default function LoginPage() {
                         aria-hidden="true"
                         className="sr-only"
                       />
-                      <label className="block text-xs font-medium text-[#003298] mb-1.5">
+                      <label className="block text-xs font-medium text-[#2a7de1] mb-1.5">
                         Enter your password
                       </label>
                       <input
@@ -229,14 +229,14 @@ export default function LoginPage() {
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full px-4 py-3 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:ring-2 focus:ring-[#003298]/15 focus:outline-none text-[#181c1a]"
+                        className="w-full px-4 py-3 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:ring-2 focus:ring-[#2a7de1]/15 focus:outline-none text-[#181c1a]"
                       />
                       <label className="inline-flex items-center gap-2 mt-3 text-xs text-[#181c1a] cursor-pointer select-none">
                         <input
                           type="checkbox"
                           checked={showPassword}
                           onChange={(e) => setShowPassword(e.target.checked)}
-                          className="w-4 h-4 accent-[#003298] rounded cursor-pointer"
+                          className="w-4 h-4 accent-[#2a7de1] rounded cursor-pointer"
                         />
                         <span>Show password</span>
                       </label>
@@ -250,7 +250,7 @@ export default function LoginPage() {
                           setPassword("");
                           setStep("email");
                         }}
-                        className="text-xs font-medium text-[#003298] hover:underline cursor-pointer"
+                        className="text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
                       >
                         Use another email
                       </button>
@@ -259,7 +259,7 @@ export default function LoginPage() {
                         {...hoverScaleProps}
                         type="submit"
                         disabled={loading}
-                        className="px-6 py-2.5 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer shadow-sm transition-colors"
+                        className="px-6 py-2.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer shadow-sm transition-colors"
                       >
                         {loading ? "Signing in..." : "Sign in"}
                       </motion.button>

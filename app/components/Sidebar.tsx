@@ -75,7 +75,7 @@ const MORE_FOLDERS: {
 
 const LABEL_COLORS = [
   "#475569",
-  "#003298",
+  "#2a7de1",
   "#046638",
   "#4a007e",
   "#0b57d0",
@@ -187,7 +187,7 @@ export default function Sidebar({
             <motion.button
               {...hoverLiftProps}
               onClick={onCompose}
-              className={`flex items-center justify-center gap-3 bg-[#003298] hover:bg-[#4a007e] text-white font-medium shadow-sm hover:shadow-md transition-colors cursor-pointer ${
+              className={`flex items-center justify-center gap-3 bg-[#2a7de1] hover:bg-[#1e64c2] text-white font-medium shadow-sm hover:shadow-md transition-colors cursor-pointer ${
                 collapsed
                   ? "w-13 h-13 rounded-2xl mx-auto"
                   : "h-12 px-5 rounded-2xl w-full sm:w-auto"
@@ -224,7 +224,7 @@ export default function Sidebar({
                       collapsed ? "px-0 justify-center w-10 mx-auto" : "px-4 w-full"
                     } ${
                       isActive
-                        ? "text-[#003298] font-semibold"
+                        ? "text-[#2a7de1] font-semibold"
                         : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                     }`}
                   >
@@ -232,13 +232,13 @@ export default function Sidebar({
                       <motion.span
                         layoutId="sidebar-active-folder"
                         transition={springTransition}
-                        className="absolute inset-0 rounded-full bg-[#003298]/10 border border-[#003298]/20"
+                        className="absolute inset-0 rounded-full bg-[#2a7de1]/10 border border-[#2a7de1]/20"
                       />
                     )}
                     <div className="relative z-10 flex items-center gap-3.5 min-w-0">
                       <Icon
                         className={`w-[18px] h-[18px] shrink-0 ${
-                          isActive ? "text-[#003298]" : "text-[#5a655e]"
+                          isActive ? "text-[#2a7de1]" : "text-[#5a655e]"
                         }`}
                       />
                       {!collapsed && (
@@ -249,7 +249,7 @@ export default function Sidebar({
                       <span
                         className={`relative z-10 text-xs px-2 py-0.5 rounded-full ${
                           isActive
-                            ? "bg-[#003298] text-white font-semibold"
+                            ? "bg-[#2a7de1] text-white font-semibold"
                             : "text-[#046638] font-semibold"
                         }`}
                       >
@@ -314,7 +314,7 @@ export default function Sidebar({
                             : "px-4 w-full"
                         } ${
                           isActive
-                            ? "text-[#003298] font-semibold"
+                            ? "text-[#2a7de1] font-semibold"
                             : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                         }`}
                       >
@@ -322,13 +322,13 @@ export default function Sidebar({
                           <motion.span
                             layoutId="sidebar-active-folder"
                             transition={springTransition}
-                            className="absolute inset-0 rounded-full bg-[#003298]/10 border border-[#003298]/20"
+                            className="absolute inset-0 rounded-full bg-[#2a7de1]/10 border border-[#2a7de1]/20"
                           />
                         )}
                         <div className="relative z-10 flex items-center gap-3.5 min-w-0">
                           <Icon
                             className={`w-[18px] h-[18px] shrink-0 ${
-                              isActive ? "text-[#003298]" : "text-[#5a655e]"
+                              isActive ? "text-[#2a7de1]" : "text-[#5a655e]"
                             }`}
                           />
                           {!collapsed && (
@@ -341,7 +341,7 @@ export default function Sidebar({
                           <span
                             className={`relative z-10 text-xs px-2 py-0.5 rounded-full ${
                               isActive
-                                ? "bg-[#003298] text-white font-semibold"
+                                ? "bg-[#2a7de1] text-white font-semibold"
                                 : "text-[#046638] font-semibold"
                             }`}
                           >
@@ -531,7 +531,7 @@ export default function Sidebar({
                                   <Check
                                     className={`w-3.5 h-3.5 ${
                                       (lbl.showInList || "show") === opt.id
-                                        ? "opacity-100 text-[#003298]"
+                                        ? "opacity-100 text-[#2a7de1]"
                                         : "opacity-0"
                                     }`}
                                   />
@@ -564,7 +564,7 @@ export default function Sidebar({
                                     className={`w-3.5 h-3.5 ${
                                       (lbl.showInMessageList || "show") ===
                                       opt.id
-                                        ? "opacity-100 text-[#003298]"
+                                        ? "opacity-100 text-[#2a7de1]"
                                         : "opacity-0"
                                     }`}
                                   />

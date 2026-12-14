@@ -79,8 +79,8 @@ export default function CustomSelect<T extends string = string>({
           disabled
             ? "border-[#e5e7e2] bg-[#f8f8f6] text-[#5a655e] cursor-not-allowed"
             : open
-            ? "border-[#003298] bg-white text-[#181c1a] cursor-pointer shadow-xs"
-            : "border-[#e5e7e2] bg-white text-[#181c1a] hover:border-[#003298]/50 cursor-pointer"
+            ? "border-[#2a7de1] bg-white text-[#181c1a] cursor-pointer shadow-xs"
+            : "border-[#e5e7e2] bg-white text-[#181c1a] hover:border-[#2a7de1]/50 cursor-pointer"
         }`}
       >
         <span className="flex items-center gap-2 truncate">
@@ -96,7 +96,7 @@ export default function CustomSelect<T extends string = string>({
         </span>
         <ChevronDown
           className={`w-4 h-4 text-[#5a655e] shrink-0 transition-transform duration-150 ${
-            open ? "rotate-180 text-[#003298]" : ""
+            open ? "rotate-180 text-[#2a7de1]" : ""
           }`}
         />
       </button>
@@ -123,7 +123,7 @@ export default function CustomSelect<T extends string = string>({
                   }}
                   className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center justify-between gap-2 hover:bg-[#f2f3ef] cursor-pointer transition-colors ${
                     isSelected
-                      ? "bg-[#003298]/8 text-[#003298] font-medium"
+                      ? "bg-[#2a7de1]/8 text-[#2a7de1] font-medium"
                       : "text-[#181c1a]"
                   }`}
                 >
@@ -137,7 +137,7 @@ export default function CustomSelect<T extends string = string>({
                     <span className="truncate">{opt.label}</span>
                   </span>
                   {isSelected && (
-                    <Check className="w-3.5 h-3.5 text-[#003298] shrink-0" />
+                    <Check className="w-3.5 h-3.5 text-[#2a7de1] shrink-0" />
                   )}
                 </button>
               );

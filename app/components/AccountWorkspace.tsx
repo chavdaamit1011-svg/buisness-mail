@@ -203,7 +203,7 @@ export default function AccountWorkspace() {
             </Link>
             <Link
               href="/login"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#003298] text-white text-xs font-medium hover:bg-[#4a007e] transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#2a7de1] text-white text-xs font-medium hover:bg-[#4a007e] transition-colors"
             >
               <LogIn className="w-3.5 h-3.5" />
               Sign in
@@ -249,14 +249,14 @@ export default function AccountWorkspace() {
           {profile.role === "owner" && (
             <Link
               href="/owner"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-[#e5e7e2] bg-white hover:border-[#003298]/40 text-[#003298]"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-[#e5e7e2] bg-white hover:border-[#2a7de1]/40 text-[#2a7de1]"
             >
               Owner Panel
             </Link>
           )}
           <Link
             href="/inbox"
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium bg-[#003298] text-white hover:bg-[#4a007e] transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium bg-[#2a7de1] text-white hover:bg-[#4a007e] transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Mail</span>
@@ -278,7 +278,7 @@ export default function AccountWorkspace() {
                   onClick={() => router.push(`/account/${tab.id}`)}
                   className={`relative w-full px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-[13px] font-medium cursor-pointer transition-colors ${
                     active
-                      ? "text-[#003298] font-semibold"
+                      ? "text-[#2a7de1] font-semibold"
                       : "text-[#181c1a]/80 hover:bg-[#f8f8f6]"
                   }`}
                 >
@@ -286,12 +286,12 @@ export default function AccountWorkspace() {
                     <motion.span
                       layoutId="account-active-tab"
                       transition={springTransition}
-                      className="absolute inset-0 rounded-2xl bg-[#003298]/10"
+                      className="absolute inset-0 rounded-2xl bg-[#2a7de1]/10"
                     />
                   )}
                   <Icon
                     className={`relative z-10 w-4 h-4 ${
-                      active ? "text-[#003298]" : "text-[#5a655e]"
+                      active ? "text-[#2a7de1]" : "text-[#5a655e]"
                     }`}
                   />
                   <span className="relative z-10">{tab.label}</span>
@@ -326,8 +326,8 @@ export default function AccountWorkspace() {
                 className="space-y-4"
               >
                 <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 sm:p-8 flex flex-col items-center text-center space-y-3">
-                  <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-[#003298] via-[#046638] to-[#4a007e] p-1">
-                    <div className="w-full h-full rounded-full bg-[#003298] text-white flex items-center justify-center text-2xl font-semibold">
+                  <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] p-1">
+                    <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-2xl font-semibold">
                       {(profile.displayName[0] || profile.email[0] || "O").toUpperCase()}
                     </div>
                   </div>
@@ -348,7 +348,7 @@ export default function AccountWorkspace() {
                   <button
                     type="button"
                     onClick={() => router.push("/account/personal")}
-                    className="bg-white rounded-3xl border border-[#e5e7e2] p-5 text-left hover:border-[#003298]/40 transition-colors cursor-pointer space-y-1.5"
+                    className="bg-white rounded-3xl border border-[#e5e7e2] p-5 text-left hover:border-[#2a7de1]/40 transition-colors cursor-pointer space-y-1.5"
                   >
                     <p className="text-sm font-semibold text-[#181c1a]">
                       Personal info
@@ -402,13 +402,13 @@ export default function AccountWorkspace() {
                         required
                         value={displayNameInput}
                         onChange={(e) => setDisplayNameInput(e.target.value)}
-                        className="flex-1 px-3.5 py-2.5 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                        className="flex-1 px-3.5 py-2.5 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                       />
                       <motion.button
                         {...hoverScaleProps}
                         type="submit"
                         disabled={saving}
-                        className="px-5 py-2.5 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
+                        className="px-5 py-2.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
                       >
                         Save name
                       </motion.button>
@@ -467,7 +467,7 @@ export default function AccountWorkspace() {
                     className="space-y-3 pt-2 border-t border-[#f2f3ef]"
                   >
                     <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
-                      <KeyRound className="w-4 h-4 text-[#003298]" />
+                      <KeyRound className="w-4 h-4 text-[#2a7de1]" />
                       <span>Change Mailbox Password</span>
                     </div>
 
@@ -479,7 +479,7 @@ export default function AccountWorkspace() {
                           value={currentPassword}
                           onChange={(e) => setCurrentPassword(e.target.value)}
                           placeholder="Current password"
-                          className="w-full px-3.5 py-2.5 pr-9 text-xs rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                          className="w-full px-3.5 py-2.5 pr-9 text-xs rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                         />
                         <button
                           type="button"
@@ -501,7 +501,7 @@ export default function AccountWorkspace() {
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         placeholder="New password (min 6 chars)"
-                        className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-[#e5e7e2] focus:border-[#003298] focus:outline-none"
+                        className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                       />
                     </div>
 
@@ -510,7 +510,7 @@ export default function AccountWorkspace() {
                         {...hoverScaleProps}
                         type="submit"
                         disabled={saving}
-                        className="px-5 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
+                        className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
                       >
                         {saving ? "Updating..." : "Update Password"}
                       </motion.button>
@@ -569,7 +569,7 @@ export default function AccountWorkspace() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                   <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
                     <p className="text-xs text-[#5a655e]">Mailbox Quota</p>
-                    <p className="text-xl font-semibold text-[#003298] mt-1">
+                    <p className="text-xl font-semibold text-[#2a7de1] mt-1">
                       {(profile.quotaMb / 1024).toFixed(1)} GB
                     </p>
                     <p className="text-[11px] text-[#5a655e] mt-0.5">

@@ -260,7 +260,7 @@ export default function EmailList({
                 type="checkbox"
                 checked={allSelected}
                 onChange={() => {}}
-                className="w-4 h-4 accent-[#003298] cursor-pointer rounded"
+                className="w-4 h-4 accent-[#2a7de1] cursor-pointer rounded"
               />
             </button>
           </Tooltip>
@@ -298,7 +298,7 @@ export default function EmailList({
                 <motion.button
                   {...hoverScaleProps}
                   onClick={() => onMarkRead(selectedIds, false)}
-                  className="p-1.5 rounded-xl hover:bg-white text-[#003298] cursor-pointer"
+                  className="p-1.5 rounded-xl hover:bg-white text-[#2a7de1] cursor-pointer"
                 >
                   <Mail className="w-4 h-4" />
                 </motion.button>
@@ -343,7 +343,7 @@ export default function EmailList({
                                 <span className="truncate">{lbl.name}</span>
                               </span>
                               {allHave && (
-                                <Check className="w-3.5 h-3.5 text-[#003298] shrink-0" />
+                                <Check className="w-3.5 h-3.5 text-[#2a7de1] shrink-0" />
                               )}
                             </button>
                           );
@@ -353,7 +353,7 @@ export default function EmailList({
                   )}
                 </div>
               )}
-              <span className="ml-1.5 pr-1 text-xs font-semibold text-[#003298]">
+              <span className="ml-1.5 pr-1 text-xs font-semibold text-[#2a7de1]">
                 {selectedIds.length} selected
               </span>
             </div>
@@ -362,7 +362,7 @@ export default function EmailList({
               <motion.button
                 {...hoverScaleProps}
                 onClick={onRefresh}
-                className="p-2 rounded-xl hover:bg-[#f2f3ef] text-[#003298] cursor-pointer transition-colors"
+                className="p-2 rounded-xl hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer transition-colors"
               >
                 <RotateCw className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`} />
               </motion.button>
@@ -389,7 +389,7 @@ export default function EmailList({
               onClick={onToggleSplitPane}
               className={`p-2 rounded-xl border transition-colors cursor-pointer ${
                 splitPane
-                  ? "bg-[#003298] border-[#003298] text-white shadow-xs"
+                  ? "bg-[#2a7de1] border-[#2a7de1] text-white shadow-xs"
                   : "bg-[#f8f8f6] border-[#e5e7e2] hover:bg-[#f2f3ef] text-[#5a655e]"
               }`}
             >
@@ -416,7 +416,7 @@ export default function EmailList({
                   onClick={() => onSelectCategory(tab.id)}
                   className={`relative flex items-center justify-center sm:justify-start gap-2 px-3.5 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer truncate ${
                     active
-                      ? "text-[#003298] font-semibold"
+                      ? "text-[#2a7de1] font-semibold"
                       : "text-[#5a655e] hover:text-[#181c1a]"
                   }`}
                 >
@@ -463,8 +463,8 @@ export default function EmailList({
             className="h-full flex flex-col items-center justify-center py-14 px-6 text-center"
           >
             <div className="relative mb-5">
-              <div className="w-18 h-18 rounded-3xl bg-gradient-to-br from-[#003298]/10 via-[#046638]/10 to-[#4a007e]/10 border border-[#e5e7e2] shadow-sm flex items-center justify-center">
-                <Inbox className="w-8 h-8 text-[#003298]" />
+              <div className="w-18 h-18 rounded-3xl bg-gradient-to-br from-[#2a7de1]/10 via-[#046638]/10 to-[#4a007e]/10 border border-[#e5e7e2] shadow-sm flex items-center justify-center">
+                <Inbox className="w-8 h-8 text-[#2a7de1]" />
               </div>
               <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#046638] border-2 border-white" />
             </div>
@@ -480,16 +480,16 @@ export default function EmailList({
               <motion.button
                 {...hoverScaleProps}
                 onClick={onRefresh}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#e5e7e2] hover:border-[#003298]/40 text-xs font-medium text-[#181c1a] shadow-xs cursor-pointer transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#e5e7e2] hover:border-[#2a7de1]/40 text-xs font-medium text-[#181c1a] shadow-xs cursor-pointer transition-colors"
               >
-                <RotateCw className="w-3.5 h-3.5 text-[#003298]" />
+                <RotateCw className="w-3.5 h-3.5 text-[#2a7de1]" />
                 <span>Sync Mailbox</span>
               </motion.button>
               {onCompose && (
                 <motion.button
                   {...hoverScaleProps}
                   onClick={onCompose}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#003298] hover:bg-[#4a007e] text-xs font-medium text-white shadow-xs cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-xs font-medium text-white shadow-xs cursor-pointer transition-colors"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                   <span>New Email</span>
@@ -509,12 +509,12 @@ export default function EmailList({
                 onContextMenu={(e) => handleRowContextMenu(e, email)}
                 className={`group flex items-center gap-2.5 sm:gap-3.5 px-3.5 py-3 rounded-2xl border cursor-pointer transition-[background-color,border-color,box-shadow] duration-150 ease-out relative ${
                   isActive
-                    ? "bg-[#003298]/7 border-[#003298]/30 shadow-[0_4px_16px_rgba(0,50,152,0.08)]"
+                    ? "bg-[#2a7de1]/7 border-[#2a7de1]/30 shadow-[0_4px_16px_rgba(0,50,152,0.08)]"
                     : isSelected
                     ? "bg-[#4a007e]/7 border-[#4a007e]/25"
                     : email.isRead
                     ? "bg-[#f8f8f6]/75 border-transparent hover:bg-white hover:border-[#e5e7e2] hover:shadow-[0_2px_10px_rgba(24,28,26,0.04)]"
-                    : "bg-white border-[#e5e7e2]/90 shadow-[0_2px_8px_rgba(24,28,26,0.03)] hover:border-[#003298]/30 hover:shadow-[0_4px_14px_rgba(0,50,152,0.06)]"
+                    : "bg-white border-[#e5e7e2]/90 shadow-[0_2px_8px_rgba(24,28,26,0.03)] hover:border-[#2a7de1]/30 hover:shadow-[0_4px_14px_rgba(0,50,152,0.06)]"
                 }`}
               >
                 {/* Unread Indicator + Checkbox + Star */}
@@ -524,14 +524,14 @@ export default function EmailList({
                 >
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 transition-opacity ${
-                      email.isRead ? "opacity-0" : "bg-[#003298] opacity-100"
+                      email.isRead ? "opacity-0" : "bg-[#2a7de1] opacity-100"
                     }`}
                   />
                   <input
                     type="checkbox"
                     checked={isSelected}
                     onChange={() => onToggleSelect(email.id)}
-                    className="w-4 h-4 accent-[#003298] cursor-pointer"
+                    className="w-4 h-4 accent-[#2a7de1] cursor-pointer"
                   />
                   <Tooltip content={email.isStarred ? "Unstar" : "Star"} side="top">
                     <motion.button
@@ -621,7 +621,7 @@ export default function EmailList({
                     className={`text-xs whitespace-nowrap transition-opacity duration-150 group-hover:opacity-0 group-hover:pointer-events-none ${
                       email.isRead
                         ? "text-[#5a655e] font-normal"
-                        : "text-[#003298] font-semibold"
+                        : "text-[#2a7de1] font-semibold"
                     }`}
                   >
                     {email.timestamp}
@@ -636,7 +636,7 @@ export default function EmailList({
                         <motion.button
                           {...hoverScaleProps}
                           onClick={() => onUnsnoozeEmails([email.id])}
-                          className="px-2 py-1 rounded-lg hover:bg-[#f2f3ef] text-[#003298] text-[11px] font-medium cursor-pointer"
+                          className="px-2 py-1 rounded-lg hover:bg-[#f2f3ef] text-[#2a7de1] text-[11px] font-medium cursor-pointer"
                         >
                           Unsnooze
                         </motion.button>
@@ -663,7 +663,7 @@ export default function EmailList({
                                 d.setHours(9, 0, 0, 0);
                                 onSnoozeEmails([email.id], d.toISOString());
                               }}
-                              className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+                              className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
                             >
                               <Clock className="w-3.5 h-3.5" />
                             </motion.button>
@@ -696,7 +696,7 @@ export default function EmailList({
                       <motion.button
                         {...hoverScaleProps}
                         onClick={() => onMarkRead([email.id], !email.isRead)}
-                        className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#003298] cursor-pointer"
+                        className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
                       >
                         {email.isRead ? (
                           <Mail className="w-3.5 h-3.5" />
@@ -736,7 +736,7 @@ export default function EmailList({
                 }}
                 className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
               >
-                <Reply className="w-4 h-4 text-[#003298]" />
+                <Reply className="w-4 h-4 text-[#2a7de1]" />
                 <span>Reply</span>
               </button>
             )}
@@ -749,7 +749,7 @@ export default function EmailList({
                 }}
                 className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
               >
-                <Forward className="w-4 h-4 text-[#003298]" />
+                <Forward className="w-4 h-4 text-[#2a7de1]" />
                 <span>Forward</span>
               </button>
             )}
@@ -787,9 +787,9 @@ export default function EmailList({
               className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
             >
               {contextMenu.email.isRead ? (
-                <Mail className="w-4 h-4 text-[#003298]" />
+                <Mail className="w-4 h-4 text-[#2a7de1]" />
               ) : (
-                <MailOpen className="w-4 h-4 text-[#003298]" />
+                <MailOpen className="w-4 h-4 text-[#2a7de1]" />
               )}
               <span>
                 {contextMenu.email.isRead ? "Mark as unread" : "Mark as read"}
@@ -835,7 +835,7 @@ export default function EmailList({
                   }`}
                 >
                   <span className="flex items-center gap-3">
-                    <Clock className="w-4 h-4 text-[#003298]" />
+                    <Clock className="w-4 h-4 text-[#2a7de1]" />
                     <span>Snooze</span>
                   </span>
                   <ChevronRight className="w-3.5 h-3.5 text-[#5a655e]" />
@@ -905,7 +905,7 @@ export default function EmailList({
                           );
                           closeContextMenu();
                         }}
-                        className="w-full py-1.5 rounded-full bg-[#003298] hover:bg-[#4a007e] disabled:opacity-40 text-white text-[11px] font-medium cursor-pointer"
+                        className="w-full py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-40 text-white text-[11px] font-medium cursor-pointer"
                       >
                         Snooze custom time
                       </button>
@@ -950,7 +950,7 @@ export default function EmailList({
                     <div className="text-[11px] font-semibold text-[#5a655e] mb-1.5">
                       Move to:
                     </div>
-                    <div className="flex items-center gap-1.5 border-b border-[#003298] pb-1">
+                    <div className="flex items-center gap-1.5 border-b border-[#2a7de1] pb-1">
                       <input
                         type="text"
                         value={submenuSearch}
@@ -1021,7 +1021,7 @@ export default function EmailList({
                         closeContextMenu();
                         onCreateLabel();
                       }}
-                      className="w-full px-3 py-1.5 flex items-center gap-2.5 text-xs text-[#003298] font-medium hover:bg-[#f2f3ef] cursor-pointer text-left"
+                      className="w-full px-3 py-1.5 flex items-center gap-2.5 text-xs text-[#2a7de1] font-medium hover:bg-[#f2f3ef] cursor-pointer text-left"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Create new</span>
@@ -1065,7 +1065,7 @@ export default function EmailList({
                       <div className="text-[11px] font-semibold text-[#5a655e] mb-1.5">
                         Label as:
                       </div>
-                      <div className="flex items-center gap-1.5 border-b border-[#003298] pb-1">
+                      <div className="flex items-center gap-1.5 border-b border-[#2a7de1] pb-1">
                         <input
                           type="text"
                           value={submenuSearch}
@@ -1103,7 +1103,7 @@ export default function EmailList({
                                 <span className="truncate">{lbl.name}</span>
                               </span>
                               {allHave && (
-                                <Check className="w-3.5 h-3.5 text-[#003298] shrink-0" />
+                                <Check className="w-3.5 h-3.5 text-[#2a7de1] shrink-0" />
                               )}
                             </button>
                           );
@@ -1119,7 +1119,7 @@ export default function EmailList({
                             closeContextMenu();
                             onCreateLabel();
                           }}
-                          className="w-full px-3 py-1.5 flex items-center gap-2.5 text-xs text-[#003298] font-medium hover:bg-[#f2f3ef] cursor-pointer text-left"
+                          className="w-full px-3 py-1.5 flex items-center gap-2.5 text-xs text-[#2a7de1] font-medium hover:bg-[#f2f3ef] cursor-pointer text-left"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>Create new</span>

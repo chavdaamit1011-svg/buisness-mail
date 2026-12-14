@@ -28,21 +28,21 @@ export default function BrandLogo({
       transition={{ duration: 0.18 }}
       className={`inline-flex items-center gap-2.5 select-none ${className}`}
     >
-      <div className="relative flex items-center justify-center rounded-xl bg-white p-1 border border-[#e5e7e2] shadow-xs">
+      <div className="relative flex items-center justify-center rounded-xl shadow-xs overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/logo.webp"
+          src="/onebox-logo.svg"
           alt="OneBox Logo"
           className={`${s.img} object-contain`}
         />
       </div>
       <div className="leading-tight">
         <div className={`${s.title} font-semibold tracking-tight flex items-center gap-0.5`}>
-          <span className="text-[#003298]">One</span>
-          <span className="text-[#046638]">Box</span>
+          <span className="text-[#2a7de1]">One</span>
+          <span className="text-[#181c1a]">Box</span>
         </div>
         {showSubtitle && (
-          <p className={`${s.sub} font-medium text-[#4a007e]`}>
+          <p className={`${s.sub} font-medium text-[#5a655e]`}>
             Business Workspace
           </p>
         )}

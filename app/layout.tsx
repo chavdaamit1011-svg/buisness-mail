@@ -7,12 +7,9 @@ export const metadata: Metadata = {
   description:
     "Enterprise business email client (OneBox) with live IMAP/SMTP and Amazon SES delivery.",
   icons: {
-    icon: [
-      { url: "/favicon.png?v=2", type: "image/png" },
-      { url: "/favicon.ico?v=2", sizes: "any" },
-    ],
-    shortcut: "/favicon.ico?v=2",
-    apple: "/favicon.png?v=2",
+    icon: [{ url: "/onebox-logo.svg", type: "image/svg+xml" }],
+    shortcut: "/onebox-logo.svg",
+    apple: "/onebox-logo.svg",
   },
 };
 

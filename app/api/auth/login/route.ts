@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import {
   encryptMailSecret,
+  hashPassword,
   isAdminEmail,
   readAccountTokensCookie,
   signAccountTokensCookie,
@@ -87,6 +88,32 @@ export async function POST(req: NextRequest) {
           { ok: false, error: "Invalid email or password." },
           { status: 401 }
         );
+      } else if (imapVerified) {
+        // Ensure IMAP-verified account also exists in virtual_users so session & switcher checks stay valid
+        const domainName = cleanEmail.split("@")[1];
+        if (domainName) {
+          const domRes = await query<{ id: number }>(
+            `INSERT INTO virtual_domains (name)
+             VALUES ($1)
+             ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+             RETURNING id`,
+            [domainName]
+          ).catch(() => null);
+          const domainId = domRes?.rows[0]?.id;
+          if (domainId) {
+            const passHash = await hashPassword(String(password));
+            const insUser = await query<{ id: number }>(
+              `INSERT INTO virtual_users (domain_id, email, password, display_name, quota_mb, role)
+               VALUES ($1, $2, $3, $4, 5120, $5)
+               ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+               RETURNING id`,
+              [domainId, cleanEmail, passHash, displayName, role]
+            ).catch(() => null);
+            if (insUser?.rows[0]?.id) {
+              userId = insUser.rows[0].id;
+            }
+          }
+        }
       }
     } else if (!imapVerified) {
       return NextResponse.json(

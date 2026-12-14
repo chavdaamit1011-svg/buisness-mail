@@ -107,8 +107,17 @@ export default function OwnerWorkspace() {
   const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
   const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
   const [expandedEmailsDomain, setExpandedEmailsDomain] = useState<string | null>(null);
-  const [hoveredPieId, setHoveredPieId] = useState<number | null>(null);
-  const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
+  const [hoveredPie, setHoveredPie] = useState<{
+    id: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [hoveredBar, setHoveredBar] = useState<{
+    id: number;
+    metric: "emails" | "storage";
+    x: number;
+    y: number;
+  } | null>(null);
   const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
   const [smtpHost, setSmtpHost] = useState("mail.kalpitevolution.in");
   const [users, setUsers] = useState<OwnerUserRow[]>([]);
@@ -697,7 +706,9 @@ export default function OwnerWorkspace() {
                         const circumference = 2 * Math.PI * radius;
                         let accOffset = 0;
 
-                        const hoveredPie = domains.find((d) => d.id === hoveredPieId) || null;
+                        const hoveredPieDomain = hoveredPie
+                          ? domains.find((d) => d.id === hoveredPie.id) || null
+                          : null;
 
                         return (
                           <div className="relative flex flex-col sm:flex-row items-center gap-6">
@@ -709,7 +720,7 @@ export default function OwnerWorkspace() {
                                   const dash = frac * circumference;
                                   const offset = accOffset;
                                   accOffset += dash;
-                                  const isHovered = hoveredPieId === d.id;
+                                  const isHovered = hoveredPie?.id === d.id;
                                   return (
                                     <circle
                                       key={`pie-${d.id}`}
@@ -718,46 +729,66 @@ export default function OwnerWorkspace() {
                                       r={radius}
                                       fill="transparent"
                                       stroke={palette[idx % palette.length]}
-                                      strokeWidth={isHovered ? 24 : 20}
+                                      strokeWidth={isHovered ? 23 : 20}
                                       strokeOpacity={
-                                        hoveredPieId !== null && !isHovered ? 0.55 : 1
+                                        hoveredPie !== null && !isHovered ? 0.55 : 1
                                       }
                                       strokeDasharray={`${dash} ${circumference}`}
                                       strokeDashoffset={-offset}
                                       className="cursor-pointer transition-all duration-150"
-                                      onMouseEnter={() => setHoveredPieId(d.id)}
-                                      onMouseLeave={() => setHoveredPieId(null)}
+                                      onMouseMove={(e) => {
+                                        const rect =
+                                          e.currentTarget.ownerSVGElement?.parentElement?.parentElement?.getBoundingClientRect();
+                                        if (!rect) return;
+                                        setHoveredPie({
+                                          id: d.id,
+                                          x: e.clientX - rect.left,
+                                          y: e.clientY - rect.top,
+                                        });
+                                      }}
+                                      onMouseLeave={() => setHoveredPie(null)}
                                     />
                                   );
                                 })}
                               </svg>
                               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
                                 <span className="text-base font-bold text-[#181c1a]">
-                                  {hoveredPie
-                                    ? `${((hoveredPie.storage_limit_mb || 10240) / 1024).toFixed(0)} GB`
+                                  {hoveredPieDomain
+                                    ? `${((hoveredPieDomain.storage_limit_mb || 10240) / 1024).toFixed(0)} GB`
                                     : `${(totalLimit / 1024).toFixed(0)} GB`}
                                 </span>
                                 <span className="text-[10px] text-[#5a655e] truncate max-w-[78px]">
-                                  {hoveredPie ? hoveredPie.name : "Total Cap"}
+                                  {hoveredPieDomain ? hoveredPieDomain.name : "Total Cap"}
                                 </span>
                               </div>
                             </div>
 
-                            {hoveredPie && (
-                              <div className="pointer-events-none absolute -top-2 right-0 z-20 rounded-2xl bg-[#181c1a] text-white px-3.5 py-2.5 shadow-xl text-[11px] space-y-0.5 min-w-[175px]">
-                                <p className="font-semibold text-white truncate">
-                                  {hoveredPie.name}
+                            {hoveredPieDomain && hoveredPie && (
+                              <div
+                                style={{
+                                  left: `${hoveredPie.x}px`,
+                                  top: `${Math.max(8, hoveredPie.y - 12)}px`,
+                                }}
+                                className="pointer-events-none absolute -translate-x-1/2 -translate-y-full z-20 rounded-2xl bg-white border border-[#e5e7e2] text-[#181c1a] px-3.5 py-2.5 shadow-[0_10px_28px_rgba(24,28,26,0.12)] text-[11px] space-y-0.5 min-w-[175px]"
+                              >
+                                <p className="font-semibold text-[#181c1a] truncate">
+                                  {hoveredPieDomain.name}
                                 </p>
-                                <p className="text-white/80">
-                                  Cap: {((hoveredPie.storage_limit_mb || 10240) / 1024).toFixed(1)} GB (
+                                <p className="text-[#5a655e]">
+                                  Cap:{" "}
+                                  <span className="font-semibold text-[#181c1a]">
+                                    {((hoveredPieDomain.storage_limit_mb || 10240) / 1024).toFixed(1)} GB
+                                  </span>{" "}
+                                  (
                                   {Math.round(
-                                    ((hoveredPie.storage_limit_mb || 10240) / totalLimit) * 100
+                                    ((hoveredPieDomain.storage_limit_mb || 10240) / totalLimit) *
+                                      100
                                   )}
                                   %)
                                 </p>
-                                <p className="text-[#66a1e9]">
-                                  Used: {((hoveredPie.allocated_quota_mb || 0) / 1024).toFixed(1)} GB ·{" "}
-                                  {hoveredPie.mailbox_count ?? 0}/{hoveredPie.max_users ?? 10} emails
+                                <p className="text-[#2a7de1] font-medium">
+                                  Used: {((hoveredPieDomain.allocated_quota_mb || 0) / 1024).toFixed(1)} GB ·{" "}
+                                  {hoveredPieDomain.mailbox_count ?? 0}/{hoveredPieDomain.max_users ?? 10} emails
                                 </p>
                               </div>
                             )}
@@ -766,12 +797,22 @@ export default function OwnerWorkspace() {
                               {domains.map((d, idx) => {
                                 const limit = d.storage_limit_mb || 10240;
                                 const pct = Math.round((limit / totalLimit) * 100);
-                                const isHovered = hoveredPieId === d.id;
+                                const isHovered = hoveredPie?.id === d.id;
                                 return (
                                   <div
                                     key={`leg-${d.id}`}
-                                    onMouseEnter={() => setHoveredPieId(d.id)}
-                                    onMouseLeave={() => setHoveredPieId(null)}
+                                    onMouseEnter={(e) => {
+                                      const parentRect =
+                                        e.currentTarget.parentElement?.parentElement?.getBoundingClientRect();
+                                      const itemRect = e.currentTarget.getBoundingClientRect();
+                                      if (!parentRect) return;
+                                      setHoveredPie({
+                                        id: d.id,
+                                        x: itemRect.left - parentRect.left + itemRect.width / 2,
+                                        y: itemRect.top - parentRect.top,
+                                      });
+                                    }}
+                                    onMouseLeave={() => setHoveredPie(null)}
                                     className={`flex items-center justify-between text-xs gap-2 px-2 py-1 rounded-xl cursor-pointer transition-colors ${
                                       isHovered ? "bg-[#f2f3ef]" : ""
                                     }`}
@@ -829,39 +870,35 @@ export default function OwnerWorkspace() {
                         const stepX =
                           domains.length > 1 ? chartW / domains.length : chartW;
 
-                        const hoveredBarDomain =
-                          hoveredBarIdx !== null ? domains[hoveredBarIdx] || null : null;
+                        const hoveredBarDomain = hoveredBar
+                          ? domains.find((d) => d.id === hoveredBar.id) || null
+                          : null;
 
                         return (
                           <div className="relative w-full">
-                            {hoveredBarDomain && hoveredBarIdx !== null && (
+                            {hoveredBarDomain && hoveredBar && (
                               <div
                                 style={{
-                                  left: `${Math.min(
-                                    72,
-                                    Math.max(
-                                      6,
-                                      ((hoveredBarIdx + 0.5) / Math.max(1, domains.length)) * 100 - 16
-                                    )
-                                  )}%`,
+                                  left: `${hoveredBar.x}px`,
+                                  top: `${Math.max(8, hoveredBar.y - 10)}px`,
                                 }}
-                                className="pointer-events-none absolute -top-2 z-20 rounded-2xl bg-[#181c1a] text-white px-3.5 py-2.5 shadow-xl text-[11px] space-y-0.5 min-w-[175px]"
+                                className="pointer-events-none absolute -translate-x-1/2 -translate-y-full z-20 rounded-2xl bg-white border border-[#e5e7e2] text-[#181c1a] px-3.5 py-2 shadow-[0_10px_28px_rgba(24,28,26,0.12)] text-[11px] space-y-0.5 whitespace-nowrap"
                               >
-                                <p className="font-semibold text-white truncate">
+                                <p className="font-semibold text-[#181c1a]">
                                   {hoveredBarDomain.name}
                                 </p>
-                                <p className="text-[#66a1e9]">
-                                  Emails: {hoveredBarDomain.mailbox_count ?? 0} /{" "}
-                                  {hoveredBarDomain.max_users ?? 10}
-                                </p>
-                                <p className="text-emerald-300">
-                                  Storage:{" "}
-                                  {((hoveredBarDomain.allocated_quota_mb || 0) / 1024).toFixed(1)} /{" "}
-                                  {((hoveredBarDomain.storage_limit_mb || 10240) / 1024).toFixed(1)} GB
-                                </p>
-                                <p className="text-white/70 text-[10px]">
-                                  DNS: {hoveredBarDomain.is_verified ? "Verified" : "Pending"}
-                                </p>
+                                {hoveredBar.metric === "emails" ? (
+                                  <p className="text-[#2a7de1] font-semibold">
+                                    Emails: {hoveredBarDomain.mailbox_count ?? 0} /{" "}
+                                    {hoveredBarDomain.max_users ?? 10}
+                                  </p>
+                                ) : (
+                                  <p className="text-[#046638] font-semibold">
+                                    Storage:{" "}
+                                    {((hoveredBarDomain.allocated_quota_mb || 0) / 1024).toFixed(1)} /{" "}
+                                    {((hoveredBarDomain.storage_limit_mb || 10240) / 1024).toFixed(1)} GB
+                                  </p>
+                                )}
                               </div>
                             )}
                             <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-40 overflow-visible">
@@ -882,8 +919,8 @@ export default function OwnerWorkspace() {
                               {domains.map((d, i) => {
                                 const count = d.mailbox_count ?? 0;
                                 const gb = (d.allocated_quota_mb || 0) / 1024;
-                                const mailH = count > 0 ? Math.max(6, (count / maxMail) * (chartH - 46)) : 2;
-                                const gbH = gb > 0 ? Math.max(6, (gb / maxGb) * (chartH - 46)) : 2;
+                                const mailH = count > 0 ? Math.max(6, (count / maxMail) * (chartH - 46)) : 3;
+                                const gbH = gb > 0 ? Math.max(6, (gb / maxGb) * (chartH - 46)) : 3;
                                 const barW = Math.min(22, stepX * 0.24);
                                 const gap = 4;
                                 const center = stepX * i + stepX / 2;
@@ -891,30 +928,36 @@ export default function OwnerWorkspace() {
                                 const gbX = center + gap / 2;
                                 const mailY = chartH - 20 - mailH;
                                 const gbY = chartH - 20 - gbH;
-                                const isHovered = hoveredBarIdx === i;
+                                const isEmailHovered =
+                                  hoveredBar?.id === d.id && hoveredBar.metric === "emails";
+                                const isStorageHovered =
+                                  hoveredBar?.id === d.id && hoveredBar.metric === "storage";
 
                                 return (
-                                  <g
-                                    key={`grp-${d.id}`}
-                                    className="cursor-pointer"
-                                    onMouseEnter={() => setHoveredBarIdx(i)}
-                                    onMouseLeave={() => setHoveredBarIdx(null)}
-                                  >
-                                    <rect
-                                      x={stepX * i + 4}
-                                      y={6}
-                                      width={Math.max(20, stepX - 8)}
-                                      height={chartH - 22}
-                                      rx="10"
-                                      fill={isHovered ? "#f2f3ef" : "transparent"}
-                                    />
+                                  <g key={`grp-${d.id}`}>
                                     <rect
                                       x={mailX}
                                       y={mailY}
                                       width={barW}
                                       height={mailH}
                                       rx="5"
-                                      fill="#2a7de1"
+                                      fill={isEmailHovered ? "#1e64c2" : "#2a7de1"}
+                                      fillOpacity={
+                                        hoveredBar && !isEmailHovered ? 0.45 : 1
+                                      }
+                                      className="cursor-pointer transition-all duration-150"
+                                      onMouseMove={(e) => {
+                                        const rect =
+                                          e.currentTarget.ownerSVGElement?.parentElement?.getBoundingClientRect();
+                                        if (!rect) return;
+                                        setHoveredBar({
+                                          id: d.id,
+                                          metric: "emails",
+                                          x: e.clientX - rect.left,
+                                          y: e.clientY - rect.top,
+                                        });
+                                      }}
+                                      onMouseLeave={() => setHoveredBar(null)}
                                     />
                                     <text
                                       x={mailX + barW / 2}
@@ -923,6 +966,7 @@ export default function OwnerWorkspace() {
                                       fontSize="8.5"
                                       fontWeight="600"
                                       fill="#2a7de1"
+                                      className="pointer-events-none"
                                     >
                                       {count}
                                     </text>
@@ -934,6 +978,22 @@ export default function OwnerWorkspace() {
                                       height={gbH}
                                       rx="5"
                                       fill="#046638"
+                                      fillOpacity={
+                                        hoveredBar && !isStorageHovered ? 0.45 : 1
+                                      }
+                                      className="cursor-pointer transition-all duration-150"
+                                      onMouseMove={(e) => {
+                                        const rect =
+                                          e.currentTarget.ownerSVGElement?.parentElement?.getBoundingClientRect();
+                                        if (!rect) return;
+                                        setHoveredBar({
+                                          id: d.id,
+                                          metric: "storage",
+                                          x: e.clientX - rect.left,
+                                          y: e.clientY - rect.top,
+                                        });
+                                      }}
+                                      onMouseLeave={() => setHoveredBar(null)}
                                     />
                                     <text
                                       x={gbX + barW / 2}
@@ -942,6 +1002,7 @@ export default function OwnerWorkspace() {
                                       fontSize="8.5"
                                       fontWeight="600"
                                       fill="#046638"
+                                      className="pointer-events-none"
                                     >
                                       {gb.toFixed(1)}G
                                     </text>
@@ -952,6 +1013,7 @@ export default function OwnerWorkspace() {
                                       textAnchor="middle"
                                       fontSize="9"
                                       fill="#5a655e"
+                                      className="pointer-events-none"
                                     >
                                       {d.name.length > 14
                                         ? `${d.name.slice(0, 12)}..`

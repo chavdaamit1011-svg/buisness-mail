@@ -43,6 +43,7 @@ interface DomainRow {
   name: string;
   is_verified: boolean;
   storage_limit_mb?: number;
+  max_users?: number;
   mailbox_count?: number;
   allocated_quota_mb?: number;
   created_at: string;
@@ -876,7 +877,7 @@ export default function AdminWorkspace({
                             {d.name}
                           </span>
                           <span className="px-2 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-[11px] font-medium">
-                            {d.mailbox_count ?? 0} mailboxes
+                            {d.mailbox_count ?? 0} / {d.max_users ?? 10} emails
                           </span>
                           <span className="px-2 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] text-[11px] font-medium">
                             {((d.allocated_quota_mb || 0) / 1024).toFixed(1)} /{" "}

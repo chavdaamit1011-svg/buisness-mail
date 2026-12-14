@@ -83,8 +83,12 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
-    const domainRes = await query<{ id: number; storage_limit_mb: number }>(
-      "SELECT id, COALESCE(storage_limit_mb, 10240) AS storage_limit_mb FROM virtual_domains WHERE name = $1",
+    const domainRes = await query<{
+      id: number;
+      storage_limit_mb: number;
+      max_users: number;
+    }>(
+      "SELECT id, COALESCE(storage_limit_mb, 10240) AS storage_limit_mb, COALESCE(max_users, 10) AS max_users FROM virtual_domains WHERE name = $1",
       [domainName]
     );
 
@@ -98,13 +102,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const requestedQuotaMb = Math.max(100, Number(quotaMb || 5120));
-    const usageRes = await query<{ used_mb: number }>(
-      "SELECT COALESCE(SUM(quota_mb), 0)::int AS used_mb FROM virtual_users WHERE domain_id = $1",
+    const requestedQuotaMb = Math.max(100, Number(quotaMb || 1024));
+    const usageRes = await query<{ user_count: number; used_mb: number }>(
+      "SELECT COUNT(*)::int AS user_count, COALESCE(SUM(quota_mb), 0)::int AS used_mb FROM virtual_users WHERE domain_id = $1",
       [domainRes.rows[0].id]
     );
+    const currentUserCount = usageRes.rows[0]?.user_count || 0;
+    const maxUsers = domainRes.rows[0].max_users || 10;
     const usedMb = usageRes.rows[0]?.used_mb || 0;
     const limitMb = domainRes.rows[0].storage_limit_mb || 10240;
+
+    if (currentUserCount >= maxUsers) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Mailbox limit reached for '${domainName}' (${currentUserCount}/${maxUsers} emails created). Ask OneBox Owner to increase the email limit.`,
+        },
+        { status: 400 }
+      );
+    }
 
     if (usedMb + requestedQuotaMb > limitMb) {
       return NextResponse.json(

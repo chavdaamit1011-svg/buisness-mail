@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { requireAdmin } from "@/lib/services/auth.service";
+import { requireAdmin, requireOwner } from "@/lib/services/auth.service";
 import { syncStalwartDomain } from "@/lib/services/stalwart.service";
 
 export async function GET(req: NextRequest) {
@@ -54,10 +54,16 @@ export async function GET(req: NextRequest) {
       ).catch(() => null);
     }
 
-    const res = await query(
-      "SELECT id, name, is_verified, is_default_signup, created_at FROM virtual_domains ORDER BY id DESC"
-    );
-    return NextResponse.json({ ok: true, domains: res.rows });
+    const res =
+      auth.role === "owner"
+        ? await query(
+            "SELECT id, name, is_verified, is_default_signup, created_at FROM virtual_domains ORDER BY id DESC"
+          )
+        : await query(
+            "SELECT id, name, is_verified, is_default_signup, created_at FROM virtual_domains WHERE name = $1 ORDER BY id DESC",
+            [auth.domain]
+          );
+    return NextResponse.json({ ok: true, role: auth.role, domains: res.rows });
   } catch (err) {
     return NextResponse.json(
       {
@@ -70,7 +76,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAdmin(req);
+  const auth = requireOwner(req);
   if (!auth.ok) return auth.response;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
@@ -127,7 +133,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const auth = requireAdmin(req);
+  const auth = requireOwner(req);
   if (!auth.ok) return auth.response;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(

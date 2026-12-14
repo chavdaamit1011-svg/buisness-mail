@@ -94,10 +94,10 @@ export default function TopBar({
   const otherAccounts = accounts.filter(
     (a) => a.email.toLowerCase() !== (loggedInEmail || "").toLowerCase()
   );
-  const activeRoleLabel = isAdmin
-    ? "Super Admin"
-    : isOwner
-    ? "Domain Owner"
+  const activeRoleLabel = isOwner
+    ? "OneBox Owner"
+    : isAdmin
+    ? "Domain Admin"
     : "Business";
   const [showFilters, setShowFilters] = React.useState(false);
 
@@ -211,28 +211,28 @@ export default function TopBar({
 
       {/* Right: Admin/Owner + Settings + Profile Avatar (with Multi-Account Switcher) */}
       <div className="flex items-center gap-1.5 sm:gap-2">
-        {isAdmin ? (
-          <Tooltip content="Open Admin Portal (Domains, DNS & Mailboxes)" side="bottom">
+        {isOwner ? (
+          <Tooltip content="Open OneBox Owner Portal (Domains, DNS & Mailboxes)" side="bottom">
             <motion.div {...hoverScaleProps}>
               <Link
-                href="/admin"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#4a007e]/40 hover:text-[#4a007e] transition-colors"
+                href="/owner"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#2a7de1]/40 hover:text-[#2a7de1] transition-colors"
               >
-                <Shield className="w-3.5 h-3.5 text-[#4a007e]" />
-                <span>Admin</span>
+                <Shield className="w-3.5 h-3.5 text-[#2a7de1]" />
+                <span>Owner</span>
               </Link>
             </motion.div>
           </Tooltip>
         ) : (
-          isOwner && (
-            <Tooltip content="Open Domain Owner Panel (Team Mailboxes & DNS)" side="bottom">
+          isAdmin && (
+            <Tooltip content="Open Domain Admin Portal (Mailboxes & DNS)" side="bottom">
               <motion.div {...hoverScaleProps}>
                 <Link
-                  href="/owner"
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#2a7de1]/40 hover:text-[#2a7de1] transition-colors"
+                  href="/admin"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#4a007e]/40 hover:text-[#4a007e] transition-colors"
                 >
-                  <Shield className="w-3.5 h-3.5 text-[#2a7de1]" />
-                  <span>Owner Panel</span>
+                  <Shield className="w-3.5 h-3.5 text-[#4a007e]" />
+                  <span>Admin</span>
                 </Link>
               </motion.div>
             </Tooltip>

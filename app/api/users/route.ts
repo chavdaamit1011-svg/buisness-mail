@@ -19,12 +19,22 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const res = await query(
-      `SELECT u.id, u.email, u.display_name, u.quota_mb, u.is_active, u.role, d.name AS domain_name, u.created_at
-       FROM virtual_users u
-       JOIN virtual_domains d ON d.id = u.domain_id
-       ORDER BY u.id DESC`
-    );
+    const res =
+      auth.role === "owner"
+        ? await query(
+            `SELECT u.id, u.email, u.display_name, u.quota_mb, u.is_active, u.role, d.name AS domain_name, u.created_at
+             FROM virtual_users u
+             JOIN virtual_domains d ON d.id = u.domain_id
+             ORDER BY u.id DESC`
+          )
+        : await query(
+            `SELECT u.id, u.email, u.display_name, u.quota_mb, u.is_active, u.role, d.name AS domain_name, u.created_at
+             FROM virtual_users u
+             JOIN virtual_domains d ON d.id = u.domain_id
+             WHERE d.name = $1
+             ORDER BY u.id DESC`,
+            [auth.domain]
+          );
     return NextResponse.json({
       ok: true,
       stalwartApiConfigured: isStalwartApiConfigured(),
@@ -66,6 +76,12 @@ export async function POST(req: NextRequest) {
     }
 
     const domainName = cleanEmail.split("@")[1];
+    if (auth.role === "admin" && domainName !== auth.domain) {
+      return NextResponse.json(
+        { ok: false, error: `Forbidden: You can only create mailboxes under @${auth.domain}.` },
+        { status: 403 }
+      );
+    }
     const domainRes = await query<{ id: number }>(
       "SELECT id FROM virtual_domains WHERE name = $1",
       [domainName]
@@ -92,7 +108,11 @@ export async function POST(req: NextRequest) {
         passwordHash,
         displayName || cleanEmail.split("@")[0],
         Number(quotaMb || 5120),
-        role === "admin" ? "admin" : role === "owner" ? "owner" : "user",
+        auth.role === "owner" && role === "owner"
+          ? "owner"
+          : role === "admin"
+          ? "admin"
+          : "user",
       ]
     );
 
@@ -142,6 +162,22 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
+    if (auth.role === "admin") {
+      const targetCheck = await query<{ domain_name: string }>(
+        `SELECT d.name AS domain_name
+         FROM virtual_users u
+         JOIN virtual_domains d ON d.id = u.domain_id
+         WHERE u.id = $1`,
+        [Number(id)]
+      );
+      if (targetCheck.rows[0]?.domain_name !== auth.domain) {
+        return NextResponse.json(
+          { ok: false, error: "Forbidden: User belongs to another domain." },
+          { status: 403 }
+        );
+      }
+    }
+
     let stalwartSynced = false;
 
     if (typeof newPassword === "string" && newPassword.length > 0) {
@@ -169,7 +205,7 @@ export async function PATCH(req: NextRequest) {
       ]);
     }
 
-    if (role === "admin" || role === "owner" || role === "user") {
+    if (role === "admin" || (auth.role === "owner" && role === "owner") || role === "user") {
       await query("UPDATE virtual_users SET role = $1 WHERE id = $2", [
         role,
         Number(id),
@@ -205,6 +241,22 @@ export async function DELETE(req: NextRequest) {
         { ok: false, error: "User id is required." },
         { status: 400 }
       );
+    }
+
+    if (auth.role === "admin") {
+      const targetCheck = await query<{ domain_name: string }>(
+        `SELECT d.name AS domain_name
+         FROM virtual_users u
+         JOIN virtual_domains d ON d.id = u.domain_id
+         WHERE u.id = $1`,
+        [Number(id)]
+      );
+      if (targetCheck.rows[0]?.domain_name !== auth.domain) {
+        return NextResponse.json(
+          { ok: false, error: "Forbidden: User belongs to another domain." },
+          { status: 403 }
+        );
+      }
     }
 
     await query("DELETE FROM virtual_users WHERE id = $1", [Number(id)]);

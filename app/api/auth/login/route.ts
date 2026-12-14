@@ -37,8 +37,10 @@ export async function POST(req: NextRequest) {
     let userId = 0;
     let displayName: string | null = cleanEmail.split("@")[0];
     let role: "admin" | "owner" | "user" =
-      cleanEmail.startsWith("admin@") || isAdminEmail(cleanEmail)
+      cleanEmail.startsWith("admin@")
         ? "admin"
+        : isAdminEmail(cleanEmail)
+        ? "owner"
         : "user";
 
     // 2. Fallback / metadata lookup in PostgreSQL virtual_users if configured
@@ -77,7 +79,7 @@ export async function POST(req: NextRequest) {
         userId = dbUser.id;
         displayName = dbUser.display_name || displayName;
         role = isAdminEmail(cleanEmail)
-          ? "admin"
+          ? "owner"
           : dbUser.role === "owner"
           ? "owner"
           : dbUser.role === "admin"

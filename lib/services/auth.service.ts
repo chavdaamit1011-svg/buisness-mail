@@ -94,10 +94,10 @@ export function getStoredAccounts(
     try {
       const decoded = verifyAuthToken(token);
       const effectiveRole: UserRole =
-        decoded.role === "admin" || isAdminEmail(decoded.email)
-          ? "admin"
-          : decoded.role === "owner"
+        decoded.role === "owner" || isAdminEmail(decoded.email)
           ? "owner"
+          : decoded.role === "admin"
+          ? "admin"
           : "user";
       result.push({ email: decoded.email || email, role: effectiveRole, token });
     } catch {
@@ -128,10 +128,10 @@ export function getSessionFromRequest(
       ? decryptMailSecret(decoded.encryptedPass)
       : "";
     const effectiveRole: UserRole =
-      decoded.role === "admin" || isAdminEmail(decoded.email)
-        ? "admin"
-        : decoded.role === "owner"
+      decoded.role === "owner" || isAdminEmail(decoded.email)
         ? "owner"
+        : decoded.role === "admin"
+        ? "admin"
         : "user";
     return {
       email: decoded.email,
@@ -143,11 +143,11 @@ export function getSessionFromRequest(
   }
 }
 
-export function requireAdmin(
+export function requireOwner(
   req: NextRequest
-): { ok: true; email: string } | { ok: false; response: NextResponse } {
+): { ok: true; email: string; role: "owner" } | { ok: false; response: NextResponse } {
   if (isAdminRequest(req.headers.get("authorization"))) {
-    return { ok: true, email: "api-key-admin" };
+    return { ok: true, email: "api-key-owner", role: "owner" };
   }
   const session = getSessionFromRequest(req);
   if (!session) {
@@ -159,16 +159,47 @@ export function requireAdmin(
       ),
     };
   }
-  if (session.role !== "admin") {
+  if (session.role !== "owner") {
     return {
       ok: false,
       response: NextResponse.json(
-        { ok: false, error: "Forbidden: Admin privileges required." },
+        { ok: false, error: "Forbidden: OneBox Owner privileges required." },
         { status: 403 }
       ),
     };
   }
-  return { ok: true, email: session.email };
+  return { ok: true, email: session.email, role: "owner" };
+}
+
+export function requireAdmin(
+  req: NextRequest
+):
+  | { ok: true; email: string; role: "admin" | "owner"; domain: string }
+  | { ok: false; response: NextResponse } {
+  if (isAdminRequest(req.headers.get("authorization"))) {
+    return { ok: true, email: "api-key-owner", role: "owner", domain: "" };
+  }
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { ok: false, error: "Authentication required." },
+        { status: 401 }
+      ),
+    };
+  }
+  if (session.role !== "admin" && session.role !== "owner") {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { ok: false, error: "Forbidden: Domain Admin privileges required." },
+        { status: 403 }
+      ),
+    };
+  }
+  const domain = session.email.split("@")[1]?.toLowerCase() || "";
+  return { ok: true, email: session.email, role: session.role, domain };
 }
 
 export function requireOwnerOrAdmin(
@@ -207,7 +238,7 @@ export function isAdminRequest(authHeader: string | null): boolean {
   if (token === adminKey) return true;
   try {
     const decoded = verifyAuthToken(token);
-    return decoded.role === "admin";
+    return decoded.role === "owner" || decoded.role === "admin";
   } catch {
     return false;
   }

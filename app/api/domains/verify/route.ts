@@ -15,6 +15,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (auth.role === "admin" && domain.trim().toLowerCase() !== auth.domain) {
+      return NextResponse.json(
+        { ok: false, error: "Forbidden: You can only verify your own domain." },
+        { status: 403 }
+      );
+    }
+
     const status = await verifyDomainDns(domain, selector || "mail");
     const allValid = status.mx.valid && status.spf.valid && status.dmarc.valid;
 

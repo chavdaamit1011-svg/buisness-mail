@@ -19,9 +19,11 @@ import {
   LayoutDashboard,
   Users,
   KeyRound,
-  Building2,
+  Copy,
+  Check,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
+import CustomSelect from "./ui/CustomSelect";
 import Tooltip from "./ui/Tooltip";
 import {
   hoverScaleProps,
@@ -87,15 +89,20 @@ export default function OwnerWorkspace() {
   const [authChecking, setAuthChecking] = useState(true);
   const [authorized, setAuthorized] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState("");
-  const [domainName, setDomainName] = useState("");
-  const [domainInfo, setDomainInfo] = useState<OwnerDomain | null>(null);
+  const [domains, setDomains] = useState<OwnerDomain[]>([]);
+  const [newDomain, setNewDomain] = useState("");
+  const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
+  const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
+  const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
+  const [smtpHost, setSmtpHost] = useState("mail.kalpitevolution.in");
   const [users, setUsers] = useState<OwnerUserRow[]>([]);
   const [reports, setReports] = useState<OwnerReportRow[]>([]);
   const [dnsResult, setDnsResult] = useState<DnsResult | null>(null);
 
-  const [newUsername, setNewUsername] = useState("");
+  const [newEmail, setNewEmail] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<"user" | "admin" | "owner">("user");
   const [showNewPass, setShowNewPass] = useState(false);
 
   const [resetUser, setResetUser] = useState<OwnerUserRow | null>(null);
@@ -115,7 +122,7 @@ export default function OwnerWorkspace() {
       const sessionData = sessionRes.ok ? await sessionRes.json() : null;
       const role = sessionData?.user?.role;
 
-      if (!sessionData?.authenticated || (role !== "owner" && role !== "admin")) {
+      if (!sessionData?.authenticated || role !== "owner") {
         setAuthorized(false);
         setAuthChecking(false);
         setBusy(false);
@@ -126,18 +133,51 @@ export default function OwnerWorkspace() {
       setOwnerEmail(sessionData.user.email || "");
       setAuthChecking(false);
 
-      const res = await fetch("/api/owner/overview");
-      const data = await res.json();
-      if (res.ok && data?.ok) {
-        setDomainName(data.domainName || "");
-        setDomainInfo(data.domain || null);
-        setUsers(Array.isArray(data.users) ? data.users : []);
-        setReports(Array.isArray(data.reports) ? data.reports : []);
-      } else {
-        setNotice({
-          type: "err",
-          text: data?.error || "Failed to load owner workspace.",
-        });
+      const [hRes, dRes, uRes, rRes] = await Promise.all([
+        fetch("/api/health"),
+        fetch("/api/domains"),
+        fetch("/api/users"),
+        fetch("/api/admin/reports"),
+      ]);
+
+      if (hRes.ok) {
+        const h = await hRes.json();
+        if (h?.services?.smtpHost && h.services.smtpHost !== "localhost") {
+          setSmtpHost(h.services.smtpHost);
+        }
+      }
+      if (dRes.ok) {
+        const dData = await dRes.json();
+        setDomains(Array.isArray(dData.domains) ? dData.domains : []);
+      }
+      if (uRes.ok) {
+        const uData = await uRes.json();
+        setUsers(Array.isArray(uData.users) ? uData.users : []);
+      }
+      if (rRes.ok) {
+        const rData = await rRes.json();
+        const mappedReports: OwnerReportRow[] = Array.isArray(rData.reports)
+          ? rData.reports.map(
+              (r: {
+                id: string | number;
+                type?: string;
+                sender?: string;
+                recipient?: string;
+                subject?: string;
+                snippet?: string;
+                timestamp?: string;
+              }) => ({
+                id: typeof r.id === "number" ? r.id : Math.random(),
+                report_type: r.type || "spam",
+                reported_sender: r.sender || "",
+                reported_by: r.recipient || "",
+                subject: r.subject || null,
+                snippet: r.snippet || null,
+                created_at: r.timestamp || "",
+              })
+            )
+          : [];
+        setReports(mappedReports);
       }
     } catch {
       setNotice({ type: "err", text: "Network error loading owner panel." });
@@ -154,48 +194,80 @@ export default function OwnerWorkspace() {
     return () => clearTimeout(t);
   }, [loadOwnerData]);
 
-  const handleVerifyDns = async () => {
+  const handleAddDomain = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDomain.trim()) return;
     setBusy(true);
     setNotice(null);
     try {
-      const res = await fetch("/api/owner/overview", {
+      const res = await fetch("/api/domains", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ name: newDomain.trim() }),
       });
       const data = await res.json();
-      if (res.ok && data?.ok) {
-        setDnsResult(data.dns);
-        setDomainInfo((prev) =>
-          prev ? { ...prev, is_verified: Boolean(data.verified) } : prev
-        );
-        setNotice({
-          type: data.verified ? "ok" : "err",
-          text: data.verified
-            ? `DNS verified for ${domainName}!`
-            : `Some DNS records for ${domainName} are still propagating.`,
-        });
+      if (!res.ok || !data?.ok) {
+        setNotice({ type: "err", text: data?.error || "Failed to add domain." });
       } else {
-        setNotice({ type: "err", text: data?.error || "DNS check failed." });
+        setNewDomain("");
+        setNotice({
+          type: "ok",
+          text: data.stalwartSynced
+            ? `Domain '${data.domain.name}' added & synced to Stalwart.`
+            : `Domain '${data.domain.name}' added to PostgreSQL.`,
+        });
+        await loadOwnerData();
       }
     } finally {
       setBusy(false);
     }
   };
 
+  const handleVerifyDns = async (targetDomain: string) => {
+    setVerifyingDomain(targetDomain);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/domains/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domain: targetDomain }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.ok) {
+        setDnsResult(data.dns);
+        setDomains((prev) =>
+          prev.map((d) =>
+            d.name === targetDomain ? { ...d, is_verified: Boolean(data.verified) } : d
+          )
+        );
+        setNotice({
+          type: data.verified ? "ok" : "err",
+          text: data.verified
+            ? `DNS verified for ${targetDomain}!`
+            : `Some DNS records for ${targetDomain} are still propagating.`,
+        });
+      } else {
+        setNotice({ type: "err", text: data?.error || "DNS check failed." });
+      }
+    } finally {
+      setVerifyingDomain(null);
+    }
+  };
+
   const handleCreateMailbox = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUsername.trim() || newPassword.length < 6) return;
+    if (!newEmail.trim() || newPassword.length < 6) return;
     setBusy(true);
     setNotice(null);
     try {
-      const res = await fetch("/api/owner/users", {
+      const res = await fetch("/api/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          localPart: newUsername.trim(),
+          email: newEmail.trim(),
           displayName: newDisplayName.trim(),
           password: newPassword,
+          role: newRole,
         }),
       });
       const data = await res.json();
@@ -206,12 +278,13 @@ export default function OwnerWorkspace() {
         });
       } else {
         setUsers((prev) => [data.user, ...prev]);
-        setNewUsername("");
+        setNewEmail("");
         setNewDisplayName("");
         setNewPassword("");
+        setNewRole("user");
         setNotice({
           type: "ok",
-          text: `Created mailbox ${data.user.email} live!`,
+          text: `Created mailbox ${data.user.email} (${data.user.role}) live!`,
         });
       }
     } finally {
@@ -225,11 +298,12 @@ export default function OwnerWorkspace() {
     setBusy(true);
     setNotice(null);
     try {
-      const res = await fetch("/api/owner/users", {
+      const res = await fetch("/api/users", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: resetUser.id,
+          email: resetUser.email,
           newPassword: resetPassword,
         }),
       });
@@ -256,10 +330,10 @@ export default function OwnerWorkspace() {
     setBusy(true);
     setNotice(null);
     try {
-      const res = await fetch("/api/owner/users", {
+      const res = await fetch("/api/users", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: u.id }),
+        body: JSON.stringify({ id: u.id, email: u.email }),
       });
       const data = await res.json();
       if (!res.ok || !data?.ok) {
@@ -324,15 +398,9 @@ export default function OwnerWorkspace() {
         <div className="flex items-center gap-3">
           <BrandLogo size="sm" />
           <div className="hidden sm:block pl-2 border-l border-[#e5e7e2]">
-            <p className="text-xs font-semibold text-[#181c1a]">Owner Panel</p>
-            <p className="text-[11px] text-[#5a655e]">Team Mailboxes &amp; DNS</p>
+            <p className="text-xs font-semibold text-[#181c1a]">OneBox Owner</p>
+            <p className="text-[11px] text-[#5a655e]">Domains, DNS &amp; Admins</p>
           </div>
-          {domainName && (
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#2a7de1]/8 text-[#2a7de1] border border-[#2a7de1]/15">
-              <Building2 className="w-3.5 h-3.5" />
-              {domainName}
-            </span>
-          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -362,7 +430,7 @@ export default function OwnerWorkspace() {
           <div className="bg-white rounded-3xl border border-[#e5e7e2] p-3 space-y-1 shadow-xs">
             <div className="px-3 py-2 mb-1 border-b border-[#f2f3ef]">
               <p className="text-[11px] font-semibold text-[#5a655e] uppercase tracking-wider">
-                Domain Owner
+                OneBox Owner
               </p>
               <p className="text-xs font-medium text-[#181c1a] truncate mt-0.5">
                 {ownerEmail}
@@ -435,22 +503,17 @@ export default function OwnerWorkspace() {
               >
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5">
-                    <p className="text-xs text-[#5a655e]">Your Domain</p>
-                    <p className="text-lg font-semibold text-[#181c1a] mt-1 truncate">
-                      {domainName || "—"}
+                    <p className="text-xs text-[#5a655e]">Registered Domains</p>
+                    <p className="text-2xl font-semibold text-[#181c1a] mt-1">
+                      {domains.length}
                     </p>
-                    <p className="text-[11px] mt-2 inline-flex items-center gap-1 font-medium text-[#046638]">
-                      {domainInfo?.is_verified ? (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5" /> DNS Verified
-                        </>
-                      ) : (
-                        <>
-                          <XCircle className="w-3.5 h-3.5 text-[#4a007e]" />{" "}
-                          <span className="text-[#4a007e]">Pending DNS Check</span>
-                        </>
-                      )}
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => router.push("/owner/dns")}
+                      className="text-[11px] text-[#2a7de1] font-medium mt-2 hover:underline cursor-pointer"
+                    >
+                      Manage domains &amp; DNS →
+                    </button>
                   </div>
 
                   <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5">
@@ -497,33 +560,28 @@ export default function OwnerWorkspace() {
                   <div className="flex items-center gap-2">
                     <UserPlus className="w-4 h-4 text-[#2a7de1]" />
                     <h2 className="text-sm font-semibold text-[#181c1a]">
-                      Create Team Mailbox (@{domainName})
+                      Create Mailbox or Assign Domain Admin
                     </h2>
                   </div>
 
                   <form
                     onSubmit={handleCreateMailbox}
-                    className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+                    className="grid grid-cols-1 sm:grid-cols-4 gap-3"
                   >
-                    <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] px-3 focus-within:border-[#2a7de1] focus-within:bg-white">
-                      <input
-                        type="text"
-                        required
-                        value={newUsername}
-                        onChange={(e) => setNewUsername(e.target.value)}
-                        placeholder="sales"
-                        className="w-full py-2.5 text-xs bg-transparent focus:outline-none text-[#181c1a]"
-                      />
-                      <span className="text-[11px] text-[#5a655e] shrink-0">
-                        @{domainName}
-                      </span>
-                    </div>
+                    <input
+                      type="email"
+                      required
+                      value={newEmail}
+                      onChange={(e) => setNewEmail(e.target.value)}
+                      placeholder="admin@jalpari.co.in"
+                      className="px-3.5 py-2.5 text-xs rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] focus:border-[#2a7de1] focus:bg-white focus:outline-none text-[#181c1a]"
+                    />
 
                     <input
                       type="text"
                       value={newDisplayName}
                       onChange={(e) => setNewDisplayName(e.target.value)}
-                      placeholder="Display name (e.g. Sales Team)"
+                      placeholder="Display name"
                       className="px-3.5 py-2.5 text-xs rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] focus:border-[#2a7de1] focus:bg-white focus:outline-none"
                     />
 
@@ -550,7 +608,18 @@ export default function OwnerWorkspace() {
                       </button>
                     </div>
 
-                    <div className="sm:col-span-3 flex justify-end">
+                    <CustomSelect<"user" | "admin" | "owner">
+                      value={newRole}
+                      onChange={setNewRole}
+                      options={[
+                        { value: "user", label: "User" },
+                        { value: "admin", label: "Domain Admin" },
+                        { value: "owner", label: "OneBox Owner" },
+                      ]}
+                      className="w-full"
+                    />
+
+                    <div className="sm:col-span-4 flex justify-end">
                       <button
                         type="submit"
                         disabled={busy}
@@ -568,7 +637,7 @@ export default function OwnerWorkspace() {
                   </h3>
                   {users.length === 0 ? (
                     <p className="text-xs text-[#5a655e] py-4">
-                      No mailboxes found under {domainName}.
+                      No mailboxes found yet.
                     </p>
                   ) : (
                     <div className="divide-y divide-[#f2f3ef]">
@@ -638,24 +707,146 @@ export default function OwnerWorkspace() {
                 exit="exit"
                 className="bg-white rounded-3xl border border-[#e5e7e2] p-5 sm:p-6 space-y-4"
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-semibold text-[#181c1a]">
-                      Domain & Live DNS Status
-                    </h2>
-                    <p className="text-xs text-[#5a655e]">
-                      Managed domain: <strong>{domainName}</strong>
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleVerifyDns()}
-                    disabled={busy}
-                    className="px-4 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
-                  >
-                    Verify Live DNS
-                  </button>
+                <div className="flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-[#2a7de1]" />
+                  <h2 className="text-sm font-semibold text-[#181c1a]">
+                    Virtual Domains &amp; Live DNS Verification
+                  </h2>
                 </div>
+
+                <form onSubmit={handleAddDomain} className="flex gap-2 max-w-xl">
+                  <input
+                    type="text"
+                    required
+                    value={newDomain}
+                    onChange={(e) => setNewDomain(e.target.value)}
+                    placeholder="kalpitevolution.in"
+                    className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
+                  >
+                    Add Domain
+                  </button>
+                </form>
+
+                <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl">
+                  {domains.length === 0 ? (
+                    <p className="p-5 text-xs text-[#5a655e]">
+                      No domains registered yet. Add a domain above.
+                    </p>
+                  ) : (
+                    domains.map((d) => (
+                      <div
+                        key={d.id}
+                        className="px-4 py-3 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          {d.is_verified ? (
+                            <CheckCircle2 className="w-4 h-4 text-[#046638]" />
+                          ) : (
+                            <XCircle className="w-4 h-4 text-[#4a007e]" />
+                          )}
+                          <span className="text-sm font-medium text-[#181c1a]">
+                            {d.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDnsGuideDomain((prev) =>
+                                prev === d.name ? null : d.name
+                              )
+                            }
+                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 bg-white text-xs font-medium text-[#2a7de1] cursor-pointer"
+                          >
+                            {dnsGuideDomain === d.name
+                              ? "Hide Records"
+                              : "DNS Records"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleVerifyDns(d.name)}
+                            disabled={verifyingDomain === d.name}
+                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 bg-[#f8f8f6] text-xs font-medium text-[#181c1a] cursor-pointer"
+                          >
+                            {verifyingDomain === d.name
+                              ? "Checking..."
+                              : "Verify DNS"}
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {dnsGuideDomain && (
+                  <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-[#181c1a]">
+                          Client DNS Records for {dnsGuideDomain}
+                        </p>
+                        <p className="text-[11px] text-[#5a655e]">
+                          Copy and share with the domain owner (add DKIM from Stalwart).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const txt = [
+                            `DNS Records for ${dnsGuideDomain}`,
+                            ``,
+                            `1. MX Record`,
+                            `Type: MX`,
+                            `Host / Name: @`,
+                            `Value: ${smtpHost}`,
+                            `Priority: 10`,
+                            ``,
+                            `2. SPF Record`,
+                            `Type: TXT`,
+                            `Host / Name: @`,
+                            `Value: v=spf1 mx a:${smtpHost} ip4:13.126.59.24 -all`,
+                            ``,
+                            `3. DMARC Record`,
+                            `Type: TXT`,
+                            `Host / Name: _dmarc`,
+                            `Value: v=DMARC1; p=quarantine; rua=mailto:postmaster@${dnsGuideDomain}`,
+                            ``,
+                            `4. DKIM Record`,
+                            `Type: TXT`,
+                            `Host / Name: <selector>._domainkey`,
+                            `Value: <Paste v=DKIM1; ... from Stalwart>`,
+                          ].join("\n");
+                          void navigator.clipboard.writeText(txt);
+                          setCopiedDnsDomain(dnsGuideDomain);
+                          setTimeout(() => setCopiedDnsDomain(null), 2500);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
+                      >
+                        {copiedDnsDomain === dnsGuideDomain ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" /> Copy Records
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <pre className="p-3 rounded-xl bg-white border border-[#e5e7e2] text-[11px] text-[#181c1a] overflow-x-auto leading-relaxed">
+{`1. MX    | Host: @       | Value: ${smtpHost} (Priority: 10)
+2. SPF   | Host: @       | Value: v=spf1 mx a:${smtpHost} ip4:13.126.59.24 -all
+3. DMARC | Host: _dmarc  | Value: v=DMARC1; p=quarantine; rua=mailto:postmaster@${dnsGuideDomain}
+4. DKIM  | Host: <selector>._domainkey | Value: <Paste from Stalwart>`}
+                    </pre>
+                  </div>
+                )}
 
                 {dnsResult && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
@@ -742,11 +933,11 @@ export default function OwnerWorkspace() {
                 className="bg-white rounded-3xl border border-[#e5e7e2] p-5 sm:p-6 space-y-3"
               >
                 <h2 className="text-sm font-semibold text-[#181c1a]">
-                  Spam & Phishing Reports ({domainName})
+                  Spam &amp; Phishing Reports
                 </h2>
                 {reports.length === 0 ? (
                   <p className="text-xs text-[#5a655e] py-6 text-center">
-                    No spam or phishing reports recorded for {domainName}.
+                    No spam or phishing reports recorded yet.
                   </p>
                 ) : (
                   <div className="divide-y divide-[#f2f3ef]">

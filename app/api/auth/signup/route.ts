@@ -61,40 +61,88 @@ async function resolveDefaultSignupDomain(): Promise<{
 export async function GET(req: NextRequest) {
   try {
     const domain = await resolveDefaultSignupDomain();
-    const rawUser = req.nextUrl.searchParams.get("username") || "";
-    const cleanUser = rawUser.trim().toLowerCase().replace(/[^a-z0-9.]/g, "");
+    const rawUser = (req.nextUrl.searchParams.get("username") || "").trim();
 
-    if (!cleanUser) {
+    if (!rawUser) {
       return NextResponse.json({
         ok: true,
         defaultDomain: domain.name,
+        valid: true,
         available: null,
         suggestions: [],
       });
     }
 
-    const candidateEmail = `${cleanUser}@${domain.name}`;
-    let taken = false;
-    if (isDatabaseConfigured()) {
-      const exists = await query<{ id: number }>(
-        `SELECT id FROM virtual_users WHERE email = $1 LIMIT 1`,
-        [candidateEmail]
-      );
-      taken = Boolean(exists.rowCount && exists.rowCount > 0);
+    const isValidFormat =
+      /^[a-z0-9]+(\.[a-z0-9]+)*$/.test(rawUser) &&
+      rawUser.length >= 3 &&
+      rawUser.length <= 30;
+
+    // Build clean lowercase candidate(s) for suggestions
+    const dotBase = rawUser
+      .toLowerCase()
+      .replace(/[\s_-]+/g, ".")
+      .replace(/[^a-z0-9.]/g, "")
+      .replace(/\.{2,}/g, ".")
+      .replace(/^\.+|\.+$/g, "");
+    const flatBase = dotBase.replace(/\./g, "");
+
+    const candidateList: string[] = [];
+    const pushCandidate = (val: string) => {
+      if (
+        val.length >= 3 &&
+        val.length <= 30 &&
+        /^[a-z0-9]+(\.[a-z0-9]+)*$/.test(val) &&
+        !candidateList.includes(val)
+      ) {
+        candidateList.push(val);
+      }
+    };
+
+    if (!isValidFormat) {
+      pushCandidate(flatBase);
+      pushCandidate(dotBase);
+    }
+    if (flatBase.length >= 2) {
+      pushCandidate(`${flatBase}${Math.floor(100 + Math.random() * 900)}`);
+      pushCandidate(`${flatBase}.${Math.floor(10 + Math.random() * 89)}`);
     }
 
-    const suggestions = taken
-      ? [
-          `${cleanUser}${Math.floor(100 + Math.random() * 900)}`,
-          `${cleanUser}.${Math.floor(10 + Math.random() * 89)}`,
-        ]
-      : [];
+    let taken = false;
+    let availableSuggestions: string[] = candidateList.slice(0, 2);
+
+    if (isDatabaseConfigured()) {
+      if (isValidFormat) {
+        const exists = await query<{ id: number }>(
+          `SELECT id FROM virtual_users WHERE email = $1 LIMIT 1`,
+          [`${rawUser}@${domain.name}`]
+        );
+        taken = Boolean(exists.rowCount && exists.rowCount > 0);
+      }
+
+      if ((!isValidFormat || taken) && candidateList.length > 0) {
+        const checkEmails = candidateList.map((u) => `${u}@${domain.name}`);
+        const takenRes = await query<{ email: string }>(
+          `SELECT email FROM virtual_users WHERE email = ANY($1)`,
+          [checkEmails]
+        );
+        const takenSet = new Set(takenRes.rows.map((r) => r.email));
+        availableSuggestions = candidateList
+          .filter((u) => !takenSet.has(`${u}@${domain.name}`))
+          .slice(0, 2);
+      } else if (isValidFormat && !taken) {
+        availableSuggestions = [];
+      }
+    } else if (isValidFormat) {
+      availableSuggestions = [];
+    }
 
     return NextResponse.json({
       ok: true,
       defaultDomain: domain.name,
-      available: !taken,
-      suggestions,
+      valid: isValidFormat,
+      available: isValidFormat ? !taken : false,
+      suggestions: availableSuggestions,
     });
   } catch (err) {
     return NextResponse.json(

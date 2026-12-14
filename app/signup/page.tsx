@@ -55,7 +55,7 @@ export default function SignupPage() {
   const [gender, setGender] = useState("");
 
   const [username, setUsername] = useState("");
-  const [usernameTaken, setUsernameTaken] = useState(false);
+  const [usernameIssue, setUsernameIssue] = useState("");
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [checkingUser, setCheckingUser] = useState(false);
 
@@ -118,26 +118,44 @@ export default function SignupPage() {
 
   const handleUsernameNext = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cleanUser || cleanUser.length < 3) {
-      setError(
-        "Username must be at least 3 characters (letters, numbers & periods)."
-      );
+    const raw = username.trim();
+    if (!raw) {
+      setUsernameIssue("Enter a username.");
+      setSuggestions([]);
       return;
     }
+
+    const isValidRules =
+      /^[a-z0-9]+(\.[a-z0-9]+)*$/.test(raw) &&
+      raw.length >= 3 &&
+      raw.length <= 30;
+
     setError("");
     setCheckingUser(true);
     try {
       const res = await fetch(
-        `/api/auth/signup?username=${encodeURIComponent(cleanUser)}`
+        `/api/auth/signup?username=${encodeURIComponent(raw)}`
       );
       const data = await res.json();
       if (data?.defaultDomain) setDefaultDomain(data.defaultDomain);
+
+      if (!isValidRules || data?.valid === false) {
+        setUsernameIssue(
+          raw.length < 3 || raw.length > 30
+            ? "Username must be between 3 and 30 characters."
+            : "Only lowercase letters (a-z), numbers (0-9), and periods (.) are allowed."
+        );
+        setSuggestions(Array.isArray(data?.suggestions) ? data.suggestions : []);
+        return;
+      }
+
       if (data?.available === false) {
-        setUsernameTaken(true);
+        setUsernameIssue("That username is taken. Try another.");
         setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
         return;
       }
-      setUsernameTaken(false);
+
+      setUsernameIssue("");
       setSuggestions([]);
       setStep("password");
     } catch {
@@ -424,7 +442,7 @@ export default function SignupPage() {
                       </label>
                       <div
                         className={`flex items-center rounded-xl border px-3.5 py-2.5 transition-colors ${
-                          usernameTaken
+                          usernameIssue
                             ? "border-[#4a007e] ring-2 ring-[#4a007e]/15"
                             : "border-[#e5e7e2] focus-within:border-[#003298] focus-within:ring-2 focus-within:ring-[#003298]/15"
                         }`}
@@ -436,7 +454,8 @@ export default function SignupPage() {
                           value={username}
                           onChange={(e) => {
                             setUsername(e.target.value);
-                            setUsernameTaken(false);
+                            setUsernameIssue("");
+                            setSuggestions([]);
                           }}
                           placeholder="username"
                           className="w-full text-sm text-[#181c1a] bg-transparent focus:outline-none"
@@ -446,14 +465,14 @@ export default function SignupPage() {
                         </span>
                       </div>
                       <p className="text-[11px] text-[#5a655e] mt-1.5">
-                        You can use letters, numbers &amp; periods
+                        You can use lowercase letters, numbers &amp; periods
                       </p>
 
-                      {usernameTaken && (
+                      {usernameIssue && (
                         <div className="mt-2.5 space-y-1.5">
                           <p className="text-xs font-medium text-[#4a007e] flex items-center gap-1.5">
                             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                            That username is taken. Try another.
+                            {usernameIssue}
                           </p>
                           {suggestions.length > 0 && (
                             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -464,7 +483,8 @@ export default function SignupPage() {
                                   type="button"
                                   onClick={() => {
                                     setUsername(sug);
-                                    setUsernameTaken(false);
+                                    setUsernameIssue("");
+                                    setSuggestions([]);
                                   }}
                                   className="text-[#003298] font-medium hover:underline cursor-pointer"
                                 >

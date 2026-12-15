@@ -36,6 +36,7 @@ interface ImapApiMessage {
   flagged: boolean;
   snippet: string;
   body: string;
+  bodyHtml?: string;
   accountEmail?: string;
 }
 
@@ -66,6 +67,7 @@ function mapImapMessages(
       subject: m.subject,
       snippet: m.snippet,
       body: m.body,
+      bodyHtml: m.bodyHtml,
       timestamp: m.date
         ? new Date(m.date).toLocaleString([], {
             month: "short",

@@ -42,6 +42,7 @@ export interface EmailMessage {
   subject: string;
   snippet: string;
   body: string;
+  bodyHtml?: string;
   timestamp: string;
   dateMs?: number;
   folder: FolderId;

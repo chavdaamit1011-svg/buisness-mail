@@ -134,6 +134,63 @@ function splitQuotedBody(rawBody: string): ParsedBody {
   return { main, quoted: quoted || null };
 }
 
+function EmailHtmlFrame({ html }: { html: string }) {
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [height, setHeight] = useState(260);
+
+  const srcDoc = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<base target="_blank" rel="noopener noreferrer" />
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: #181c1a;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    word-wrap: break-word;
+    overflow-x: auto;
+  }
+  img { max-width: 100%; height: auto; }
+  table { max-width: 100% !important; }
+  a { color: #2a7de1; }
+  pre, code { white-space: pre-wrap; word-break: break-word; }
+</style>
+</head>
+<body>${html}</body>
+</html>`;
+
+  const syncHeight = () => {
+    const doc = iframeRef.current?.contentDocument;
+    if (!doc) return;
+    const h = Math.max(
+      doc.body?.scrollHeight || 0,
+      doc.documentElement?.scrollHeight || 0
+    );
+    if (h > 40) setHeight(h + 12);
+  };
+
+  return (
+    <iframe
+      ref={iframeRef}
+      title="Email message content"
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      srcDoc={srcDoc}
+      onLoad={() => {
+        syncHeight();
+        setTimeout(syncHeight, 250);
+        setTimeout(syncHeight, 800);
+      }}
+      style={{ height: `${height}px` }}
+      className="w-full border-0 bg-transparent block"
+    />
+  );
+}
+
 function QuotedBlock({ text }: { text: string }) {
   const lines = text
     .split("\n")
@@ -867,8 +924,12 @@ export default function EmailDetail({
                 </div>
 
                 {/* Clean Message Body */}
-                <div className="pt-4 text-[14px] leading-relaxed text-[#181c1a] whitespace-pre-line">
-                  {main}
+                <div className="pt-4 text-[14px] leading-relaxed text-[#181c1a]">
+                  {msg.bodyHtml ? (
+                    <EmailHtmlFrame html={msg.bodyHtml} />
+                  ) : (
+                    <div className="whitespace-pre-line">{main}</div>
+                  )}
                 </div>
 
                 {/* Emoji Reaction Badges */}

@@ -1,4 +1,5 @@
 import { ImapFlow } from "imapflow";
+import { simpleParser } from "mailparser";
 
 export interface ImapCredentials {
   host?: string;
@@ -20,6 +21,17 @@ export interface FetchedMailItem {
   flagged: boolean;
   snippet: string;
   body: string;
+  bodyHtml?: string;
+}
+
+function sanitizeEmailHtml(rawHtml: string): string {
+  return rawHtml
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, "")
+    .replace(/<object[\s\S]*?>[\s\S]*?<\/object>/gi, "")
+    .replace(/<embed[\s\S]*?>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href|src)\s*=\s*(["'])\s*javascript:[\s\S]*?\2/gi, '$1=$2#$2');
 }
 
 function createImapClient(creds: ImapCredentials) {
@@ -239,8 +251,35 @@ export async function fetchImapInboxPage(
         const dateStr =
           rawDate instanceof Date ? rawDate.toISOString() : String(rawDate || "");
 
-        const rawText = msg.source ? msg.source.toString("utf8") : "";
-        const body = rawText ? extractBodyFromRaw(rawText) : "";
+        let body = "";
+        let bodyHtml: string | undefined;
+        if (msg.source) {
+          try {
+            const parsed = await simpleParser(msg.source);
+            const rawHtml = typeof parsed.html === "string" ? parsed.html : "";
+            if (rawHtml) {
+              let resolvedHtml = rawHtml;
+              if (Array.isArray(parsed.attachments)) {
+                for (const att of parsed.attachments) {
+                  const cid = att.contentId?.replace(/^<|>$/g, "");
+                  if (cid && att.content && att.contentType?.startsWith("image/")) {
+                    const dataUri = `data:${att.contentType};base64,${att.content.toString("base64")}`;
+                    resolvedHtml = resolvedHtml.split(`cid:${cid}`).join(dataUri);
+                  }
+                }
+              }
+              bodyHtml = sanitizeEmailHtml(resolvedHtml);
+            }
+            const parsedText = (parsed.text || "").trim();
+            body =
+              parsedText ||
+              (rawHtml ? extractBodyFromRaw(rawHtml) : "") ||
+              "";
+          } catch {
+            const rawText = msg.source.toString("utf8");
+            body = rawText ? extractBodyFromRaw(rawText) : "";
+          }
+        }
         const snippet = body ? buildCleanSnippet(body) : "";
 
         const item: FetchedMailItem = {
@@ -254,6 +293,7 @@ export async function fetchImapInboxPage(
           flagged: msg.flags?.has("\\Flagged") ?? false,
           snippet,
           body: body || "(Empty message body)",
+          ...(bodyHtml ? { bodyHtml } : {}),
         };
 
         if (folder.toLowerCase() === "starred" && !item.flagged) continue;

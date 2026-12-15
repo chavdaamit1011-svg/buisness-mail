@@ -200,7 +200,12 @@ function EmailHtmlFrame({ html }: { html: string }) {
   }, [html]);
 
   const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:; font-src https: http: data:;" />`;
-  const injectedHead = `<meta charset="utf-8" />${cspMeta}<base target="_blank" /><style>html, body { margin: 0; padding: 0; background: transparent; color: #181c1a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; overflow-x: auto; } img { max-width: 100%; height: auto; } table { max-width: 100% !important; } :where(a) { color: #2a7de1; } pre, code { white-space: pre-wrap; word-break: break-word; }</style>`;
+  // Keep the email's own document styles authoritative. In particular, marketing
+  // mail commonly uses fixed-width nested tables for alignment; forcing every
+  // table to max-width:100% changes the layout before the browser can render it.
+  // The iframe itself is allowed to scroll horizontally when a message is wider
+  // than the available reading pane.
+  const injectedHead = `<meta charset="utf-8" />${cspMeta}<style>html, body { margin: 0; padding: 0; background: transparent; color: #181c1a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; overflow-x: auto; } img { max-width: 100%; height: auto; } :where(a) { color: #2a7de1; } pre, code { white-space: pre-wrap; word-break: break-word; }</style>`;
   const srcDoc = /<head[\s>]/i.test(safeHtml)
     ? safeHtml.replace(/<head([^>]*)>/i, `<head$1>${injectedHead}`)
     : /<html[\s>]/i.test(safeHtml)

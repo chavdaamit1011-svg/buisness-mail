@@ -398,7 +398,7 @@ export default function AccountWorkspace() {
 
   if (!profile) {
     return (
-      <div className="min-h-screen bg-[#f8f8f6] flex items-center justify-center p-6">
+      <div className="h-full overflow-y-auto bg-[#f8f8f6] flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white rounded-3xl border border-[#e5e7e2] shadow-lg p-7 text-center space-y-4">
           <BrandLogo size="md" className="mx-auto" />
           <h1 className="text-lg font-semibold text-[#181c1a]">
@@ -436,7 +436,7 @@ export default function AccountWorkspace() {
       : "Business User";
 
   return (
-    <div className="min-h-screen bg-[#f8f8f6] flex flex-col">
+    <div className="h-full overflow-y-auto bg-[#f8f8f6] flex flex-col">
       {/* Top Header */}
       <header className="h-16 px-4 sm:px-6 bg-white/90 backdrop-blur-md border-b border-[#e5e7e2] flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-3">

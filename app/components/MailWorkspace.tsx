@@ -8,7 +8,11 @@ import Sidebar from "./Sidebar";
 import EmailList from "./EmailList";
 import EmailDetail from "./EmailDetail";
 import ComposeModal, { OutgoingAttachment } from "./ComposeModal";
-import SmtpSettingsModal from "./SmtpSettingsModal";
+import SettingsModal, {
+  BlockedAddressItem,
+  ONEBOX_THEMES,
+  WorkspacePreferences,
+} from "./SettingsModal";
 import LabelModal from "./LabelModal";
 import OneBoxLoader from "./ui/OneBoxLoader";
 import { pageVariants } from "../../lib/motion";
@@ -164,6 +168,19 @@ export default function MailWorkspace({
 
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfig>(EMPTY_SMTP_CONFIG);
   const [smtpModalOpen, setSmtpModalOpen] = useState(false);
+  const [preferences, setPreferences] = useState<WorkspacePreferences>({
+    language: "en-US",
+    pageSize: 25,
+    themeId: "classic",
+    wallpaperUrl: "",
+  });
+  const preferencesRef = useRef<WorkspacePreferences>({
+    language: "en-US",
+    pageSize: 25,
+    themeId: "classic",
+    wallpaperUrl: "",
+  });
+  const [blockedAddresses, setBlockedAddresses] = useState<BlockedAddressItem[]>([]);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
   const [loggedInRole, setLoggedInRole] = useState<"admin" | "owner" | "user" | null>(null);
   const [accounts, setAccounts] = useState<{ email: string; role: string }[]>([]);
@@ -195,16 +212,30 @@ export default function MailWorkspace({
             ? "inbox"
             : folder;
 
-        const [sessionRes, healthRes, inboxRes, labelsRes, extrasRes, schedRes, accountsRes] =
+        const [sessionRes, healthRes, inboxRes, labelsRes, extrasRes, schedRes, accountsRes, settingsRes] =
           await Promise.all([
             fetch("/api/auth/session"),
             fetch("/api/health"),
-            fetch(`/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}`),
+            fetch(
+              `/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}&limit=${preferencesRef.current.pageSize || 25}`
+            ),
             fetch("/api/labels"),
             fetch("/api/mail/extras"),
             fetch("/api/mail/schedule"),
             fetch("/api/auth/accounts"),
+            fetch("/api/settings"),
           ]);
+
+        if (settingsRes.ok) {
+          const stData = await settingsRes.json().catch(() => null);
+          if (stData?.settings) {
+            preferencesRef.current = stData.settings;
+            setPreferences(stData.settings);
+          }
+          if (Array.isArray(stData?.blockedAddresses)) {
+            setBlockedAddresses(stData.blockedAddresses);
+          }
+        }
 
         if (accountsRes.ok) {
           const accData = await accountsRes.json().catch(() => null);
@@ -640,9 +671,18 @@ export default function MailWorkspace({
       threadCounts.set(key, (threadCounts.get(key) || 0) + 1);
     }
 
+    const blockedSet = new Set(
+      blockedAddresses.map((b) => b.email.trim().toLowerCase())
+    );
     const seenThreads = new Set<string>();
     const threaded: EmailMessage[] = [];
     for (const m of matched) {
+      if (
+        activeFolder !== "spam" &&
+        blockedSet.has((m.senderEmail || "").trim().toLowerCase())
+      ) {
+        continue;
+      }
       const key = normalizeThreadSubject(m.subject);
       if (seenThreads.has(key)) continue;
       seenThreads.add(key);
@@ -651,7 +691,7 @@ export default function MailWorkspace({
         threadCount: threadCounts.get(key) || 1,
       });
     }
-    return threaded;
+    return threaded.slice(0, preferences.pageSize || 25);
   }, [
     emails,
     activeFolder,
@@ -660,6 +700,8 @@ export default function MailWorkspace({
     searchQuery,
     onlyUnread,
     onlyAttachments,
+    blockedAddresses,
+    preferences.pageSize,
   ]);
 
   const activeEmail = useMemo(
@@ -1265,12 +1307,26 @@ export default function MailWorkspace({
     return <OneBoxLoader label="Loading your mailbox..." />;
   }
 
+  const activeTheme =
+    ONEBOX_THEMES.find((t) => t.id === preferences.themeId) || ONEBOX_THEMES[0];
+  const workspaceBgStyle: React.CSSProperties = preferences.wallpaperUrl
+    ? preferences.wallpaperUrl.startsWith("data:") ||
+      preferences.wallpaperUrl.startsWith("http")
+      ? {
+          backgroundImage: `url(${preferences.wallpaperUrl})`,
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+        }
+      : { background: preferences.wallpaperUrl }
+    : { backgroundColor: activeTheme.bg };
+
   return (
     <motion.div
       variants={pageVariants}
       initial={false}
       animate="animate"
-      className="h-screen w-screen flex flex-col bg-[#f8f8f6] overflow-hidden"
+      style={workspaceBgStyle}
+      className="h-screen w-screen flex flex-col overflow-hidden transition-colors duration-300"
     >
       <TopBar
         sidebarCollapsed={sidebarCollapsed}
@@ -1454,12 +1510,51 @@ export default function MailWorkspace({
         )}
       </AnimatePresence>
 
-      {/* SMTP Configuration Modal */}
+      {/* Full OneBox Settings Modal (General, Blocked, Themes, SMTP) */}
       <AnimatePresence>
         {smtpModalOpen && (
-          <SmtpSettingsModal
-            config={smtpConfig}
-            onSave={(updated) => {
+          <SettingsModal
+            preferences={preferences}
+            blockedAddresses={blockedAddresses}
+            smtpConfig={smtpConfig}
+            onSavePreferences={async (next) => {
+              const pageChanged = next.pageSize !== preferences.pageSize;
+              preferencesRef.current = next;
+              setPreferences(next);
+              await fetch("/api/settings", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(next),
+              }).catch(() => null);
+              showToast("Settings updated");
+              if (pageChanged) {
+                void loadHealthAndInbox(activeFolder, false);
+              }
+            }}
+            onBlockAddress={async (emailAddr) => {
+              const res = await fetch("/api/settings", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: emailAddr }),
+              });
+              const data = await res.json().catch(() => null);
+              if (res.ok && data?.blocked) {
+                setBlockedAddresses((prev) => [data.blocked, ...prev]);
+              }
+            }}
+            onUnblockAddress={async (emailAddr) => {
+              const res = await fetch("/api/settings", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: emailAddr }),
+              });
+              if (res.ok) {
+                setBlockedAddresses((prev) =>
+                  prev.filter((b) => b.email.toLowerCase() !== emailAddr.toLowerCase())
+                );
+              }
+            }}
+            onSaveSmtp={(updated) => {
               setSmtpConfig(updated);
               showToast(
                 updated.host

@@ -1,0 +1,646 @@
+"use client";
+
+import React, { useState } from "react";
+import { motion } from "framer-motion";
+import {
+  X,
+  Settings,
+  ShieldBan,
+  Palette,
+  Server,
+  Save,
+  Upload,
+  Trash2,
+  Check,
+  Image as ImageIcon,
+} from "lucide-react";
+import { SmtpConfig } from "../types/mail";
+import CustomSelect from "./ui/CustomSelect";
+import {
+  backdropVariants,
+  hoverScaleProps,
+  modalVariants,
+} from "../../lib/motion";
+
+export interface WorkspacePreferences {
+  language: string;
+  pageSize: number;
+  themeId: string;
+  wallpaperUrl: string;
+}
+
+export interface BlockedAddressItem {
+  id: number;
+  email: string;
+  created_at?: string;
+}
+
+export const ONEBOX_THEMES: {
+  id: string;
+  name: string;
+  bg: string;
+  preview: string;
+  accent: string;
+  dark?: boolean;
+}[] = [
+  {
+    id: "classic",
+    name: "OneBox Classic",
+    bg: "#f8f8f6",
+    preview: "linear-gradient(135deg, #f8f8f6 0%, #eef4fc 100%)",
+    accent: "#2a7de1",
+  },
+  {
+    id: "ocean",
+    name: "Ocean Blue",
+    bg: "#edf4fc",
+    preview: "linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%)",
+    accent: "#1d4ed8",
+  },
+  {
+    id: "mint",
+    name: "Mint Workspace",
+    bg: "#ecfdf5",
+    preview: "linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%)",
+    accent: "#046638",
+  },
+  {
+    id: "lavender",
+    name: "Lavender Mist",
+    bg: "#f5f3ff",
+    preview: "linear-gradient(135deg, #ede9fe 0%, #ddd6fe 100%)",
+    accent: "#4a007e",
+  },
+  {
+    id: "sand",
+    name: "Warm Sand",
+    bg: "#fefce8",
+    preview: "linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)",
+    accent: "#b45309",
+  },
+  {
+    id: "slate",
+    name: "Midnight Slate",
+    bg: "#181c1a",
+    preview: "linear-gradient(135deg, #181c1a 0%, #2a3441 100%)",
+    accent: "#66a1e9",
+    dark: true,
+  },
+];
+
+const PRESET_WALLPAPERS = [
+  {
+    id: "none",
+    name: "None (Solid Theme)",
+    value: "",
+    preview: "#f8f8f6",
+  },
+  {
+    id: "aurora",
+    name: "Sky Aurora",
+    value:
+      "radial-gradient(circle at 15% 20%, rgba(102,161,233,0.35), transparent 50%), radial-gradient(circle at 85% 80%, rgba(42,125,225,0.28), transparent 55%), linear-gradient(135deg, #f0f6ff 0%, #e4efff 100%)",
+    preview: "linear-gradient(135deg, #dbeafe 0%, #93c5fd 100%)",
+  },
+  {
+    id: "forest",
+    name: "Emerald Mist",
+    value:
+      "radial-gradient(circle at 80% 20%, rgba(4,102,56,0.22), transparent 55%), linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)",
+    preview: "linear-gradient(135deg, #d1fae5 0%, #6ee7b7 100%)",
+  },
+  {
+    id: "twilight",
+    name: "Twilight Indigo",
+    value:
+      "radial-gradient(circle at 20% 80%, rgba(74,0,126,0.25), transparent 50%), linear-gradient(135deg, #eef2ff 0%, #f3e8ff 100%)",
+    preview: "linear-gradient(135deg, #e0e7ff 0%, #d8b4fe 100%)",
+  },
+];
+
+interface SettingsModalProps {
+  preferences: WorkspacePreferences;
+  blockedAddresses: BlockedAddressItem[];
+  smtpConfig: SmtpConfig;
+  onSavePreferences: (next: WorkspacePreferences) => Promise<void> | void;
+  onBlockAddress: (email: string) => Promise<void>;
+  onUnblockAddress: (email: string) => Promise<void>;
+  onSaveSmtp: (updated: SmtpConfig) => void;
+  onClose: () => void;
+}
+
+type SettingsTab = "general" | "blocked" | "themes" | "smtp";
+
+export default function SettingsModal({
+  preferences,
+  blockedAddresses,
+  smtpConfig,
+  onSavePreferences,
+  onBlockAddress,
+  onUnblockAddress,
+  onSaveSmtp,
+  onClose,
+}: SettingsModalProps) {
+  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  const [pref, setPref] = useState<WorkspacePreferences>(preferences);
+  const [smtpForm, setSmtpForm] = useState<SmtpConfig>(smtpConfig);
+  const [blockInput, setBlockInput] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const handleSaveGeneralAndTheme = async () => {
+    setSaving(true);
+    setMsg(null);
+    try {
+      await onSavePreferences(pref);
+      setMsg("Settings saved.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAddBlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = blockInput.trim().toLowerCase();
+    if (!clean || !clean.includes("@")) return;
+    setSaving(true);
+    setMsg(null);
+    try {
+      await onBlockAddress(clean);
+      setBlockInput("");
+      setMsg(`Blocked ${clean}.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleWallpaperUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setMsg("Please choose an image smaller than 2 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setPref((p) => ({ ...p, wallpaperUrl: reader.result as string }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveSmtpSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSaveSmtp({
+      ...smtpForm,
+      connected: Boolean(smtpForm.host.trim()),
+    });
+    setMsg("SMTP settings saved.");
+  };
+
+  const TABS: {
+    id: SettingsTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: "general", label: "General", icon: Settings },
+    { id: "blocked", label: "Filters & Blocked", icon: ShieldBan },
+    { id: "themes", label: "Themes", icon: Palette },
+    { id: "smtp", label: "SMTP Relay", icon: Server },
+  ];
+
+  return (
+    <motion.div
+      variants={backdropVariants}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4"
+    >
+      <motion.div
+        variants={modalVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        className="bg-white rounded-3xl shadow-2xl border border-[#e5e7e2] w-full max-w-3xl overflow-hidden flex flex-col max-h-[88vh]"
+      >
+        {/* Header */}
+        <div className="px-6 py-4 bg-[#f8f8f6] border-b border-[#e5e7e2] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center">
+              <Settings className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-[#181c1a]">
+                Settings
+              </h2>
+              <p className="text-xs text-[#5a655e]">
+                Language, page size, blocked addresses, themes &amp; wallpaper
+              </p>
+            </div>
+          </div>
+          <motion.button
+            {...hoverScaleProps}
+            onClick={onClose}
+            className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </motion.button>
+        </div>
+
+        {/* Gmail-style Horizontal Tabs */}
+        <div className="px-6 pt-2 border-b border-[#e5e7e2] flex items-center gap-5 overflow-x-auto bg-white shrink-0">
+          {TABS.map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(t.id);
+                  setMsg(null);
+                }}
+                className={`relative pb-3 pt-2 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                  active
+                    ? "text-[#2a7de1]"
+                    : "text-[#5a655e] hover:text-[#181c1a]"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{t.label}</span>
+                {t.id === "blocked" && blockedAddresses.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[#4a007e]/10 text-[#4a007e] text-[10px]">
+                    {blockedAddresses.length}
+                  </span>
+                )}
+                {active && (
+                  <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#2a7de1] rounded-full" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Body */}
+        <div className="p-6 overflow-y-auto space-y-5 flex-1">
+          {msg && (
+            <div className="px-4 py-2.5 rounded-2xl bg-[#046638]/10 border border-[#046638]/25 text-xs font-medium text-[#046638]">
+              {msg}
+            </div>
+          )}
+
+          {activeTab === "general" && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pb-4 border-b border-[#f2f3ef]">
+                <div>
+                  <p className="text-xs font-semibold text-[#181c1a]">
+                    Language
+                  </p>
+                  <p className="text-[11px] text-[#5a655e]">
+                    OneBox display language
+                  </p>
+                </div>
+                <div className="sm:col-span-2 max-w-xs">
+                  <CustomSelect<string>
+                    value={pref.language}
+                    onChange={(val) => setPref((p) => ({ ...p, language: val }))}
+                    options={[
+                      { value: "en-US", label: "English (US)" },
+                      { value: "en-GB", label: "English (UK)" },
+                      { value: "hi-IN", label: "Hindi (हिन्दी)" },
+                      { value: "gu-IN", label: "Gujarati (ગુજરાતી)" },
+                    ]}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pb-4 border-b border-[#f2f3ef]">
+                <div>
+                  <p className="text-xs font-semibold text-[#181c1a]">
+                    Maximum page size
+                  </p>
+                  <p className="text-[11px] text-[#5a655e]">
+                    Conversations shown per page
+                  </p>
+                </div>
+                <div className="sm:col-span-2 max-w-xs">
+                  <CustomSelect<string>
+                    value={String(pref.pageSize)}
+                    onChange={(val) =>
+                      setPref((p) => ({ ...p, pageSize: Number(val) }))
+                    }
+                    options={[
+                      { value: "10", label: "Show 10 conversations per page" },
+                      { value: "25", label: "Show 25 conversations per page" },
+                      { value: "50", label: "Show 50 conversations per page" },
+                      { value: "100", label: "Show 100 conversations per page" },
+                    ]}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSaveGeneralAndTheme()}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {saving ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "blocked" && (
+            <div className="space-y-4">
+              <form onSubmit={handleAddBlock} className="flex flex-wrap gap-2">
+                <input
+                  type="email"
+                  required
+                  value={blockInput}
+                  onChange={(e) => setBlockInput(e.target.value)}
+                  placeholder="Enter email address to block (e.g. spam@example.com)"
+                  className="flex-1 min-w-[220px] px-3.5 py-2 text-xs rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 rounded-full bg-[#4a007e] hover:bg-[#3a0063] text-white text-xs font-semibold cursor-pointer"
+                >
+                  Block Address
+                </button>
+              </form>
+
+              <div className="border border-[#e5e7e2] rounded-2xl divide-y divide-[#f2f3ef]">
+                <div className="px-4 py-2.5 bg-[#f8f8f6] text-[11px] font-semibold text-[#5a655e]">
+                  Blocked email addresses ({blockedAddresses.length}) — messages
+                  from these senders are filtered out of Inbox
+                </div>
+                {blockedAddresses.length === 0 ? (
+                  <p className="p-6 text-center text-xs text-[#5a655e]">
+                    No blocked email addresses yet.
+                  </p>
+                ) : (
+                  blockedAddresses.map((b) => (
+                    <div
+                      key={`${b.id}-${b.email}`}
+                      className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-medium text-[#181c1a] truncate">
+                        {b.email}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void onUnblockAddress(b.email)}
+                        className="px-3 py-1 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 text-[11px] font-medium text-[#2a7de1] cursor-pointer"
+                      >
+                        Unblock
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "themes" && (
+            <div className="space-y-5">
+              {/* Default Themes */}
+              <div className="space-y-2.5">
+                <p className="text-xs font-semibold text-[#181c1a]">
+                  Default Themes
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {ONEBOX_THEMES.map((theme) => {
+                    const selected = pref.themeId === theme.id;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        onClick={() =>
+                          setPref((p) => ({ ...p, themeId: theme.id }))
+                        }
+                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                          selected
+                            ? "border-[#2a7de1] ring-2 ring-[#2a7de1]/20"
+                            : "border-[#e5e7e2] hover:border-[#2a7de1]/40"
+                        }`}
+                      >
+                        <div
+                          className="h-12 w-full rounded-xl border border-[#e5e7e2]/70 mb-2 flex items-center justify-end p-2"
+                          style={{ background: theme.preview }}
+                        >
+                          {selected && (
+                            <span className="w-5 h-5 rounded-full bg-[#2a7de1] text-white flex items-center justify-center">
+                              <Check className="w-3 h-3" />
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs font-semibold text-[#181c1a]">
+                          {theme.name}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Wallpaper Selection + Custom Upload */}
+              <div className="space-y-2.5 pt-2 border-t border-[#f2f3ef]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-[#181c1a]">
+                      Workspace Wallpaper
+                    </p>
+                    <p className="text-[11px] text-[#5a655e]">
+                      Pick a preset wallpaper or upload your own photo
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 bg-[#f8f8f6] text-xs font-medium text-[#2a7de1] cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload Wallpaper</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleWallpaperUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    {pref.wallpaperUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPref((p) => ({ ...p, wallpaperUrl: "" }))
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] text-xs font-medium text-[#4a007e] hover:bg-[#f2f3ef] cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" /> Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {PRESET_WALLPAPERS.map((wp) => {
+                    const selected = pref.wallpaperUrl === wp.value;
+                    return (
+                      <button
+                        key={wp.id}
+                        type="button"
+                        onClick={() =>
+                          setPref((p) => ({ ...p, wallpaperUrl: wp.value }))
+                        }
+                        className={`p-2 rounded-2xl border text-left cursor-pointer transition-all ${
+                          selected
+                            ? "border-[#2a7de1] ring-2 ring-[#2a7de1]/20"
+                            : "border-[#e5e7e2] hover:border-[#2a7de1]/40"
+                        }`}
+                      >
+                        <div
+                          className="h-12 rounded-xl border border-[#e5e7e2]/70 mb-1.5"
+                          style={{ background: wp.preview }}
+                        />
+                        <p className="text-[11px] font-medium text-[#181c1a] truncate">
+                          {wp.name}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {pref.wallpaperUrl &&
+                  pref.wallpaperUrl.startsWith("data:image") && (
+                    <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] text-xs">
+                      <ImageIcon className="w-4 h-4 text-[#2a7de1]" />
+                      <span className="text-[#181c1a] font-medium">
+                        Custom wallpaper selected
+                      </span>
+                    </div>
+                  )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSaveGeneralAndTheme()}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {saving ? "Applying..." : "Apply Theme"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "smtp" && (
+            <form onSubmit={handleSaveSmtpSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[#444746] mb-1">
+                    SMTP Host
+                  </label>
+                  <input
+                    type="text"
+                    value={smtpForm.host}
+                    placeholder="mail.kalpitevolution.in"
+                    onChange={(e) =>
+                      setSmtpForm({ ...smtpForm, host: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#444746] mb-1">
+                    Port
+                  </label>
+                  <input
+                    type="number"
+                    value={smtpForm.port}
+                    onChange={(e) =>
+                      setSmtpForm({
+                        ...smtpForm,
+                        port: Number(e.target.value) || 587,
+                      })
+                    }
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#444746] mb-1">
+                    Security
+                  </label>
+                  <CustomSelect<SmtpConfig["security"]>
+                    value={smtpForm.security}
+                    onChange={(val) =>
+                      setSmtpForm({ ...smtpForm, security: val })
+                    }
+                    options={[
+                      { value: "STARTTLS", label: "STARTTLS (Port 587)" },
+                      { value: "SSL/TLS", label: "SSL/TLS (Port 465)" },
+                      { value: "NONE", label: "None (Port 25)" },
+                    ]}
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#444746] mb-1">
+                    Sender Domain
+                  </label>
+                  <input
+                    type="text"
+                    value={smtpForm.senderDomain}
+                    onChange={(e) =>
+                      setSmtpForm({ ...smtpForm, senderDomain: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" /> Save SMTP
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}

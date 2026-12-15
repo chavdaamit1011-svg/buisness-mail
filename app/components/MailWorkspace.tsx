@@ -1371,6 +1371,7 @@ export default function MailWorkspace({
           activeLabel={activeLabel}
           labels={labels}
           labelsLoading={!labelsLoaded}
+          loggedInEmail={loggedInEmail}
           onSelectFolder={(f) => {
             setSmtpModalOpen(false);
             handleSelectFolder(f);

@@ -50,6 +50,7 @@ interface SidebarProps {
   hiddenFolders?: FolderId[];
   hasWallpaper?: boolean;
   lightText?: boolean;
+  loggedInEmail?: string | null;
   smtpConfig: SmtpConfig;
   onOpenSmtpSettings: () => void;
 }
@@ -106,6 +107,7 @@ export default function Sidebar({
   hiddenFolders = [],
   hasWallpaper = false,
   lightText = false,
+  loggedInEmail = null,
 }: SidebarProps) {
   const router = useRouter();
   const [menuLabelId, setMenuLabelId] = useState<string | null>(null);
@@ -139,7 +141,7 @@ export default function Sidebar({
       cancelled = true;
       window.removeEventListener("onebox-profile-updated", loadStorage);
     };
-  }, []);
+  }, [loggedInEmail]);
 
   useEffect(() => {
     if (!menuLabelId) return;

@@ -13,8 +13,11 @@ import {
   Trash2,
   Check,
   Image as ImageIcon,
+  Tag,
+  Plus,
+  Pencil,
 } from "lucide-react";
-import { SmtpConfig } from "../types/mail";
+import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import CustomSelect from "./ui/CustomSelect";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
 
@@ -117,6 +120,16 @@ const PRESET_WALLPAPERS = [
 interface SettingsModalProps {
   preferences: WorkspacePreferences;
   blockedAddresses: BlockedAddressItem[];
+  labels: BusinessLabel[];
+  hiddenFolders: FolderId[];
+  onToggleFolderVisibility: (folder: FolderId, hidden: boolean) => void;
+  onCreateLabel: () => void;
+  onEditLabel: (label: BusinessLabel) => void;
+  onDeleteLabel: (labelId: string) => void;
+  onUpdateLabel: (
+    labelId: string,
+    updates: Partial<Pick<BusinessLabel, "showInList" | "showInMessageList">>
+  ) => void;
   smtpConfig: SmtpConfig;
   onSavePreferences: (next: WorkspacePreferences) => Promise<void> | void;
   onBlockAddress: (email: string) => Promise<void>;
@@ -125,11 +138,30 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-type SettingsTab = "general" | "blocked" | "themes" | "smtp";
+type SettingsTab = "general" | "labels" | "blocked" | "themes" | "smtp";
+
+const SYSTEM_LABELS: { id: FolderId; label: string }[] = [
+  { id: "starred", label: "Starred" },
+  { id: "snoozed", label: "Snoozed" },
+  { id: "important", label: "Important" },
+  { id: "sent", label: "Sent" },
+  { id: "scheduled", label: "Scheduled" },
+  { id: "drafts", label: "Drafts" },
+  { id: "all", label: "All Mail" },
+  { id: "spam", label: "Spam" },
+  { id: "trash", label: "Trash" },
+];
 
 export default function SettingsModal({
   preferences,
   blockedAddresses,
+  labels,
+  hiddenFolders,
+  onToggleFolderVisibility,
+  onCreateLabel,
+  onEditLabel,
+  onDeleteLabel,
+  onUpdateLabel,
   smtpConfig,
   onSavePreferences,
   onBlockAddress,
@@ -201,6 +233,7 @@ export default function SettingsModal({
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
     { id: "general", label: "General", icon: Settings },
+    { id: "labels", label: "Labels", icon: Tag },
     { id: "blocked", label: "Filters & Blocked", icon: ShieldBan },
     { id: "themes", label: "Themes", icon: Palette },
     { id: "smtp", label: "SMTP Relay", icon: Server },
@@ -345,6 +378,170 @@ export default function SettingsModal({
                   <Save className="w-3.5 h-3.5" />
                   {saving ? "Saving..." : "Save Changes"}
                 </button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "labels" && (
+            <div className="space-y-6">
+              {/* System Labels */}
+              <div className="border border-[#e5e7e2] rounded-2xl overflow-hidden">
+                <div className="grid grid-cols-12 px-4 py-2.5 bg-[#f8f8f6] text-[11px] font-semibold text-[#5a655e] border-b border-[#e5e7e2]">
+                  <span className="col-span-6">System labels</span>
+                  <span className="col-span-6">Show in label list</span>
+                </div>
+                <div className="divide-y divide-[#f2f3ef] text-xs">
+                  <div className="grid grid-cols-12 px-4 py-2.5 items-center">
+                    <span className="col-span-6 font-medium text-[#181c1a]">
+                      Inbox
+                    </span>
+                    <span className="col-span-6 text-[#5a655e] text-[11px]">
+                      Always shown
+                    </span>
+                  </div>
+                  {SYSTEM_LABELS.map((sys) => {
+                    const isHidden = hiddenFolders.includes(sys.id);
+                    return (
+                      <div
+                        key={sys.id}
+                        className="grid grid-cols-12 px-4 py-2.5 items-center"
+                      >
+                        <span className="col-span-6 font-medium text-[#181c1a]">
+                          {sys.label}
+                        </span>
+                        <div className="col-span-6 flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => onToggleFolderVisibility(sys.id, false)}
+                            className={`cursor-pointer ${
+                              !isHidden
+                                ? "font-semibold text-[#181c1a]"
+                                : "text-[#2a7de1] hover:underline"
+                            }`}
+                          >
+                            show
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onToggleFolderVisibility(sys.id, true)}
+                            className={`cursor-pointer ${
+                              isHidden
+                                ? "font-semibold text-[#181c1a]"
+                                : "text-[#2a7de1] hover:underline"
+                            }`}
+                          >
+                            hide
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Custom Labels */}
+              <div className="border border-[#e5e7e2] rounded-2xl overflow-hidden">
+                <div className="grid grid-cols-12 px-4 py-2.5 bg-[#f8f8f6] text-[11px] font-semibold text-[#5a655e] border-b border-[#e5e7e2] items-center">
+                  <span className="col-span-4">Labels</span>
+                  <span className="col-span-3">Show in label list</span>
+                  <span className="col-span-3">Show in message list</span>
+                  <span className="col-span-2 text-right">Actions</span>
+                </div>
+                <div className="divide-y divide-[#f2f3ef] text-xs">
+                  {labels.length === 0 ? (
+                    <p className="p-5 text-center text-[#5a655e]">
+                      No custom labels created yet.
+                    </p>
+                  ) : (
+                    labels.map((lbl) => (
+                      <div
+                        key={lbl.id}
+                        className="grid grid-cols-12 px-4 py-2.5 items-center gap-2"
+                      >
+                        <div className="col-span-4 flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: lbl.color || "#2a7de1" }}
+                          />
+                          <span className="font-medium text-[#181c1a] truncate">
+                            {lbl.name}
+                          </span>
+                        </div>
+                        <div className="col-span-3 flex flex-wrap items-center gap-2 text-[11px]">
+                          {(["show", "hide", "show_if_unread"] as const).map(
+                            (opt) => (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateLabel(lbl.id, { showInList: opt })
+                                }
+                                className={`cursor-pointer ${
+                                  (lbl.showInList || "show") === opt
+                                    ? "font-semibold text-[#181c1a]"
+                                    : "text-[#2a7de1] hover:underline"
+                                }`}
+                              >
+                                {opt === "show_if_unread" ? "if unread" : opt}
+                              </button>
+                            )
+                          )}
+                        </div>
+                        <div className="col-span-3 flex items-center gap-2.5 text-[11px]">
+                          {(["show", "hide"] as const).map((opt) => (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() =>
+                                onUpdateLabel(lbl.id, {
+                                  showInMessageList: opt,
+                                })
+                              }
+                              className={`cursor-pointer ${
+                                (lbl.showInMessageList || "show") === opt
+                                  ? "font-semibold text-[#181c1a]"
+                                  : "text-[#2a7de1] hover:underline"
+                              }`}
+                            >
+                              {opt}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="col-span-2 flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onEditLabel(lbl)}
+                            className="p-1 rounded-full hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
+                            title="Edit label"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteLabel(lbl.id)}
+                            className="p-1 rounded-full hover:bg-[#4a007e]/10 text-[#4a007e] cursor-pointer"
+                            title="Remove label"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="px-4 py-3 bg-[#f8f8f6] border-t border-[#e5e7e2] flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={onCreateLabel}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Create new label</span>
+                  </button>
+                  <span className="text-[11px] text-[#5a655e]">
+                    Note: Removing a label will not remove messages with that label.
+                  </span>
+                </div>
               </div>
             </div>
           )}

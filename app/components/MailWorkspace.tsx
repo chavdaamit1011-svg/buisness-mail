@@ -181,6 +181,7 @@ export default function MailWorkspace({
     wallpaperUrl: "",
   });
   const [blockedAddresses, setBlockedAddresses] = useState<BlockedAddressItem[]>([]);
+  const [hiddenFolders, setHiddenFolders] = useState<FolderId[]>([]);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
   const [loggedInRole, setLoggedInRole] = useState<"admin" | "owner" | "user" | null>(null);
   const [accounts, setAccounts] = useState<{ email: string; role: string }[]>([]);
@@ -1369,6 +1370,7 @@ export default function MailWorkspace({
             setComposeOpen(true);
           }}
           unreadCounts={unreadCounts}
+          hiddenFolders={hiddenFolders}
           smtpConfig={smtpConfig}
           onOpenSmtpSettings={() => setSmtpModalOpen(true)}
           onCreateLabel={(parentId) =>
@@ -1387,6 +1389,25 @@ export default function MailWorkspace({
             <SettingsModal
               preferences={preferences}
               blockedAddresses={blockedAddresses}
+              labels={labels}
+              hiddenFolders={hiddenFolders}
+              onToggleFolderVisibility={(f, hide) => {
+                setHiddenFolders((prev) =>
+                  hide
+                    ? prev.includes(f)
+                      ? prev
+                      : [...prev, f]
+                    : prev.filter((item) => item !== f)
+                );
+              }}
+              onCreateLabel={() =>
+                setLabelModalState({ mode: "create", parentId: null })
+              }
+              onEditLabel={(lbl) =>
+                setLabelModalState({ mode: "edit", label: lbl })
+              }
+              onDeleteLabel={handleDeleteLabel}
+              onUpdateLabel={handleUpdateLabel}
               smtpConfig={smtpConfig}
               onSavePreferences={async (next) => {
                 const pageChanged = next.pageSize !== preferences.pageSize;

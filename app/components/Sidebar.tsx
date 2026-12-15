@@ -46,6 +46,7 @@ interface SidebarProps {
   ) => void;
   onCompose: () => void;
   unreadCounts: Record<FolderId, number>;
+  hiddenFolders?: FolderId[];
   smtpConfig: SmtpConfig;
   onOpenSmtpSettings: () => void;
 }
@@ -99,6 +100,7 @@ export default function Sidebar({
   onUpdateLabel,
   onCompose,
   unreadCounts,
+  hiddenFolders = [],
   smtpConfig,
   onOpenSmtpSettings,
 }: SidebarProps) {
@@ -205,7 +207,7 @@ export default function Sidebar({
         <div className="flex flex-col gap-2.5 overflow-y-auto py-0.5 pl-0.5 pr-1 flex-1">
           {/* Primary Folders + More/Less */}
           <nav className="flex flex-col gap-0.5">
-            {PRIMARY_FOLDERS.map((item) => {
+            {PRIMARY_FOLDERS.filter((item) => !hiddenFolders.includes(item.id)).map((item) => {
               const Icon = item.icon;
               const isActive = !activeLabel && activeFolder === item.id;
               const count = unreadCounts[item.id] || 0;
@@ -293,7 +295,7 @@ export default function Sidebar({
 
             {(showMore || MORE_FOLDERS.some((f) => f.id === activeFolder)) && (
               <>
-                {MORE_FOLDERS.map((item) => {
+                {MORE_FOLDERS.filter((item) => !hiddenFolders.includes(item.id)).map((item) => {
                   const Icon = item.icon;
                   const isActive = !activeLabel && activeFolder === item.id;
                   const count = unreadCounts[item.id] || 0;

@@ -333,6 +333,28 @@ export interface StorageFolderStats {
   bytes: number;
 }
 
+export type StorageCategoryKey =
+  | "documents"
+  | "images"
+  | "media"
+  | "otherAttachments"
+  | "emailsText";
+
+export interface StorageItem {
+  id: string;
+  category: StorageCategoryKey;
+  name: string;
+  mime: string;
+  bytes: number;
+  folder: string;
+  folderPath: string;
+  uid: number;
+  part?: string;
+  subject: string;
+  from: string;
+  date: string;
+}
+
 export interface ImapStorageBreakdown {
   usedBytes: number;
   limitBytes: number | null;
@@ -345,9 +367,11 @@ export interface ImapStorageBreakdown {
     emailsText: StorageCategoryStats;
   };
   folders: StorageFolderStats[];
+  items: StorageItem[];
 }
 
 interface BodyNodeLike {
+  part?: string;
   type?: string;
   disposition?: string;
   size?: number;
@@ -417,6 +441,7 @@ export async function fetchImapStorageBreakdown(
     emailsText: { bytes: 0, count: 0 },
   };
   const folders: StorageFolderStats[] = [];
+  const items: StorageItem[] = [];
   let scannedBytes = 0;
   let totalMessages = 0;
   let quotaUsedBytes = 0;
@@ -437,6 +462,7 @@ export async function fetchImapStorageBreakdown(
     const boxes = await client.list();
     for (const box of boxes) {
       if (!box.path || box.flags?.has("\\Noselect")) continue;
+      const folderDisplayName = box.name || box.path;
       let lock;
       try {
         lock = await client.getMailboxLock(box.path, { readOnly: true });
@@ -448,7 +474,9 @@ export async function fetchImapStorageBreakdown(
         if (exists > 0) {
           const startSeq = Math.max(1, exists - 499);
           for await (const msg of client.fetch(`${startSeq}:*`, {
+            uid: true,
             size: true,
+            envelope: true,
             bodyStructure: true,
           })) {
             const msgSize = Number(msg.size || 0);
@@ -457,11 +485,19 @@ export async function fetchImapStorageBreakdown(
             scannedBytes += msgSize;
             totalMessages += 1;
 
+            const subject = msg.envelope?.subject || "(No subject)";
+            const firstFrom = msg.envelope?.from?.[0];
+            const fromLabel =
+              firstFrom?.name || firstFrom?.address || "Unknown sender";
+            const msgDate = msg.envelope?.date
+              ? new Date(msg.envelope.date).toISOString()
+              : "";
+
             let attachmentBytes = 0;
-            const walk = (node?: BodyNodeLike) => {
+            const walk = (node?: BodyNodeLike, idx = 0) => {
               if (!node) return;
               if (Array.isArray(node.childNodes) && node.childNodes.length > 0) {
-                for (const child of node.childNodes) walk(child);
+                node.childNodes.forEach((child, cIdx) => walk(child, cIdx));
                 return;
               }
               const cat = classifyBodyNode(node);
@@ -470,6 +506,25 @@ export async function fetchImapStorageBreakdown(
                 categories[cat].bytes += partSize;
                 categories[cat].count += 1;
                 attachmentBytes += partSize;
+
+                const fileName =
+                  node.dispositionParameters?.filename ||
+                  node.parameters?.name ||
+                  `attachment-${msg.uid}-${idx}`;
+                items.push({
+                  id: `${box.path}:${msg.uid}:${node.part || idx}`,
+                  category: cat,
+                  name: fileName,
+                  mime: node.type || "application/octet-stream",
+                  bytes: partSize,
+                  folder: folderDisplayName,
+                  folderPath: box.path,
+                  uid: msg.uid,
+                  part: node.part,
+                  subject,
+                  from: fromLabel,
+                  date: msgDate,
+                });
               }
             };
             walk(msg.bodyStructure as BodyNodeLike | undefined);
@@ -477,12 +532,25 @@ export async function fetchImapStorageBreakdown(
             const textBytes = Math.max(0, msgSize - attachmentBytes);
             categories.emailsText.bytes += textBytes;
             categories.emailsText.count += 1;
+            items.push({
+              id: `${box.path}:${msg.uid}:email`,
+              category: "emailsText",
+              name: subject,
+              mime: "message/rfc822",
+              bytes: textBytes,
+              folder: folderDisplayName,
+              folderPath: box.path,
+              uid: msg.uid,
+              subject,
+              from: fromLabel,
+              date: msgDate,
+            });
           }
         }
 
         folders.push({
           path: box.path,
-          name: box.name || box.path,
+          name: folderDisplayName,
           messages: folderMsgs,
           bytes: folderBytes,
         });
@@ -497,6 +565,7 @@ export async function fetchImapStorageBreakdown(
   }
 
   folders.sort((a, b) => b.bytes - a.bytes);
+  items.sort((a, b) => b.bytes - a.bytes);
 
   return {
     usedBytes: Math.max(quotaUsedBytes, scannedBytes),
@@ -504,5 +573,36 @@ export async function fetchImapStorageBreakdown(
     totalMessages,
     categories,
     folders,
+    items: items.slice(0, 500),
   };
+}
+
+export async function downloadImapAttachment(params: {
+  creds: ImapCredentials;
+  folderPath: string;
+  uid: number;
+  part: string;
+}): Promise<{ buffer: Buffer; contentType: string; filename: string } | null> {
+  const client = createImapClient(params.creds);
+  await client.connect();
+  let lock;
+  try {
+    lock = await client.getMailboxLock(params.folderPath, { readOnly: true });
+    const res = await client.download(String(params.uid), params.part, {
+      uid: true,
+    });
+    if (!res?.content) return null;
+    const chunks: Buffer[] = [];
+    for await (const chunk of res.content) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return {
+      buffer: Buffer.concat(chunks),
+      contentType: res.meta?.contentType || "application/octet-stream",
+      filename: res.meta?.filename || `attachment-${params.uid}`,
+    };
+  } finally {
+    lock?.release();
+    await client.logout().catch(() => {});
+  }
 }

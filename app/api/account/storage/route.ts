@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import { getSessionFromRequest } from "@/lib/services/auth.service";
-import { fetchImapStorageBreakdown } from "@/lib/services/imap.service";
+import {
+  downloadImapAttachment,
+  fetchImapStorageBreakdown,
+} from "@/lib/services/imap.service";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
@@ -10,6 +13,57 @@ export async function GET(req: NextRequest) {
       { ok: false, error: "Authentication required." },
       { status: 401 }
     );
+  }
+
+  const downloadMode = req.nextUrl.searchParams.get("download") === "1";
+  if (downloadMode) {
+    const folderPath = req.nextUrl.searchParams.get("folder") || "";
+    const uid = Number(req.nextUrl.searchParams.get("uid") || 0);
+    const part = req.nextUrl.searchParams.get("part") || "";
+    const requestedName = req.nextUrl.searchParams.get("name") || "";
+
+    if (!session.password || !folderPath || !uid || !part) {
+      return NextResponse.json(
+        { ok: false, error: "Missing attachment parameters." },
+        { status: 400 }
+      );
+    }
+
+    try {
+      const file = await downloadImapAttachment({
+        creds: { user: session.email, pass: session.password },
+        folderPath,
+        uid,
+        part,
+      });
+      if (!file) {
+        return NextResponse.json(
+          { ok: false, error: "Attachment not found." },
+          { status: 404 }
+        );
+      }
+      const safeName = (requestedName || file.filename).replace(
+        /[^a-zA-Z0-9._ -]/g,
+        "_"
+      );
+      return new NextResponse(new Uint8Array(file.buffer), {
+        status: 200,
+        headers: {
+          "Content-Type": file.contentType,
+          "Content-Disposition": `attachment; filename="${safeName}"`,
+          "Content-Length": String(file.buffer.length),
+        },
+      });
+    } catch (err) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            err instanceof Error ? err.message : "Failed to download file.",
+        },
+        { status: 500 }
+      );
+    }
   }
 
   let quotaMb = 5120;
@@ -46,6 +100,7 @@ export async function GET(req: NextRequest) {
           emailsText: { bytes: 0, count: 0 },
         },
         folders: [],
+        items: [],
       },
     });
   }
@@ -68,6 +123,7 @@ export async function GET(req: NextRequest) {
         totalMessages: breakdown.totalMessages,
         categories: breakdown.categories,
         folders: breakdown.folders,
+        items: breakdown.items,
       },
     });
   } catch (err) {

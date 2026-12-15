@@ -8,6 +8,9 @@ import {
   ArrowLeft,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
   Eye,
   EyeOff,
   FileText,
@@ -53,6 +56,28 @@ interface StorageCategoryStats {
   count: number;
 }
 
+type StorageCategoryKey =
+  | "documents"
+  | "images"
+  | "media"
+  | "otherAttachments"
+  | "emailsText";
+
+interface StorageItem {
+  id: string;
+  category: StorageCategoryKey;
+  name: string;
+  mime: string;
+  bytes: number;
+  folder: string;
+  folderPath: string;
+  uid: number;
+  part?: string;
+  subject: string;
+  from: string;
+  date: string;
+}
+
 interface StorageBreakdown {
   quotaMb: number;
   quotaBytes: number;
@@ -67,6 +92,7 @@ interface StorageBreakdown {
     emailsText: StorageCategoryStats;
   };
   folders: { path: string; name: string; messages: number; bytes: number }[];
+  items?: StorageItem[];
 }
 
 function formatBytes(bytes: number): string {
@@ -143,6 +169,8 @@ export default function AccountWorkspace() {
   const [storageBreakdown, setStorageBreakdown] =
     useState<StorageBreakdown | null>(null);
   const [storageLoading, setStorageLoading] = useState(false);
+  const [expandedCategory, setExpandedCategory] =
+    useState<StorageCategoryKey | null>(null);
   const [notice, setNotice] = useState<{
     type: "ok" | "err";
     text: string;
@@ -1044,48 +1072,142 @@ export default function AccountWorkspace() {
 
                         {/* By Data Type */}
                         <div className="space-y-2.5 pt-2 border-t border-[#f2f3ef]">
-                          <h3 className="text-xs font-semibold text-[#181c1a] uppercase tracking-wider">
-                            Storage by Data Type
-                          </h3>
+                          <div className="flex items-center justify-between">
+                            <h3 className="text-xs font-semibold text-[#181c1a] uppercase tracking-wider">
+                              Storage by Data Type
+                            </h3>
+                            <span className="text-[11px] text-[#5a655e]">
+                              Click any row to view items
+                            </span>
+                          </div>
                           <div className="divide-y divide-[#f2f3ef]">
                             {categoryRows.map((c) => {
                               const Icon = c.icon;
+                              const catKey = c.key as StorageCategoryKey;
+                              const isExpanded = expandedCategory === catKey;
                               const sharePct =
                                 usedBytes > 0
                                   ? Math.round((c.stats.bytes / usedBytes) * 100)
                                   : 0;
+                              const catItems = (storageBreakdown?.items || []).filter(
+                                (item) => item.category === catKey
+                              );
                               return (
-                                <div
-                                  key={c.key}
-                                  className="py-3 flex items-center justify-between gap-3"
-                                >
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <div
-                                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                                      style={{
-                                        backgroundColor: `${c.color}15`,
-                                        color: c.color,
-                                      }}
-                                    >
-                                      <Icon className="w-4 h-4" />
+                                <div key={c.key} className="py-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedCategory((prev) =>
+                                        prev === catKey ? null : catKey
+                                      )
+                                    }
+                                    className="w-full py-2.5 px-2 rounded-2xl hover:bg-[#f8f8f6] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                                  >
+                                    <div className="flex items-center gap-3 min-w-0">
+                                      <div
+                                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                                        style={{
+                                          backgroundColor: `${c.color}15`,
+                                          color: c.color,
+                                        }}
+                                      >
+                                        <Icon className="w-4 h-4" />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-semibold text-[#181c1a] truncate">
+                                          {c.label}
+                                        </p>
+                                        <p className="text-[11px] text-[#5a655e] truncate">
+                                          {c.sub} · {c.stats.count} items
+                                        </p>
+                                      </div>
                                     </div>
-                                    <div className="min-w-0">
-                                      <p className="text-xs font-semibold text-[#181c1a] truncate">
-                                        {c.label}
-                                      </p>
-                                      <p className="text-[11px] text-[#5a655e] truncate">
-                                        {c.sub} · {c.stats.count} items
-                                      </p>
+                                    <div className="flex items-center gap-2.5 shrink-0">
+                                      <div className="text-right">
+                                        <p className="text-xs font-semibold text-[#181c1a]">
+                                          {formatBytes(c.stats.bytes)}
+                                        </p>
+                                        <p className="text-[11px] text-[#5a655e]">
+                                          {sharePct}% of used
+                                        </p>
+                                      </div>
+                                      {isExpanded ? (
+                                        <ChevronDown className="w-4 h-4 text-[#5a655e]" />
+                                      ) : (
+                                        <ChevronRight className="w-4 h-4 text-[#5a655e]" />
+                                      )}
                                     </div>
-                                  </div>
-                                  <div className="text-right shrink-0">
-                                    <p className="text-xs font-semibold text-[#181c1a]">
-                                      {formatBytes(c.stats.bytes)}
-                                    </p>
-                                    <p className="text-[11px] text-[#5a655e]">
-                                      {sharePct}% of used
-                                    </p>
-                                  </div>
+                                  </button>
+
+                                  {isExpanded && (
+                                    <div className="mt-1 mb-2 ml-2 sm:ml-12 p-3 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-2 max-h-80 overflow-y-auto">
+                                      {storageLoading && !storageBreakdown ? (
+                                        <p className="text-xs text-[#5a655e]">
+                                          Loading items...
+                                        </p>
+                                      ) : catItems.length === 0 ? (
+                                        <p className="text-xs text-[#5a655e]">
+                                          No items found in {c.label}.
+                                        </p>
+                                      ) : (
+                                        <div className="divide-y divide-[#e5e7e2]/70">
+                                          {catItems.map((item) => {
+                                            const dateStr = item.date
+                                              ? new Date(
+                                                  item.date
+                                                ).toLocaleDateString(undefined, {
+                                                  month: "short",
+                                                  day: "numeric",
+                                                  year: "numeric",
+                                                })
+                                              : "";
+                                            const downloadHref = item.part
+                                              ? `/api/account/storage?download=1&folder=${encodeURIComponent(
+                                                  item.folderPath
+                                                )}&uid=${item.uid}&part=${encodeURIComponent(
+                                                  item.part
+                                                )}&name=${encodeURIComponent(
+                                                  item.name
+                                                )}`
+                                              : null;
+                                            return (
+                                              <div
+                                                key={item.id}
+                                                className="py-2 flex items-center justify-between gap-3 text-xs"
+                                              >
+                                                <div className="min-w-0">
+                                                  <p className="font-medium text-[#181c1a] truncate">
+                                                    {item.name}
+                                                  </p>
+                                                  <p className="text-[11px] text-[#5a655e] truncate">
+                                                    {item.category !== "emailsText"
+                                                      ? `${item.subject} · `
+                                                      : ""}
+                                                    {item.from} · {item.folder}
+                                                    {dateStr ? ` · ${dateStr}` : ""}
+                                                  </p>
+                                                </div>
+                                                <div className="flex items-center gap-2 shrink-0">
+                                                  <span className="text-[11px] font-semibold text-[#181c1a]">
+                                                    {formatBytes(item.bytes)}
+                                                  </span>
+                                                  {downloadHref && (
+                                                    <a
+                                                      href={downloadHref}
+                                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#e5e7e2] hover:border-[#2a7de1] text-[11px] font-medium text-[#2a7de1]"
+                                                    >
+                                                      <Download className="w-3 h-3" />
+                                                      <span>Download</span>
+                                                    </a>
+                                                  )}
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               );
                             })}

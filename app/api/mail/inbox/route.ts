@@ -32,7 +32,10 @@ export async function GET(req: NextRequest) {
           const accessToken = decoded.encryptedAccessToken
             ? decryptMailSecret(decoded.encryptedAccessToken)
             : undefined;
-          if (decoded.email && (pass || refreshToken || accessToken)) {
+          if (
+            decoded.email &&
+            (pass || refreshToken || accessToken || decoded.provider === "gmail-oauth")
+          ) {
             const resolved = await resolveSessionMailCreds({
               email: decoded.email,
               password: pass,
@@ -49,7 +52,13 @@ export async function GET(req: NextRequest) {
           // skip invalid token
         }
       }
-      if (session?.email && (session.password || session.refreshToken || session.accessToken)) {
+      if (
+        session?.email &&
+        (session.password ||
+          session.refreshToken ||
+          session.accessToken ||
+          session.provider === "gmail-oauth")
+      ) {
         const resolvedActive = await resolveSessionMailCreds(session).catch(() => null);
         if (resolvedActive) {
           accountCredsMap.set(session.email.toLowerCase(), resolvedActive);

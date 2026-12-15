@@ -1,4 +1,97 @@
-import type { MailAccountProvider, SessionInfo } from "./auth.service";
+import { isDatabaseConfigured, query } from "../config/db";
+import {
+  decryptMailSecret,
+  encryptMailSecret,
+  type MailAccountProvider,
+  type SessionInfo,
+} from "./auth.service";
+
+let oauthTableEnsured = false;
+
+async function ensureOAuthTable() {
+  if (oauthTableEnsured || !isDatabaseConfigured()) return;
+  await query(`
+    CREATE TABLE IF NOT EXISTS oauth_mail_accounts (
+      email TEXT PRIMARY KEY,
+      encrypted_access_token TEXT,
+      encrypted_refresh_token TEXT,
+      expires_at BIGINT,
+      avatar_url TEXT,
+      display_name TEXT,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `).catch(() => null);
+  oauthTableEnsured = true;
+}
+
+export async function saveGoogleOAuthTokens(params: {
+  email: string;
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt: number;
+  avatarUrl?: string;
+  displayName?: string;
+}) {
+  if (!isDatabaseConfigured()) return;
+  await ensureOAuthTable();
+  const cleanEmail = params.email.trim().toLowerCase();
+  await query(
+    `INSERT INTO oauth_mail_accounts (
+       email, encrypted_access_token, encrypted_refresh_token, expires_at, avatar_url, display_name, updated_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, NOW())
+     ON CONFLICT (email) DO UPDATE SET
+       encrypted_access_token = EXCLUDED.encrypted_access_token,
+       encrypted_refresh_token = COALESCE(EXCLUDED.encrypted_refresh_token, oauth_mail_accounts.encrypted_refresh_token),
+       expires_at = EXCLUDED.expires_at,
+       avatar_url = COALESCE(EXCLUDED.avatar_url, oauth_mail_accounts.avatar_url),
+       display_name = COALESCE(EXCLUDED.display_name, oauth_mail_accounts.display_name),
+       updated_at = NOW()`,
+    [
+      cleanEmail,
+      encryptMailSecret(params.accessToken),
+      params.refreshToken ? encryptMailSecret(params.refreshToken) : null,
+      params.expiresAt,
+      params.avatarUrl || null,
+      params.displayName || null,
+    ]
+  );
+}
+
+export async function getStoredGoogleOAuthAccount(email: string): Promise<{
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: number;
+  avatarUrl?: string;
+  displayName?: string;
+} | null> {
+  if (!isDatabaseConfigured()) return null;
+  await ensureOAuthTable();
+  const res = await query<{
+    encrypted_access_token: string | null;
+    encrypted_refresh_token: string | null;
+    expires_at: string | null;
+    avatar_url: string | null;
+    display_name: string | null;
+  }>(
+    `SELECT encrypted_access_token, encrypted_refresh_token, expires_at, avatar_url, display_name
+     FROM oauth_mail_accounts WHERE email = $1 LIMIT 1`,
+    [email.trim().toLowerCase()]
+  ).catch(() => null);
+
+  const row = res?.rows[0];
+  if (!row) return null;
+  return {
+    accessToken: row.encrypted_access_token
+      ? decryptMailSecret(row.encrypted_access_token)
+      : undefined,
+    refreshToken: row.encrypted_refresh_token
+      ? decryptMailSecret(row.encrypted_refresh_token)
+      : undefined,
+    expiresAt: row.expires_at ? Number(row.expires_at) : undefined,
+    avatarUrl: row.avatar_url || undefined,
+    displayName: row.display_name || undefined,
+  };
+}
 
 export function isGoogleOAuthConfigured(): boolean {
   return Boolean(
@@ -86,10 +179,31 @@ export async function resolveSessionMailCreds(
 
   if (provider === "gmail-oauth") {
     let token = session.accessToken || "";
-    const expiresAt = session.accessTokenExpiresAt || 0;
-    if ((!token || expiresAt < Date.now() + 60_000) && session.refreshToken) {
-      const refreshed = await refreshGoogleAccessToken(session.refreshToken);
+    let refreshToken = session.refreshToken || "";
+    let expiresAt = session.accessTokenExpiresAt || 0;
+
+    if (!token || !refreshToken) {
+      const stored = await getStoredGoogleOAuthAccount(session.email).catch(
+        () => null
+      );
+      if (stored) {
+        if (!token && stored.accessToken) token = stored.accessToken;
+        if (!refreshToken && stored.refreshToken) {
+          refreshToken = stored.refreshToken;
+        }
+        if (!expiresAt && stored.expiresAt) expiresAt = stored.expiresAt;
+      }
+    }
+
+    if ((!token || expiresAt < Date.now() + 60_000) && refreshToken) {
+      const refreshed = await refreshGoogleAccessToken(refreshToken);
       token = refreshed.accessToken;
+      expiresAt = refreshed.expiresAt;
+      await saveGoogleOAuthTokens({
+        email: session.email,
+        accessToken: token,
+        expiresAt,
+      }).catch(() => null);
     }
     if (!token) {
       throw new Error("Google OAuth session expired. Please sign in with Google again.");

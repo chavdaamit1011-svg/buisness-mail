@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isDatabaseConfigured } from "@/lib/config/db";
 import {
   encryptMailSecret,
   readAccountTokensCookie,
   signAccountTokensCookie,
   signAuthToken,
 } from "@/lib/services/auth.service";
-import { getGoogleOAuthConfig } from "@/lib/services/google-oauth.service";
+import {
+  getGoogleOAuthConfig,
+  saveGoogleOAuthTokens,
+} from "@/lib/services/google-oauth.service";
 import { verifyImapCredentials } from "@/lib/services/imap.service";
 
 export async function GET(req: NextRequest) {
@@ -86,18 +90,34 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    if (isDatabaseConfigured()) {
+      await saveGoogleOAuthTokens({
+        email,
+        accessToken,
+        refreshToken,
+        expiresAt,
+        avatarUrl:
+          typeof userInfo?.picture === "string" ? userInfo.picture : undefined,
+        displayName:
+          typeof userInfo?.name === "string" ? userInfo.name : undefined,
+      });
+    }
+
     const jwtToken = signAuthToken({
       userId: 0,
       email,
       role: "user",
       provider: "gmail-oauth",
-      encryptedAccessToken: encryptMailSecret(accessToken),
-      encryptedRefreshToken: refreshToken
-        ? encryptMailSecret(refreshToken)
-        : undefined,
-      accessTokenExpiresAt: expiresAt,
-      avatarUrl: typeof userInfo?.picture === "string" ? userInfo.picture : undefined,
-      displayName: typeof userInfo?.name === "string" ? userInfo.name : undefined,
+      // Only embed encrypted tokens in cookie when DB is not configured
+      ...(!isDatabaseConfigured()
+        ? {
+            encryptedAccessToken: encryptMailSecret(accessToken),
+            encryptedRefreshToken: refreshToken
+              ? encryptMailSecret(refreshToken)
+              : undefined,
+            accessTokenExpiresAt: expiresAt,
+          }
+        : {}),
     });
 
     const res = NextResponse.redirect(new URL("/inbox", origin));

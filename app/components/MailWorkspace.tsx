@@ -217,7 +217,7 @@ export default function MailWorkspace({
 
         const [sessionRes, healthRes, inboxRes, labelsRes, extrasRes, schedRes, accountsRes, settingsRes] =
           await Promise.all([
-            fetch("/api/auth/session"),
+            fetch("/api/auth/session", { cache: "no-store" }),
             fetch("/api/health"),
             fetch(
               `/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}&limit=${preferencesRef.current.pageSize || 25}`
@@ -225,7 +225,7 @@ export default function MailWorkspace({
             fetch("/api/labels"),
             fetch("/api/mail/extras"),
             fetch("/api/mail/schedule"),
-            fetch("/api/auth/accounts"),
+            fetch("/api/auth/accounts", { cache: "no-store" }),
             fetch("/api/settings"),
           ]);
 

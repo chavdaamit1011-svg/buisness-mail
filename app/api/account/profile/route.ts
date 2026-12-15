@@ -10,7 +10,10 @@ import {
   verifyPassword,
 } from "@/lib/services/auth.service";
 import { fetchImapQuota } from "@/lib/services/imap.service";
-import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
+import {
+  getStoredGoogleOAuthAccount,
+  resolveSessionMailCreds,
+} from "@/lib/services/google-oauth.service";
 import { updateStalwartPassword } from "@/lib/services/stalwart.service";
 
 let avatarColumnEnsured = false;
@@ -40,6 +43,18 @@ export async function GET(req: NextRequest) {
   let domainName = session.email.split("@")[1] || "";
   let labelsCount = 0;
   let scheduledCount = 0;
+
+  if (session.provider === "gmail-oauth" && (!avatarUrl || !session.displayName)) {
+    const oauthMeta = await getStoredGoogleOAuthAccount(session.email).catch(
+      () => null
+    );
+    if (oauthMeta) {
+      if (!avatarUrl && oauthMeta.avatarUrl) avatarUrl = oauthMeta.avatarUrl;
+      if (!session.displayName && oauthMeta.displayName) {
+        displayName = oauthMeta.displayName;
+      }
+    }
+  }
 
   if (isDatabaseConfigured() && session.provider === "stalwart") {
     try {

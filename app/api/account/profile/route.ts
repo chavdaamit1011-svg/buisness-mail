@@ -12,6 +12,16 @@ import {
 import { fetchImapQuota } from "@/lib/services/imap.service";
 import { updateStalwartPassword } from "@/lib/services/stalwart.service";
 
+let avatarColumnEnsured = false;
+
+async function ensureAvatarColumn() {
+  if (avatarColumnEnsured) return;
+  await query(
+    `ALTER TABLE virtual_users ADD COLUMN IF NOT EXISTS avatar_url TEXT`
+  ).catch(() => null);
+  avatarColumnEnsured = true;
+}
+
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session) {
@@ -22,6 +32,7 @@ export async function GET(req: NextRequest) {
   }
 
   let displayName = session.email.split("@")[0] || "User";
+  let avatarUrl: string | null = null;
   let quotaMb = 5120;
   let createdAt: string | null = null;
   let domainName = session.email.split("@")[1] || "";
@@ -30,14 +41,16 @@ export async function GET(req: NextRequest) {
 
   if (isDatabaseConfigured()) {
     try {
+      await ensureAvatarColumn();
       const [uRes, lRes, sRes] = await Promise.all([
         query<{
           display_name: string | null;
+          avatar_url: string | null;
           quota_mb: number;
           created_at: string;
           domain_name: string;
         }>(
-          `SELECT u.display_name, u.quota_mb, u.created_at, d.name AS domain_name
+          `SELECT u.display_name, u.avatar_url, u.quota_mb, u.created_at, d.name AS domain_name
            FROM virtual_users u
            JOIN virtual_domains d ON d.id = u.domain_id
            WHERE LOWER(u.email) = $1
@@ -56,6 +69,7 @@ export async function GET(req: NextRequest) {
 
       if (uRes.rows[0]) {
         displayName = uRes.rows[0].display_name || displayName;
+        avatarUrl = uRes.rows[0].avatar_url || null;
         quotaMb = uRes.rows[0].quota_mb || 5120;
         createdAt = uRes.rows[0].created_at;
         domainName = uRes.rows[0].domain_name || domainName;
@@ -84,6 +98,7 @@ export async function GET(req: NextRequest) {
       email: session.email,
       role: session.role,
       displayName,
+      avatarUrl,
       quotaMb,
       usedMb,
       domainName,
@@ -110,7 +125,38 @@ export async function PATCH(req: NextRequest) {
   }
 
   try {
+    await ensureAvatarColumn();
     const body = await req.json();
+
+    if ("avatarUrl" in body) {
+      const rawAvatar = body.avatarUrl;
+      if (rawAvatar === null || rawAvatar === "") {
+        await query(
+          `UPDATE virtual_users SET avatar_url = NULL WHERE LOWER(email) = $1`,
+          [session.email.toLowerCase()]
+        );
+        return NextResponse.json({ ok: true, avatarUrl: null });
+      }
+      if (typeof rawAvatar !== "string") {
+        return NextResponse.json(
+          { ok: false, error: "Invalid profile image format." },
+          { status: 400 }
+        );
+      }
+      const trimmed = rawAvatar.trim();
+      const isValidDataImg = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed);
+      if (!isValidDataImg || trimmed.length > 750_000) {
+        return NextResponse.json(
+          { ok: false, error: "Image must be PNG/JPG/WebP under 500 KB." },
+          { status: 400 }
+        );
+      }
+      await query(
+        `UPDATE virtual_users SET avatar_url = $1 WHERE LOWER(email) = $2`,
+        [trimmed, session.email.toLowerCase()]
+      );
+      return NextResponse.json({ ok: true, avatarUrl: trimmed });
+    }
 
     if (typeof body.displayName === "string") {
       const cleanName = body.displayName.trim().slice(0, 120);
@@ -121,8 +167,8 @@ export async function PATCH(req: NextRequest) {
         );
       }
       await query(
-        `UPDATE virtual_users SET display_name = $1 WHERE email = $2`,
-        [cleanName, session.email]
+        `UPDATE virtual_users SET display_name = $1 WHERE LOWER(email) = $2`,
+        [cleanName, session.email.toLowerCase()]
       );
       return NextResponse.json({ ok: true, displayName: cleanName });
     }
@@ -139,8 +185,8 @@ export async function PATCH(req: NextRequest) {
       }
 
       const uRes = await query<{ id: number; password: string }>(
-        `SELECT id, password FROM virtual_users WHERE email = $1 LIMIT 1`,
-        [session.email]
+        `SELECT id, password FROM virtual_users WHERE LOWER(email) = $1 LIMIT 1`,
+        [session.email.toLowerCase()]
       );
 
       if (uRes.rows[0]) {

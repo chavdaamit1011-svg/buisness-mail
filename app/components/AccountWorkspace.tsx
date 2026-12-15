@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
+  Camera,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -14,6 +15,7 @@ import {
   KeyRound,
   LogIn,
   ShieldCheck,
+  Trash2,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -31,11 +33,41 @@ interface AccountProfile {
   email: string;
   role: "admin" | "owner" | "user";
   displayName: string;
+  avatarUrl?: string | null;
   quotaMb: number;
   domainName: string;
   createdAt: string | null;
   labelsCount: number;
   scheduledCount: number;
+}
+
+function resizeAvatarToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Unsupported image format."));
+      img.onload = () => {
+        const size = 256;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas not available."));
+          return;
+        }
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", 0.86));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 const ACCOUNT_TABS: {
@@ -65,7 +97,9 @@ export default function AccountWorkspace() {
   const [displayNameInput, setDisplayNameInput] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPasswords, setShowPasswords] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{
@@ -125,6 +159,7 @@ export default function AccountWorkspace() {
       setProfile((prev) =>
         prev ? { ...prev, displayName: data.displayName } : prev
       );
+      window.dispatchEvent(new Event("onebox-profile-updated"));
       setNotice({ type: "ok", text: "Display name updated live." });
     } catch (err) {
       setNotice({
@@ -136,12 +171,97 @@ export default function AccountWorkspace() {
     }
   };
 
+  const handleAvatarSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setNotice({ type: "err", text: "Please select a valid image file." });
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const avatarUrl = await resizeAvatarToDataUrl(file);
+      const res = await fetch("/api/account/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ avatarUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to upload profile photo.");
+      }
+      setProfile((prev) =>
+        prev ? { ...prev, avatarUrl: data.avatarUrl } : prev
+      );
+      window.dispatchEvent(new Event("onebox-profile-updated"));
+      setNotice({ type: "ok", text: "Profile photo updated." });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to update photo.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/account/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ avatarUrl: null }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to remove profile photo.");
+      }
+      setProfile((prev) => (prev ? { ...prev, avatarUrl: null } : prev));
+      window.dispatchEvent(new Event("onebox-profile-updated"));
+      setNotice({ type: "ok", text: "Profile photo removed." });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to remove photo.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentPassword) {
+      setNotice({
+        type: "err",
+        text: "Please enter your current password.",
+      });
+      return;
+    }
     if (newPassword.length < 6) {
       setNotice({
         type: "err",
         text: "New password must be at least 6 characters.",
+      });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setNotice({
+        type: "err",
+        text: "New password and confirm password do not match.",
+      });
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setNotice({
+        type: "err",
+        text: "New password must be different from your current password.",
       });
       return;
     }
@@ -159,10 +279,11 @@ export default function AccountWorkspace() {
       }
       setCurrentPassword("");
       setNewPassword("");
+      setConfirmPassword("");
       setNotice({
         type: "ok",
         text: data.stalwartSynced
-          ? "Password changed & synced to mail server!"
+          ? "Password reset & synced to mail server!"
           : "Password updated in OneBox account.",
       });
     } catch (err) {
@@ -300,6 +421,13 @@ export default function AccountWorkspace() {
 
         {/* Main Account Content */}
         <main className="flex-1 min-w-0 space-y-4">
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="hidden"
+            onChange={handleAvatarSelected}
+          />
           {notice && (
             <div
               className={`px-4 py-3 rounded-2xl text-xs font-medium border ${
@@ -323,10 +451,30 @@ export default function AccountWorkspace() {
                 className="space-y-4"
               >
                 <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 sm:p-8 flex flex-col items-center text-center space-y-3">
-                  <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] p-1">
-                    <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-2xl font-semibold">
-                      {(profile.displayName[0] || profile.email[0] || "O").toUpperCase()}
+                  <div className="relative group">
+                    <div className="w-22 h-22 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] p-1">
+                      {profile.avatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={profile.avatarUrl}
+                          alt={profile.displayName}
+                          className="w-full h-full rounded-full object-cover bg-white"
+                        />
+                      ) : (
+                        <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-2xl font-semibold">
+                          {(profile.displayName[0] || profile.email[0] || "O").toUpperCase()}
+                        </div>
+                      )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => avatarInputRef.current?.click()}
+                      disabled={saving}
+                      title="Change profile photo"
+                      className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-white border border-[#e5e7e2] shadow-sm flex items-center justify-center text-[#181c1a] hover:bg-[#2a7de1] hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                   <div>
                     <h1 className="text-xl font-semibold text-[#181c1a]">
@@ -384,8 +532,56 @@ export default function AccountWorkspace() {
                     Personal info
                   </h2>
                   <p className="text-xs text-[#5a655e]">
-                    Basic profile details used across OneBox webmail.
+                    Basic profile details and photo used across OneBox webmail.
                   </p>
+                </div>
+
+                {/* Profile Picture Picker */}
+                <div className="flex flex-wrap items-center gap-4 p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                  <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] p-0.5 shrink-0">
+                    {profile.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={profile.avatarUrl}
+                        alt={profile.displayName}
+                        className="w-full h-full rounded-full object-cover bg-white"
+                      />
+                    ) : (
+                      <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-xl font-semibold">
+                        {(profile.displayName[0] || profile.email[0] || "O").toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-[180px] space-y-1">
+                    <p className="text-xs font-semibold text-[#181c1a]">
+                      Profile picture
+                    </p>
+                    <p className="text-[11px] text-[#5a655e]">
+                      A photo helps personalize your OneBox account and top bar.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{profile.avatarUrl ? "Change photo" : "Upload photo"}</span>
+                    </button>
+                    {profile.avatarUrl && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={handleRemoveAvatar}
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-medium text-[#5a655e] cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <form onSubmit={handleSaveDisplayName} className="space-y-4">
@@ -463,53 +659,119 @@ export default function AccountWorkspace() {
                     onSubmit={handleChangePassword}
                     className="space-y-3 pt-2 border-t border-[#f2f3ef]"
                   >
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
-                      <KeyRound className="w-4 h-4 text-[#2a7de1]" />
-                      <span>Change Mailbox Password</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
+                        <KeyRound className="w-4 h-4 text-[#2a7de1]" />
+                        <span>Reset Mailbox Password</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowPasswords((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5a655e] hover:text-[#181c1a] cursor-pointer"
+                      >
+                        {showPasswords ? (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span>Hide</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Show</span>
+                          </>
+                        )}
+                      </button>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="relative">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-medium text-[#5a655e]">
+                          Current password
+                        </label>
                         <input
                           type={showPasswords ? "text" : "password"}
                           required
                           value={currentPassword}
                           onChange={(e) => setCurrentPassword(e.target.value)}
                           placeholder="Current password"
-                          className="w-full px-3.5 py-2.5 pr-9 text-xs rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                          className="w-full px-3.5 py-2.5 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] focus:bg-white focus:border-[#2a7de1] focus:outline-none"
                         />
-                        <button
-                          type="button"
-                          onClick={() => setShowPasswords((v) => !v)}
-                          className="absolute right-2.5 top-2.5 text-[#5a655e] cursor-pointer"
-                        >
-                          {showPasswords ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
                       </div>
 
-                      <input
-                        type={showPasswords ? "text" : "password"}
-                        required
-                        minLength={6}
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="New password (min 6 chars)"
-                        className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
-                      />
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-medium text-[#5a655e]">
+                          New password
+                        </label>
+                        <input
+                          type={showPasswords ? "text" : "password"}
+                          required
+                          minLength={6}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="Min 6 characters"
+                          className="w-full px-3.5 py-2.5 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] focus:bg-white focus:border-[#2a7de1] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-medium text-[#5a655e]">
+                          Confirm new password
+                        </label>
+                        <input
+                          type={showPasswords ? "text" : "password"}
+                          required
+                          minLength={6}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Re-enter new password"
+                          className={`w-full px-3.5 py-2.5 text-xs text-[#181c1a] rounded-xl border bg-[#f8f8f6] focus:bg-white focus:outline-none ${
+                            confirmPassword && confirmPassword !== newPassword
+                              ? "border-[#b42318] focus:border-[#b42318]"
+                              : "border-[#e5e7e2] focus:border-[#2a7de1]"
+                          }`}
+                        />
+                      </div>
                     </div>
+
+                    {newPassword && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span
+                          className={
+                            newPassword.length >= 10 && /[0-9]/.test(newPassword)
+                              ? "text-[#046638] font-medium"
+                              : newPassword.length >= 6
+                              ? "text-[#2a7de1] font-medium"
+                              : "text-[#b42318] font-medium"
+                          }
+                        >
+                          Password strength:{" "}
+                          {newPassword.length >= 10 && /[0-9]/.test(newPassword)
+                            ? "Strong"
+                            : newPassword.length >= 6
+                            ? "Good"
+                            : "Too short (min 6 chars)"}
+                        </span>
+                        {confirmPassword && confirmPassword !== newPassword && (
+                          <span className="text-[#b42318] font-medium">
+                            Passwords do not match
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     <div className="flex justify-end">
                       <motion.button
                         {...hoverScaleProps}
                         type="submit"
-                        disabled={saving}
+                        disabled={
+                          saving ||
+                          !currentPassword ||
+                          newPassword.length < 6 ||
+                          newPassword !== confirmPassword
+                        }
                         className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
                       >
-                        {saving ? "Updating..." : "Update Password"}
+                        {saving ? "Updating..." : "Reset Password"}
                       </motion.button>
                     </div>
                   </form>

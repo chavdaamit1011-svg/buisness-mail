@@ -72,6 +72,8 @@ export default function TopBar({
   const [storageInfo, setStorageInfo] = useState<{
     usedMb: number;
     quotaMb: number;
+    avatarUrl?: string | null;
+    displayName?: string | null;
   } | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const avatarButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -79,19 +81,26 @@ export default function TopBar({
   useEffect(() => {
     if (!loggedInEmail) return;
     let cancelled = false;
-    fetch("/api/account/profile", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!cancelled && d?.ok && d.profile) {
-          setStorageInfo({
-            usedMb: Number(d.profile.usedMb || 0),
-            quotaMb: Number(d.profile.quotaMb || 5120),
-          });
-        }
-      })
-      .catch(() => null);
+    const loadProfile = () => {
+      fetch("/api/account/profile", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!cancelled && d?.ok && d.profile) {
+            setStorageInfo({
+              usedMb: Number(d.profile.usedMb || 0),
+              quotaMb: Number(d.profile.quotaMb || 5120),
+              avatarUrl: d.profile.avatarUrl || null,
+              displayName: d.profile.displayName || null,
+            });
+          }
+        })
+        .catch(() => null);
+    };
+    loadProfile();
+    window.addEventListener("onebox-profile-updated", loadProfile);
     return () => {
       cancelled = true;
+      window.removeEventListener("onebox-profile-updated", loadProfile);
     };
   }, [accountMenuOpen, loggedInEmail]);
 
@@ -335,10 +344,19 @@ export default function TopBar({
               onClick={() => setAccountMenuOpen((v) => !v)}
               className="ml-0.5 p-0.5 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] cursor-pointer shadow-xs"
             >
-              <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center">
-                <span className="w-7 h-7 rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-xs font-semibold">
-                  {(loggedInEmail[0] || "O").toUpperCase()}
-                </span>
+              <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center overflow-hidden">
+                {storageInfo?.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={storageInfo.avatarUrl}
+                    alt={storageInfo.displayName || loggedInEmail}
+                    className="w-7 h-7 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="w-7 h-7 rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-xs font-semibold">
+                    {(loggedInEmail[0] || "O").toUpperCase()}
+                  </span>
+                )}
               </div>
             </motion.button>
           </Tooltip>
@@ -389,13 +407,22 @@ export default function TopBar({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] p-0.5 shrink-0">
-                        <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-base font-semibold">
-                          {(loggedInEmail[0] || "O").toUpperCase()}
-                        </div>
+                        {storageInfo?.avatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={storageInfo.avatarUrl}
+                            alt={storageInfo.displayName || loggedInEmail}
+                            className="w-full h-full rounded-full object-cover bg-white"
+                          />
+                        ) : (
+                          <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-base font-semibold">
+                            {(loggedInEmail[0] || "O").toUpperCase()}
+                          </div>
+                        )}
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-[#181c1a] truncate">
-                          {loggedInEmail.split("@")[0]}
+                          {storageInfo?.displayName || loggedInEmail.split("@")[0]}
                         </p>
                         <p className="text-xs text-[#5a655e] truncate">
                           {loggedInEmail}

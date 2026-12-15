@@ -48,6 +48,7 @@ interface SidebarProps {
   unreadCounts: Record<FolderId, number>;
   hiddenFolders?: FolderId[];
   hasWallpaper?: boolean;
+  lightText?: boolean;
   smtpConfig: SmtpConfig;
   onOpenSmtpSettings: () => void;
 }
@@ -103,6 +104,7 @@ export default function Sidebar({
   unreadCounts,
   hiddenFolders = [],
   hasWallpaper = false,
+  lightText = false,
   smtpConfig,
   onOpenSmtpSettings,
 }: SidebarProps) {
@@ -183,9 +185,7 @@ export default function Sidebar({
       layout
       transition={springTransition}
       className={`h-full flex flex-col justify-between shrink-0 transition-colors ${
-        hasWallpaper
-          ? "bg-black/20 backdrop-blur-md rounded-3xl border border-white/15"
-          : "bg-[#f8f8f6]"
+        hasWallpaper ? "bg-transparent" : "bg-[#f8f8f6]"
       } ${
         collapsed ? "w-[74px] px-2" : "w-[244px] px-3"
       } py-2`}
@@ -234,11 +234,13 @@ export default function Sidebar({
                       collapsed ? "px-0 justify-center w-10 mx-auto" : "px-3.5 w-full"
                     } ${
                       isActive
-                        ? hasWallpaper
+                        ? hasWallpaper && lightText
                           ? "text-white font-semibold"
                           : "text-[#2a7de1] font-semibold"
+                        : hasWallpaper && lightText
+                        ? "text-white/95 hover:bg-white/15 drop-shadow-xs"
                         : hasWallpaper
-                        ? "text-white/90 hover:bg-white/15"
+                        ? "text-[#181c1a] hover:bg-white/35"
                         : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                     }`}
                   >
@@ -247,8 +249,10 @@ export default function Sidebar({
                         layoutId="sidebar-active-folder"
                         transition={springTransition}
                         className={`absolute inset-0 rounded-full border ${
-                          hasWallpaper
-                            ? "bg-white/25 border-white/30"
+                          hasWallpaper && lightText
+                            ? "bg-white/25 border-white/35"
+                            : hasWallpaper
+                            ? "bg-white/75 border-white"
                             : "bg-[#2a7de1]/10 border-[#2a7de1]/20"
                         }`}
                       />
@@ -256,10 +260,12 @@ export default function Sidebar({
                     <div className="relative z-10 flex items-center gap-3 min-w-0">
                       <Icon
                         className={`w-[16px] h-[16px] shrink-0 ${
-                          hasWallpaper
+                          hasWallpaper && lightText
                             ? "text-white"
                             : isActive
                             ? "text-[#2a7de1]"
+                            : hasWallpaper
+                            ? "text-[#181c1a]"
                             : "text-[#5a655e]"
                         }`}
                       />
@@ -295,15 +301,17 @@ export default function Sidebar({
                 className={`flex items-center gap-3 h-8 rounded-full transition-colors cursor-pointer ${
                   collapsed ? "px-0 justify-center w-10 mx-auto" : "px-3.5 w-full"
                 } ${
-                  hasWallpaper
-                    ? "text-white/90 hover:bg-white/15"
+                  hasWallpaper && lightText
+                    ? "text-white/95 hover:bg-white/15"
+                    : hasWallpaper
+                    ? "text-[#181c1a] hover:bg-white/35"
                     : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                 }`}
               >
                 {showMore || MORE_FOLDERS.some((f) => f.id === activeFolder) ? (
-                  <ChevronUp className={`w-[16px] h-[16px] shrink-0 ${hasWallpaper ? "text-white/85" : "text-[#5a655e]"}`} />
+                  <ChevronUp className={`w-[16px] h-[16px] shrink-0 ${hasWallpaper && lightText ? "text-white/90" : "text-[#5a655e]"}`} />
                 ) : (
-                  <ChevronDown className={`w-[16px] h-[16px] shrink-0 ${hasWallpaper ? "text-white/85" : "text-[#5a655e]"}`} />
+                  <ChevronDown className={`w-[16px] h-[16px] shrink-0 ${hasWallpaper && lightText ? "text-white/90" : "text-[#5a655e]"}`} />
                 )}
                 {!collapsed && (
                   <span className="text-[13px]">
@@ -397,9 +405,9 @@ export default function Sidebar({
 
           {/* Gmail-Style Labels Section */}
           {!collapsed && (
-            <div className="pt-2 border-t border-[#e5e7e2]">
+            <div className={`pt-2 border-t ${hasWallpaper && lightText ? "border-white/20" : "border-[#e5e7e2]"}`}>
               <div className="px-3 py-1 flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#181c1a]">
+                <span className={`text-xs font-semibold ${hasWallpaper && lightText ? "text-white" : "text-[#181c1a]"}`}>
                   Labels
                 </span>
                 {onCreateLabel && (
@@ -407,7 +415,11 @@ export default function Sidebar({
                     <button
                       type="button"
                       onClick={() => onCreateLabel(null)}
-                      className="p-1.5 rounded-full hover:bg-[#e5e7e2]/80 text-[#5a655e] hover:text-[#181c1a] cursor-pointer transition-colors"
+                      className={`p-1.5 rounded-full cursor-pointer transition-colors ${
+                        hasWallpaper && lightText
+                          ? "hover:bg-white/15 text-white/90 hover:text-white"
+                          : "hover:bg-[#e5e7e2]/80 text-[#5a655e] hover:text-[#181c1a]"
+                      }`}
                     >
                       <Plus className="w-4 h-4" />
                     </button>

@@ -26,6 +26,7 @@ export interface WorkspacePreferences {
   pageSize: number;
   themeId: string;
   wallpaperUrl: string;
+  wallpaperTextTone?: "auto" | "light" | "dark";
 }
 
 export interface BlockedAddressItem {
@@ -738,6 +739,48 @@ export default function SettingsModal({
                       </span>
                     </div>
                   )}
+
+                {/* Wallpaper Icon & Font Contrast Tone */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#f2f3ef]">
+                  <div>
+                    <p className="text-xs font-semibold text-[#181c1a]">
+                      Text &amp; Icons on Wallpaper
+                    </p>
+                    <p className="text-[11px] text-[#5a655e]">
+                      Auto-detect or force White / Black icons &amp; labels for readability
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center rounded-full border border-[#e5e7e2] bg-[#f8f8f6] p-1 text-xs">
+                    {(
+                      [
+                        { id: "auto", label: "Auto" },
+                        { id: "light", label: "White" },
+                        { id: "dark", label: "Black" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (pref.wallpaperTextTone || "auto") === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setPref((p) => ({
+                              ...p,
+                              wallpaperTextTone: opt.id,
+                            }))
+                          }
+                          className={`px-3.5 py-1 rounded-full font-medium cursor-pointer transition-colors ${
+                            active
+                              ? "bg-[#2a7de1] text-white shadow-xs"
+                              : "text-[#5a655e] hover:text-[#181c1a]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

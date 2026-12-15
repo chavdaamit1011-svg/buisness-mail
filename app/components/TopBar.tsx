@@ -43,6 +43,7 @@ interface TopBarProps {
   isOwner?: boolean;
   authLoading?: boolean;
   hasWallpaper?: boolean;
+  lightText?: boolean;
   onLogout: (all?: boolean) => void;
 }
 
@@ -63,6 +64,7 @@ export default function TopBar({
   isOwner = false,
   authLoading = false,
   hasWallpaper = false,
+  lightText = false,
   onLogout,
 }: TopBarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -131,7 +133,9 @@ export default function TopBar({
     <header
       className={`h-16 px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0 transition-colors ${
         hasWallpaper
-          ? "bg-black/25 backdrop-blur-md border-b border-white/15 text-white"
+          ? lightText
+            ? "bg-transparent text-white"
+            : "bg-transparent text-[#181c1a]"
           : "bg-[#f8f8f6] border-b border-[#e5e7e2]/70"
       }`}
     >
@@ -143,7 +147,9 @@ export default function TopBar({
             onClick={onToggleSidebar}
             className={`p-2.5 rounded-full transition-colors cursor-pointer ${
               hasWallpaper
-                ? "hover:bg-white/15 text-white"
+                ? lightText
+                  ? "hover:bg-white/15 text-white"
+                  : "hover:bg-black/10 text-[#181c1a]"
                 : "hover:bg-[#e5e7e2]/70 text-[#181c1a]"
             }`}
           >
@@ -152,7 +158,7 @@ export default function TopBar({
         </Tooltip>
 
         <div className="flex items-center gap-2.5 pl-1">
-          <BrandLogo size="md" lightText={hasWallpaper} />
+          <BrandLogo size="md" lightText={hasWallpaper && lightText} />
         </div>
       </div>
 
@@ -161,13 +167,19 @@ export default function TopBar({
         <div
           className={`flex items-center rounded-full px-3 py-1.5 transition-all border ${
             hasWallpaper
-              ? "bg-white/20 focus-within:bg-white focus-within:shadow-md border-white/25 text-white focus-within:text-[#181c1a]"
+              ? lightText
+                ? "bg-white/25 focus-within:bg-white focus-within:shadow-md border-white/30 text-white focus-within:text-[#181c1a]"
+                : "bg-white/75 focus-within:bg-white focus-within:shadow-md border-black/10 text-[#181c1a]"
               : "bg-[#f2f3ef] focus-within:bg-white focus-within:shadow-md border-[#e5e7e2] focus-within:border-[#2a7de1]/40"
           }`}
         >
           <Search
             className={`w-4 h-4 ml-1.5 shrink-0 ${
-              hasWallpaper ? "text-current opacity-85" : "text-[#2a7de1]"
+              hasWallpaper
+                ? lightText
+                  ? "text-current opacity-90"
+                  : "text-[#2a7de1]"
+                : "text-[#2a7de1]"
             }`}
           />
           <input
@@ -177,8 +189,8 @@ export default function TopBar({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search business mail ( / )"
             className={`w-full bg-transparent px-3 py-1.5 text-[14px] focus:outline-none ${
-              hasWallpaper
-                ? "text-current placeholder-white/75 focus:placeholder-[#5a655e]"
+              hasWallpaper && lightText
+                ? "text-current placeholder-white/80 focus:placeholder-[#5a655e]"
                 : "text-[#181c1a] placeholder-[#5a655e]"
             }`}
           />

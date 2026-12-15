@@ -247,9 +247,9 @@ export default function EmailList({
     emails.length > 0 && selectedIds.length === emails.length;
 
   return (
-    <div className="flex flex-col h-full bg-white/85 backdrop-blur-xl rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] overflow-hidden">
+    <div className="flex flex-col h-full bg-white/82 rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] overflow-hidden">
       {/* Spatial Action Toolbar */}
-      <div className="h-14 px-4 flex items-center justify-between border-b border-[#e5e7e2]/70 bg-white/70 backdrop-blur-md shrink-0">
+      <div className="h-14 px-4 flex items-center justify-between border-b border-[#e5e7e2]/70 bg-white/85 shrink-0">
         <div className="flex items-center gap-1.5">
           <Tooltip content={allSelected ? "Deselect all" : "Select all"} side="bottom">
             <button

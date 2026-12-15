@@ -173,12 +173,14 @@ export default function MailWorkspace({
     pageSize: 25,
     themeId: "classic",
     wallpaperUrl: "",
+    wallpaperTextTone: "auto",
   });
   const preferencesRef = useRef<WorkspacePreferences>({
     language: "en-US",
     pageSize: 25,
     themeId: "classic",
     wallpaperUrl: "",
+    wallpaperTextTone: "auto",
   });
   const [blockedAddresses, setBlockedAddresses] = useState<BlockedAddressItem[]>([]);
   const [hiddenFolders, setHiddenFolders] = useState<FolderId[]>([]);
@@ -1311,10 +1313,18 @@ export default function MailWorkspace({
   const activeTheme =
     ONEBOX_THEMES.find((t) => t.id === preferences.themeId) || ONEBOX_THEMES[0];
   const hasWallpaper = Boolean(preferences.wallpaperUrl);
+  const isImageWallpaper =
+    preferences.wallpaperUrl.startsWith("data:") ||
+    preferences.wallpaperUrl.startsWith("http") ||
+    preferences.wallpaperUrl.startsWith("/");
+  const effectiveLightText =
+    preferences.wallpaperTextTone === "light"
+      ? true
+      : preferences.wallpaperTextTone === "dark"
+      ? false
+      : isImageWallpaper || Boolean(activeTheme.dark);
   const workspaceBgStyle: React.CSSProperties = preferences.wallpaperUrl
-    ? preferences.wallpaperUrl.startsWith("data:") ||
-      preferences.wallpaperUrl.startsWith("http") ||
-      preferences.wallpaperUrl.startsWith("/")
+    ? isImageWallpaper
       ? {
           backgroundImage: `url(${preferences.wallpaperUrl})`,
           backgroundSize: "cover",
@@ -1350,6 +1360,7 @@ export default function MailWorkspace({
         isOwner={loggedInRole === "owner"}
         authLoading={authLoading}
         hasWallpaper={hasWallpaper}
+        lightText={effectiveLightText}
         onLogout={handleLogout}
       />
 
@@ -1375,6 +1386,7 @@ export default function MailWorkspace({
           unreadCounts={unreadCounts}
           hiddenFolders={hiddenFolders}
           hasWallpaper={hasWallpaper}
+          lightText={effectiveLightText}
           smtpConfig={smtpConfig}
           onOpenSmtpSettings={() => setSmtpModalOpen(true)}
           onCreateLabel={(parentId) =>

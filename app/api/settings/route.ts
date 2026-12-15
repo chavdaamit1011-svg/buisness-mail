@@ -7,6 +7,7 @@ export interface UserSettingsData {
   pageSize: number;
   themeId: string;
   wallpaperUrl: string;
+  wallpaperTextTone?: "auto" | "light" | "dark";
 }
 
 const DEFAULT_SETTINGS: UserSettingsData = {
@@ -14,6 +15,7 @@ const DEFAULT_SETTINGS: UserSettingsData = {
   pageSize: 25,
   themeId: "classic",
   wallpaperUrl: "",
+  wallpaperTextTone: "auto",
 };
 
 async function ensureSettingsTables() {
@@ -24,9 +26,13 @@ async function ensureSettingsTables() {
       page_size INTEGER NOT NULL DEFAULT 25,
       theme_id VARCHAR(32) NOT NULL DEFAULT 'classic',
       wallpaper_url TEXT NOT NULL DEFAULT '',
+      wallpaper_text_tone VARCHAR(16) NOT NULL DEFAULT 'auto',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  await query(
+    `ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS wallpaper_text_tone VARCHAR(16) NOT NULL DEFAULT 'auto'`
+  ).catch(() => null);
   await query(`
     CREATE TABLE IF NOT EXISTS user_reports (
       id SERIAL PRIMARY KEY,
@@ -66,8 +72,9 @@ export async function GET(req: NextRequest) {
         page_size: number;
         theme_id: string;
         wallpaper_url: string;
+        wallpaper_text_tone: string | null;
       }>(
-        `SELECT language, page_size, theme_id, wallpaper_url
+        `SELECT language, page_size, theme_id, wallpaper_url, wallpaper_text_tone
          FROM user_preferences
          WHERE LOWER(user_email) = $1
          LIMIT 1`,
@@ -84,12 +91,16 @@ export async function GET(req: NextRequest) {
     ]);
 
     const row = prefRes.rows[0];
+    const toneRaw = row?.wallpaper_text_tone;
+    const wallpaperTextTone: "auto" | "light" | "dark" =
+      toneRaw === "light" || toneRaw === "dark" ? toneRaw : "auto";
     const settings: UserSettingsData = row
       ? {
           language: row.language || "en-US",
           pageSize: Number(row.page_size || 25),
           themeId: row.theme_id || "classic",
           wallpaperUrl: row.wallpaper_url || "",
+          wallpaperTextTone,
         }
       : DEFAULT_SETTINGS;
 
@@ -137,22 +148,27 @@ export async function PATCH(req: NextRequest) {
         : "classic";
     const wallpaperUrl =
       typeof body?.wallpaperUrl === "string" ? body.wallpaperUrl : "";
+    const wallpaperTextTone: "auto" | "light" | "dark" =
+      body?.wallpaperTextTone === "light" || body?.wallpaperTextTone === "dark"
+        ? body.wallpaperTextTone
+        : "auto";
 
     await query(
-      `INSERT INTO user_preferences (user_email, language, page_size, theme_id, wallpaper_url, updated_at)
-       VALUES ($1, $2, $3, $4, $5, NOW())
+      `INSERT INTO user_preferences (user_email, language, page_size, theme_id, wallpaper_url, wallpaper_text_tone, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW())
        ON CONFLICT (user_email) DO UPDATE SET
          language = EXCLUDED.language,
          page_size = EXCLUDED.page_size,
          theme_id = EXCLUDED.theme_id,
          wallpaper_url = EXCLUDED.wallpaper_url,
+         wallpaper_text_tone = EXCLUDED.wallpaper_text_tone,
          updated_at = NOW()`,
-      [session.email.toLowerCase(), language, pageSize, themeId, wallpaperUrl]
+      [session.email.toLowerCase(), language, pageSize, themeId, wallpaperUrl, wallpaperTextTone]
     );
 
     return NextResponse.json({
       ok: true,
-      settings: { language, pageSize, themeId, wallpaperUrl },
+      settings: { language, pageSize, themeId, wallpaperUrl, wallpaperTextTone },
     });
   } catch (err) {
     return NextResponse.json(

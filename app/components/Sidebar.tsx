@@ -2,6 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Inbox,
@@ -13,7 +14,7 @@ import {
   Trash2,
   Pencil,
   Tag,
-  Server,
+  HardDrive,
   Plus,
   MoreVertical,
   Check,
@@ -105,14 +106,40 @@ export default function Sidebar({
   hiddenFolders = [],
   hasWallpaper = false,
   lightText = false,
-  smtpConfig,
-  onOpenSmtpSettings,
 }: SidebarProps) {
+  const router = useRouter();
   const [menuLabelId, setMenuLabelId] = useState<string | null>(null);
   const [showMore, setShowMore] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const [colorSubmenuFor, setColorSubmenuFor] = useState<string | null>(null);
   const labelMenuRef = useRef<HTMLDivElement | null>(null);
+  const [storageInfo, setStorageInfo] = useState<{
+    usedMb: number;
+    quotaMb: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadStorage = () => {
+      fetch("/api/account/profile", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!cancelled && d?.ok && d.profile) {
+            setStorageInfo({
+              usedMb: Number(d.profile.usedMb || 0),
+              quotaMb: Number(d.profile.quotaMb || 5120),
+            });
+          }
+        })
+        .catch(() => null);
+    };
+    loadStorage();
+    window.addEventListener("onebox-profile-updated", loadStorage);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("onebox-profile-updated", loadStorage);
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuLabelId) return;
@@ -160,10 +187,19 @@ export default function Sidebar({
     el.style.top = `${Math.max(8, nextY)}px`;
   }, [menuLabelId, menuAnchor, colorSubmenuFor]);
 
-  const quotaPercent =
-    smtpConfig.dailyLimit > 0
-      ? Math.min(100, Math.round((smtpConfig.sentToday / smtpConfig.dailyLimit) * 100))
-      : 0;
+  const usedMb = storageInfo?.usedMb ?? 0;
+  const quotaMb = storageInfo?.quotaMb ?? 5120;
+  const remainingMb = Math.max(0, quotaMb - usedMb);
+  const storagePct =
+    quotaMb > 0 ? Math.min(100, Math.round((usedMb / quotaMb) * 100)) : 0;
+
+  const formatMb = (mb: number) => {
+    if (mb >= 1024) {
+      const gb = mb / 1024;
+      return `${Number.isInteger(gb) ? gb : gb.toFixed(2)} GB`;
+    }
+    return `${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB`;
+  };
 
   // Build ordered flat list with depth for nested sublabels
   const rootLabels = labels.filter(
@@ -668,41 +704,43 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Bottom SMTP Relay Card */}
+      {/* Bottom Storage Card */}
       {!collapsed && (
         <motion.div
           {...hoverLiftProps}
-          onClick={onOpenSmtpSettings}
-          className="mt-1.5 p-2.5 rounded-2xl bg-white border border-[#e5e7e2] hover:border-[#046638]/40 hover:shadow-sm transition-all cursor-pointer"
+          onClick={() => router.push("/account/storage")}
+          title="Click to view storage breakdown (Documents, Images, Mail)"
+          className="mt-1.5 p-2.5 rounded-2xl bg-white border border-[#e5e7e2] hover:border-[#2a7de1]/40 hover:shadow-sm transition-all cursor-pointer"
         >
           <div className="flex items-center justify-between mb-1.5">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[#181c1a]">
-              <Server className="w-3.5 h-3.5 text-[#046638]" />
-              <span>SMTP Relay</span>
+              <HardDrive className="w-3.5 h-3.5 text-[#2a7de1]" />
+              <span>Storage</span>
             </div>
-            {smtpConfig.dailyLimit > 0 && (
-              <span className="text-[11px] font-semibold text-[#046638]">
-                {quotaPercent}%
-              </span>
-            )}
+            <span
+              className={`text-[11px] font-semibold ${
+                storagePct >= 85 ? "text-[#b42318]" : "text-[#2a7de1]"
+              }`}
+            >
+              {storagePct}%
+            </span>
           </div>
-          {smtpConfig.host ? (
-            <>
-              <div className="w-full h-1.5 bg-[#f2f3ef] rounded-full overflow-hidden mb-1.5">
-                <div
-                  className="h-full bg-[#046638] rounded-full transition-all"
-                  style={{ width: `${quotaPercent}%` }}
-                />
-              </div>
-              <p className="text-[11px] text-[#5a655e] truncate">
-                {smtpConfig.host}:{smtpConfig.port}
-              </p>
-            </>
-          ) : (
-            <p className="text-[11px] text-[#5a655e]">
-              Not configured — click to setup
-            </p>
-          )}
+          <div className="w-full h-1.5 bg-[#f2f3ef] rounded-full overflow-hidden mb-1.5">
+            <div
+              className={`h-full rounded-full transition-all ${
+                storagePct >= 85 ? "bg-[#b42318]" : "bg-[#2a7de1]"
+              }`}
+              style={{ width: `${Math.max(storagePct, usedMb > 0 ? 3 : 0)}%` }}
+            />
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-[#5a655e] gap-1">
+            <span className="truncate">
+              {formatMb(usedMb)} of {formatMb(quotaMb)}
+            </span>
+            <span className="shrink-0 font-medium text-[#046638]">
+              {formatMb(remainingMb)} free
+            </span>
+          </div>
         </motion.div>
       )}
     </motion.aside>

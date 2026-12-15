@@ -10,10 +10,17 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  FileText,
+  Film,
+  FolderOpen,
   HardDrive,
   Home,
+  Image as ImageIcon,
   KeyRound,
   LogIn,
+  Mail,
+  Paperclip,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -39,6 +46,37 @@ interface AccountProfile {
   createdAt: string | null;
   labelsCount: number;
   scheduledCount: number;
+}
+
+interface StorageCategoryStats {
+  bytes: number;
+  count: number;
+}
+
+interface StorageBreakdown {
+  quotaMb: number;
+  quotaBytes: number;
+  usedBytes: number;
+  remainingBytes: number;
+  totalMessages: number;
+  categories: {
+    documents: StorageCategoryStats;
+    images: StorageCategoryStats;
+    media: StorageCategoryStats;
+    otherAttachments: StorageCategoryStats;
+    emailsText: StorageCategoryStats;
+  };
+  folders: { path: string; name: string; messages: number; bytes: number }[];
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 KB";
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb < 10 ? mb.toFixed(2) : mb.toFixed(1)} MB`;
+  const gb = mb / 1024;
+  return `${Number.isInteger(gb) ? gb : gb.toFixed(2)} GB`;
 }
 
 function resizeAvatarToDataUrl(file: File): Promise<string> {
@@ -102,6 +140,9 @@ export default function AccountWorkspace() {
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   const [saving, setSaving] = useState(false);
+  const [storageBreakdown, setStorageBreakdown] =
+    useState<StorageBreakdown | null>(null);
+  const [storageLoading, setStorageLoading] = useState(false);
   const [notice, setNotice] = useState<{
     type: "ok" | "err";
     text: string;
@@ -134,12 +175,37 @@ export default function AccountWorkspace() {
     }
   }, []);
 
+  const loadStorageBreakdown = useCallback(async () => {
+    setStorageLoading(true);
+    try {
+      const res = await fetch("/api/account/storage", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.ok && data.storage) {
+          setStorageBreakdown(data.storage);
+        }
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      setStorageLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     const t = setTimeout(() => {
       void loadAccount();
     }, 0);
     return () => clearTimeout(t);
   }, [loadAccount]);
+
+  useEffect(() => {
+    if (activeTab !== "storage" || storageBreakdown) return;
+    const t = setTimeout(() => {
+      void loadStorageBreakdown();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [activeTab, storageBreakdown, loadStorageBreakdown]);
 
   const handleSaveDisplayName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -811,48 +877,261 @@ export default function AccountWorkspace() {
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-4"
+                className="space-y-4"
               >
-                <div className="flex items-center gap-2.5">
-                  <HardDrive className="w-5 h-5 text-[#046638]" />
-                  <div>
-                    <h2 className="text-base font-semibold text-[#181c1a]">
-                      Account storage &amp; workspace
-                    </h2>
-                    <p className="text-xs text-[#5a655e]">
-                      Allocated mailbox quota and live workspace items.
-                    </p>
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <HardDrive className="w-5 h-5 text-[#2a7de1]" />
+                      <div>
+                        <h2 className="text-base font-semibold text-[#181c1a]">
+                          Mailbox Storage &amp; Breakdown
+                        </h2>
+                        <p className="text-xs text-[#5a655e]">
+                          Live usage across documents, images, attachments, and folders.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadStorageBreakdown()}
+                      disabled={storageLoading}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${
+                          storageLoading ? "animate-spin" : ""
+                        }`}
+                      />
+                      <span>{storageLoading ? "Scanning..." : "Refresh"}</span>
+                    </button>
                   </div>
+
+                  {/* Top Quota Summary */}
+                  {(() => {
+                    const quotaBytes =
+                      storageBreakdown?.quotaBytes ?? profile.quotaMb * 1024 * 1024;
+                    const usedBytes = storageBreakdown?.usedBytes ?? 0;
+                    const remainingBytes =
+                      storageBreakdown?.remainingBytes ??
+                      Math.max(0, quotaBytes - usedBytes);
+                    const usedPct =
+                      quotaBytes > 0
+                        ? Math.min(100, Math.round((usedBytes / quotaBytes) * 100))
+                        : 0;
+                    const cats = storageBreakdown?.categories;
+
+                    const categoryRows = [
+                      {
+                        key: "documents",
+                        label: "Documents & Files",
+                        sub: "PDF, Word, Excel, ZIP, CSV",
+                        icon: FileText,
+                        color: "#2a7de1",
+                        stats: cats?.documents ?? { bytes: 0, count: 0 },
+                      },
+                      {
+                        key: "images",
+                        label: "Images & Photos",
+                        sub: "PNG, JPG, WebP, GIF",
+                        icon: ImageIcon,
+                        color: "#046638",
+                        stats: cats?.images ?? { bytes: 0, count: 0 },
+                      },
+                      {
+                        key: "media",
+                        label: "Audio & Video",
+                        sub: "MP4, MP3, MOV, WAV",
+                        icon: Film,
+                        color: "#4a007e",
+                        stats: cats?.media ?? { bytes: 0, count: 0 },
+                      },
+                      {
+                        key: "otherAttachments",
+                        label: "Other Attachments",
+                        sub: "Binary & misc attachments",
+                        icon: Paperclip,
+                        color: "#b45309",
+                        stats: cats?.otherAttachments ?? { bytes: 0, count: 0 },
+                      },
+                      {
+                        key: "emailsText",
+                        label: "Emails & Message Text",
+                        sub: "Headers, HTML & plain text",
+                        icon: Mail,
+                        color: "#475569",
+                        stats: cats?.emailsText ?? { bytes: 0, count: 0 },
+                      },
+                    ];
+
+                    return (
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                            <p className="text-xs text-[#5a655e]">Used Storage</p>
+                            <p className="text-xl font-semibold text-[#2a7de1] mt-1">
+                              {storageLoading && !storageBreakdown
+                                ? "Scanning..."
+                                : formatBytes(usedBytes)}
+                            </p>
+                            <p className="text-[11px] text-[#5a655e] mt-0.5">
+                              {usedPct}% of allocated space
+                            </p>
+                          </div>
+                          <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                            <p className="text-xs text-[#5a655e]">
+                              Remaining (Free)
+                            </p>
+                            <p className="text-xl font-semibold text-[#046638] mt-1">
+                              {formatBytes(remainingBytes)}
+                            </p>
+                            <p className="text-[11px] text-[#5a655e] mt-0.5">
+                              Available for new mail &amp; files
+                            </p>
+                          </div>
+                          <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                            <p className="text-xs text-[#5a655e]">
+                              Total Allocated
+                            </p>
+                            <p className="text-xl font-semibold text-[#181c1a] mt-1">
+                              {(profile.quotaMb / 1024).toFixed(1)} GB
+                            </p>
+                            <p className="text-[11px] text-[#5a655e] mt-0.5">
+                              {storageBreakdown
+                                ? `${storageBreakdown.totalMessages} emails scanned`
+                                : `${profile.quotaMb} MB limit`}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Stacked Bar */}
+                        <div className="space-y-1.5">
+                          <div className="w-full h-3 rounded-full bg-[#f2f3ef] overflow-hidden flex">
+                            {categoryRows.map((c) => {
+                              const pct =
+                                quotaBytes > 0
+                                  ? (c.stats.bytes / quotaBytes) * 100
+                                  : 0;
+                              if (pct <= 0) return null;
+                              return (
+                                <div
+                                  key={c.key}
+                                  title={`${c.label}: ${formatBytes(c.stats.bytes)}`}
+                                  style={{
+                                    width: `${Math.max(pct, 1)}%`,
+                                    backgroundColor: c.color,
+                                  }}
+                                  className="h-full transition-all"
+                                />
+                              );
+                            })}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#5a655e]">
+                            {categoryRows.map((c) => (
+                              <span
+                                key={c.key}
+                                className="inline-flex items-center gap-1.5"
+                              >
+                                <span
+                                  className="w-2 h-2 rounded-full"
+                                  style={{ backgroundColor: c.color }}
+                                />
+                                {c.label}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* By Data Type */}
+                        <div className="space-y-2.5 pt-2 border-t border-[#f2f3ef]">
+                          <h3 className="text-xs font-semibold text-[#181c1a] uppercase tracking-wider">
+                            Storage by Data Type
+                          </h3>
+                          <div className="divide-y divide-[#f2f3ef]">
+                            {categoryRows.map((c) => {
+                              const Icon = c.icon;
+                              const sharePct =
+                                usedBytes > 0
+                                  ? Math.round((c.stats.bytes / usedBytes) * 100)
+                                  : 0;
+                              return (
+                                <div
+                                  key={c.key}
+                                  className="py-3 flex items-center justify-between gap-3"
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div
+                                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                                      style={{
+                                        backgroundColor: `${c.color}15`,
+                                        color: c.color,
+                                      }}
+                                    >
+                                      <Icon className="w-4 h-4" />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-semibold text-[#181c1a] truncate">
+                                        {c.label}
+                                      </p>
+                                      <p className="text-[11px] text-[#5a655e] truncate">
+                                        {c.sub} · {c.stats.count} items
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <p className="text-xs font-semibold text-[#181c1a]">
+                                      {formatBytes(c.stats.bytes)}
+                                    </p>
+                                    <p className="text-[11px] text-[#5a655e]">
+                                      {sharePct}% of used
+                                    </p>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                  <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
-                    <p className="text-xs text-[#5a655e]">Mailbox Quota</p>
-                    <p className="text-xl font-semibold text-[#2a7de1] mt-1">
-                      {(profile.quotaMb / 1024).toFixed(1)} GB
-                    </p>
-                    <p className="text-[11px] text-[#5a655e] mt-0.5">
-                      {profile.quotaMb} MB allocated
-                    </p>
+                {/* Folder Breakdown */}
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
+                    <FolderOpen className="w-4 h-4 text-[#046638]" />
+                    <span>Storage by Folder</span>
                   </div>
-                  <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
-                    <p className="text-xs text-[#5a655e]">Custom Labels</p>
-                    <p className="text-xl font-semibold text-[#046638] mt-1">
-                      {profile.labelsCount}
+                  {storageLoading && !storageBreakdown ? (
+                    <p className="text-xs text-[#5a655e]">
+                      Scanning mailbox folders...
                     </p>
-                    <p className="text-[11px] text-[#5a655e] mt-0.5">
-                      Synced in PostgreSQL
+                  ) : storageBreakdown && storageBreakdown.folders.length > 0 ? (
+                    <div className="divide-y divide-[#f2f3ef] text-xs">
+                      {storageBreakdown.folders.map((f) => (
+                        <div
+                          key={f.path}
+                          className="py-2.5 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-medium text-[#181c1a] truncate">
+                              {f.name}
+                            </p>
+                            <p className="text-[11px] text-[#5a655e]">
+                              {f.messages} messages
+                            </p>
+                          </div>
+                          <span className="font-semibold text-[#181c1a] shrink-0">
+                            {formatBytes(f.bytes)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#5a655e]">
+                      No folder data available yet.
                     </p>
-                  </div>
-                  <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
-                    <p className="text-xs text-[#5a655e]">Scheduled Mails</p>
-                    <p className="text-xl font-semibold text-[#4a007e] mt-1">
-                      {profile.scheduledCount}
-                    </p>
-                    <p className="text-[11px] text-[#5a655e] mt-0.5">
-                      Pending send queue
-                    </p>
-                  </div>
+                  )}
                 </div>
               </motion.div>
             )}

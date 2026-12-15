@@ -320,3 +320,189 @@ export async function fetchImapQuota(
     await client.logout().catch(() => {});
   }
 }
+
+export interface StorageCategoryStats {
+  bytes: number;
+  count: number;
+}
+
+export interface StorageFolderStats {
+  path: string;
+  name: string;
+  messages: number;
+  bytes: number;
+}
+
+export interface ImapStorageBreakdown {
+  usedBytes: number;
+  limitBytes: number | null;
+  totalMessages: number;
+  categories: {
+    documents: StorageCategoryStats;
+    images: StorageCategoryStats;
+    media: StorageCategoryStats;
+    otherAttachments: StorageCategoryStats;
+    emailsText: StorageCategoryStats;
+  };
+  folders: StorageFolderStats[];
+}
+
+interface BodyNodeLike {
+  type?: string;
+  disposition?: string;
+  size?: number;
+  dispositionParameters?: { filename?: string };
+  parameters?: { name?: string };
+  childNodes?: BodyNodeLike[];
+}
+
+function classifyBodyNode(
+  node: BodyNodeLike
+): "documents" | "images" | "media" | "otherAttachments" | null {
+  const mime = (node.type || "").toLowerCase();
+  const disp = (node.disposition || "").toLowerCase();
+  const filename = (
+    node.dispositionParameters?.filename ||
+    node.parameters?.name ||
+    ""
+  ).toLowerCase();
+
+  const isTextBody =
+    (mime === "text/plain" || mime === "text/html") && disp !== "attachment";
+  if (!mime || mime.startsWith("multipart/") || isTextBody) {
+    return null;
+  }
+  if (mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg|bmp|ico|heic)$/.test(filename)) {
+    return "images";
+  }
+  if (
+    mime.startsWith("video/") ||
+    mime.startsWith("audio/") ||
+    /\.(mp4|mov|avi|mkv|webm|mp3|wav|ogg|m4a)$/.test(filename)
+  ) {
+    return "media";
+  }
+  if (
+    mime === "application/pdf" ||
+    mime.includes("word") ||
+    mime.includes("excel") ||
+    mime.includes("spreadsheet") ||
+    mime.includes("powerpoint") ||
+    mime.includes("presentation") ||
+    mime.includes("opendocument") ||
+    mime === "text/csv" ||
+    mime === "application/zip" ||
+    mime === "application/x-rar-compressed" ||
+    /\.(pdf|docx?|xlsx?|pptx?|csv|txt|rtf|odt|ods|zip|rar|7z)$/.test(filename)
+  ) {
+    return "documents";
+  }
+  if (disp === "attachment" || mime.startsWith("application/")) {
+    return "otherAttachments";
+  }
+  return null;
+}
+
+export async function fetchImapStorageBreakdown(
+  creds: ImapCredentials
+): Promise<ImapStorageBreakdown> {
+  const client = createImapClient(creds);
+  await client.connect();
+
+  const categories = {
+    documents: { bytes: 0, count: 0 },
+    images: { bytes: 0, count: 0 },
+    media: { bytes: 0, count: 0 },
+    otherAttachments: { bytes: 0, count: 0 },
+    emailsText: { bytes: 0, count: 0 },
+  };
+  const folders: StorageFolderStats[] = [];
+  let scannedBytes = 0;
+  let totalMessages = 0;
+  let quotaUsedBytes = 0;
+  let limitBytes: number | null = null;
+
+  try {
+    try {
+      const quota = await client.getQuota("INBOX");
+      if (quota && typeof quota !== "boolean" && quota.storage) {
+        quotaUsedBytes = Number(quota.storage.usage || 0) * 1024;
+        const lkb = Number(quota.storage.limit || 0);
+        if (lkb > 0) limitBytes = lkb * 1024;
+      }
+    } catch {
+      // Quota extension optional
+    }
+
+    const boxes = await client.list();
+    for (const box of boxes) {
+      if (!box.path || box.flags?.has("\\Noselect")) continue;
+      let lock;
+      try {
+        lock = await client.getMailboxLock(box.path, { readOnly: true });
+        const status = client.mailbox;
+        const exists = status && typeof status !== "boolean" ? status.exists : 0;
+        let folderBytes = 0;
+        let folderMsgs = 0;
+
+        if (exists > 0) {
+          const startSeq = Math.max(1, exists - 499);
+          for await (const msg of client.fetch(`${startSeq}:*`, {
+            size: true,
+            bodyStructure: true,
+          })) {
+            const msgSize = Number(msg.size || 0);
+            folderBytes += msgSize;
+            folderMsgs += 1;
+            scannedBytes += msgSize;
+            totalMessages += 1;
+
+            let attachmentBytes = 0;
+            const walk = (node?: BodyNodeLike) => {
+              if (!node) return;
+              if (Array.isArray(node.childNodes) && node.childNodes.length > 0) {
+                for (const child of node.childNodes) walk(child);
+                return;
+              }
+              const cat = classifyBodyNode(node);
+              if (cat) {
+                const partSize = Math.max(0, Number(node.size || 0));
+                categories[cat].bytes += partSize;
+                categories[cat].count += 1;
+                attachmentBytes += partSize;
+              }
+            };
+            walk(msg.bodyStructure as BodyNodeLike | undefined);
+
+            const textBytes = Math.max(0, msgSize - attachmentBytes);
+            categories.emailsText.bytes += textBytes;
+            categories.emailsText.count += 1;
+          }
+        }
+
+        folders.push({
+          path: box.path,
+          name: box.name || box.path,
+          messages: folderMsgs,
+          bytes: folderBytes,
+        });
+      } catch {
+        // Skip inaccessible folder
+      } finally {
+        lock?.release();
+      }
+    }
+  } finally {
+    await client.logout().catch(() => {});
+  }
+
+  folders.sort((a, b) => b.bytes - a.bytes);
+
+  return {
+    usedBytes: Math.max(quotaUsedBytes, scannedBytes),
+    limitBytes,
+    totalMessages,
+    categories,
+    folders,
+  };
+}

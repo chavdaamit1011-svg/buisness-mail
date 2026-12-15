@@ -17,6 +17,7 @@ import {
   ChevronUp,
   Plus,
   Check,
+  Cloud,
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
 import BrandLogo from "./ui/BrandLogo";
@@ -64,8 +65,31 @@ export default function TopBar({
 }: TopBarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountsExpanded, setAccountsExpanded] = useState(true);
+  const [storageInfo, setStorageInfo] = useState<{
+    usedMb: number;
+    quotaMb: number;
+  } | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const avatarButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!accountMenuOpen || !loggedInEmail) return;
+    let cancelled = false;
+    fetch("/api/account/profile")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.ok && d.profile) {
+          setStorageInfo({
+            usedMb: Number(d.profile.usedMb || 0),
+            quotaMb: Number(d.profile.quotaMb || 5120),
+          });
+        }
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [accountMenuOpen, loggedInEmail]);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -442,6 +466,27 @@ export default function TopBar({
                     )}
                   </div>
                 )}
+
+                {/* Storage Usage Footer Card */}
+                {(() => {
+                  const quotaMb = storageInfo?.quotaMb || 5120;
+                  const usedMb = storageInfo?.usedMb || 0;
+                  const pct = Math.min(100, Math.round((usedMb / Math.max(1, quotaMb)) * 100));
+                  const gb = quotaMb / 1024;
+                  const limitLabel = Number.isInteger(gb) ? `${gb} GB` : `${gb.toFixed(1)} GB`;
+                  return (
+                    <Link
+                      href="/account/storage"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-3 px-4 py-3 rounded-2xl bg-white border border-[#e5e7e2] hover:border-[#2a7de1]/40 text-xs font-medium text-[#181c1a] transition-colors"
+                    >
+                      <Cloud className="w-4 h-4 text-[#2a7de1] shrink-0" />
+                      <span>
+                        {pct}% of {limitLabel} used
+                      </span>
+                    </Link>
+                  );
+                })()}
               </motion.div>
             )}
           </AnimatePresence>,

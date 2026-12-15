@@ -77,9 +77,9 @@ export default function TopBar({
   const avatarButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (!accountMenuOpen || !loggedInEmail) return;
+    if (!loggedInEmail) return;
     let cancelled = false;
-    fetch("/api/account/profile")
+    fetch("/api/account/profile", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!cancelled && d?.ok && d.profile) {

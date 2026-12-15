@@ -1130,7 +1130,7 @@ export default function OwnerWorkspace() {
                               prev ? { ...prev, gb: e.target.value } : null
                             )
                           }
-                          className="w-16 py-1.5 text-xs bg-transparent focus:outline-none"
+                          className="w-16 py-1.5 text-xs text-[#181c1a] bg-transparent focus:outline-none"
                         />
                         <span className="text-[11px] text-[#5a655e]">GB</span>
                       </div>
@@ -1355,7 +1355,7 @@ export default function OwnerWorkspace() {
                               prev ? { ...prev, gb: e.target.value } : null
                             )
                           }
-                          className="w-16 py-1.5 text-xs bg-transparent focus:outline-none"
+                          className="w-16 py-1.5 text-xs text-[#181c1a] bg-transparent focus:outline-none"
                         />
                         <span className="text-[11px] text-[#5a655e]">GB</span>
                       </div>
@@ -1538,7 +1538,7 @@ export default function OwnerWorkspace() {
                               prev ? { ...prev, maxUsers: e.target.value } : null
                             )
                           }
-                          className="w-14 py-1.5 text-xs bg-transparent focus:outline-none"
+                          className="w-14 py-1.5 text-xs text-[#181c1a] bg-transparent focus:outline-none"
                         />
                         <span className="text-[11px] text-[#5a655e]">Max Emails</span>
                       </div>
@@ -1554,7 +1554,7 @@ export default function OwnerWorkspace() {
                               prev ? { ...prev, gb: e.target.value } : null
                             )
                           }
-                          className="w-16 py-1.5 text-xs bg-transparent focus:outline-none"
+                          className="w-16 py-1.5 text-xs text-[#181c1a] bg-transparent focus:outline-none"
                         />
                         <span className="text-[11px] text-[#5a655e]">GB</span>
                       </div>
@@ -1838,7 +1838,7 @@ export default function OwnerWorkspace() {
                               prev ? { ...prev, gb: e.target.value } : null
                             )
                           }
-                          className="w-16 py-1.5 text-xs bg-transparent focus:outline-none"
+                          className="w-16 py-1.5 text-xs text-[#181c1a] bg-transparent focus:outline-none"
                         />
                         <span className="text-[11px] text-[#5a655e]">GB</span>
                       </div>

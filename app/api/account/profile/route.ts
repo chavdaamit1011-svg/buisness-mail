@@ -40,9 +40,9 @@ export async function GET(req: NextRequest) {
           `SELECT u.display_name, u.quota_mb, u.created_at, d.name AS domain_name
            FROM virtual_users u
            JOIN virtual_domains d ON d.id = u.domain_id
-           WHERE u.email = $1
+           WHERE LOWER(u.email) = $1
            LIMIT 1`,
-          [session.email]
+          [session.email.toLowerCase()]
         ),
         query<{ count: string }>(
           `SELECT COUNT(*)::text AS count FROM user_labels WHERE user_email = $1`,

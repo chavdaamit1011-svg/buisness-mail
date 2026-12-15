@@ -296,12 +296,25 @@ export async function fetchImapInboxPage(
       const startSeq = Math.max(1, endSeq - safeLimit + 1);
       const range = `${startSeq}:${endSeq}`;
 
+      const pendingParses: Promise<FetchedMailItem | null>[] = [];
+      const flushParses = async () => {
+        if (pendingParses.length === 0) return;
+        const parsedItems = await Promise.all(pendingParses.splice(0));
+        items.push(
+          ...parsedItems.filter(
+            (item): item is FetchedMailItem => item !== null
+          )
+        );
+      };
+
       for await (const msg of client.fetch(range, {
         uid: true,
         envelope: true,
         flags: true,
         source: true,
       })) {
+        pendingParses.push(
+          (async (): Promise<FetchedMailItem | null> => {
         const fromObj = msg.envelope?.from?.[0];
         const fromAddr = fromObj?.address || "";
         const fromName = fromObj?.name || fromAddr.split("@")[0] || "Unknown";
@@ -403,9 +416,16 @@ export async function fetchImapInboxPage(
           ...(attachmentsMeta.length > 0 ? { attachments: attachmentsMeta } : {}),
         };
 
-        if (folder.toLowerCase() === "starred" && !item.flagged) continue;
-        items.push(item);
+        if (folder.toLowerCase() === "starred" && !item.flagged) return null;
+        return item;
+          })()
+        );
+
+        // Parse a small bounded batch concurrently. This keeps 100-message
+        // pages responsive without creating an unbounded CPU/memory spike.
+        if (pendingParses.length >= 8) await flushParses();
       }
+      await flushParses();
     } finally {
       lock.release();
     }

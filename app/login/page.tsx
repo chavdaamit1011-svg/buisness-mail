@@ -20,9 +20,33 @@ export default function LoginPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const id = setTimeout(() => setMounted(true), 0);
+    const id = setTimeout(() => {
+      setMounted(true);
+      if (typeof window !== "undefined") {
+        const errCode = new URLSearchParams(window.location.search).get("error");
+        if (errCode) {
+          const messages: Record<string, string> = {
+            google_not_configured:
+              "Google OAuth is not configured yet (add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env.local). Meanwhile, you can sign in with your Gmail address + 16-character Google App Password!",
+            invalid_google_state:
+              "Google sign-in session expired. Please try again.",
+            google_token_failed:
+              "Could not verify Google authorization code. Please try again.",
+            google_imap_denied:
+              "Google account connected, but Gmail IMAP permission was not granted. Please allow full Gmail access.",
+          };
+          setError(
+            messages[errCode] || `Google sign-in failed (${errCode}).`
+          );
+        }
+      }
+    }, 0);
     return () => clearTimeout(id);
   }, []);
+
+  const isGmailEmail =
+    email.trim().toLowerCase().endsWith("@gmail.com") ||
+    email.trim().toLowerCase().endsWith("@googlemail.com");
 
   const handleNextStep = (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,17 +189,18 @@ export default function LoginPage() {
                         autoFocus
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="you@yourcompany.com"
+                        placeholder="you@yourcompany.com or you@gmail.com"
                         className="w-full px-4 py-3 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:ring-2 focus:ring-[#2a7de1]/15 focus:outline-none text-[#181c1a]"
                       />
                     </div>
 
                     <p className="text-xs text-[#5a655e] leading-relaxed">
-                      Signing in adds this mailbox to your OneBox account
-                      switcher for instant switching.
+                      Enter your OneBox business email or any{" "}
+                      <strong className="text-[#181c1a]">@gmail.com</strong>{" "}
+                      account (App Password) to add it to your switcher.
                     </p>
 
-                    <div className="flex items-center justify-between pt-2">
+                    <div className="flex items-center justify-between pt-1">
                       <Link
                         href="/inbox"
                         className="inline-flex items-center gap-1.5 text-xs font-medium text-[#046638] hover:underline"
@@ -192,6 +217,43 @@ export default function LoginPage() {
                         Next
                       </motion.button>
                     </div>
+
+                    <div className="relative py-1 flex items-center">
+                      <div className="flex-1 border-t border-[#e5e7e2]" />
+                      <span className="px-3 text-[11px] font-medium text-[#5a655e]">
+                        or connect Google
+                      </span>
+                      <div className="flex-1 border-t border-[#e5e7e2]" />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                        window.location.assign("/api/auth/google");
+                      }}
+                      className="w-full py-2.5 px-4 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f8f8f6] hover:border-[#2a7de1]/40 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#181c1a] transition-colors shadow-2xs cursor-pointer"
+                    >
+                      <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          fill="#4285F4"
+                          d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                        />
+                      </svg>
+                      <span>Sign in with Google</span>
+                    </button>
                   </motion.form>
                 ) : (
                   <motion.form
@@ -215,7 +277,9 @@ export default function LoginPage() {
                         className="sr-only"
                       />
                       <label className="block text-xs font-medium text-[#2a7de1] mb-1.5">
-                        Enter your password
+                        {isGmailEmail
+                          ? "Enter your 16-character Google App Password"
+                          : "Enter your password"}
                       </label>
                       <input
                         type={showPassword ? "text" : "password"}
@@ -225,9 +289,30 @@ export default function LoginPage() {
                         autoFocus
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
+                        placeholder={isGmailEmail ? "xxxx xxxx xxxx xxxx" : "••••••••"}
                         className="w-full px-4 py-3 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:ring-2 focus:ring-[#2a7de1]/15 focus:outline-none text-[#181c1a]"
                       />
+                      {isGmailEmail && (
+                        <div className="mt-2.5 p-3 rounded-xl bg-[#2a7de1]/8 border border-[#2a7de1]/20 text-[11px] text-[#181c1a] space-y-1">
+                          <p className="font-semibold text-[#2a7de1]">
+                            Connecting Gmail via App Password
+                          </p>
+                          <p className="text-[#5a655e]">
+                            Google Account → Security → 2-Step Verification → App passwords. Or{" "}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                                window.location.assign("/api/auth/google");
+                              }}
+                              className="text-[#2a7de1] font-semibold hover:underline cursor-pointer"
+                            >
+                              Sign in with Google
+                            </button>{" "}
+                            directly.
+                          </p>
+                        </div>
+                      )}
                       <label className="inline-flex items-center gap-2 mt-3 text-xs text-[#181c1a] cursor-pointer select-none">
                         <input
                           type="checkbox"

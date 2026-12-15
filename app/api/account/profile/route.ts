@@ -10,6 +10,7 @@ import {
   verifyPassword,
 } from "@/lib/services/auth.service";
 import { fetchImapQuota } from "@/lib/services/imap.service";
+import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
 import { updateStalwartPassword } from "@/lib/services/stalwart.service";
 
 let avatarColumnEnsured = false;
@@ -31,15 +32,16 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  let displayName = session.email.split("@")[0] || "User";
-  let avatarUrl: string | null = null;
-  let quotaMb = 5120;
+  let displayName =
+    session.displayName || session.email.split("@")[0] || "User";
+  let avatarUrl: string | null = session.avatarUrl || null;
+  let quotaMb = session.provider === "stalwart" ? 5120 : 15360;
   let createdAt: string | null = null;
   let domainName = session.email.split("@")[1] || "";
   let labelsCount = 0;
   let scheduledCount = 0;
 
-  if (isDatabaseConfigured()) {
+  if (isDatabaseConfigured() && session.provider === "stalwart") {
     try {
       await ensureAvatarColumn();
       const [uRes, lRes, sRes] = await Promise.all([
@@ -82,14 +84,26 @@ export async function GET(req: NextRequest) {
   }
 
   let usedMb = 0;
-  if (session.password) {
-    const quota = await fetchImapQuota({
-      user: session.email,
-      pass: session.password,
-    }).catch(() => null);
-    if (quota) {
-      usedMb = Number((quota.usedBytes / (1024 * 1024)).toFixed(2));
+  try {
+    const creds = await resolveSessionMailCreds(session);
+    if (creds.pass || creds.accessToken) {
+      const quota = await fetchImapQuota({
+        host: creds.imapHost,
+        port: creds.imapPort,
+        secure: creds.imapSecure,
+        user: creds.user,
+        pass: creds.pass,
+        accessToken: creds.accessToken,
+      }).catch(() => null);
+      if (quota) {
+        usedMb = Number((quota.usedBytes / (1024 * 1024)).toFixed(2));
+        if (session.provider !== "stalwart" && quota.limitBytes > 0) {
+          quotaMb = Math.round(quota.limitBytes / (1024 * 1024));
+        }
+      }
     }
+  } catch {
+    // Non-fatal
   }
 
   return NextResponse.json({

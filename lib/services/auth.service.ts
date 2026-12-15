@@ -6,12 +6,19 @@ import { NextRequest, NextResponse } from "next/server";
 const JWT_EXPIRES_IN = "7d";
 
 export type UserRole = "admin" | "owner" | "user";
+export type MailAccountProvider = "stalwart" | "gmail-app" | "gmail-oauth";
 
 export interface AuthTokenPayload {
   userId: number;
   email: string;
   role: UserRole;
+  provider?: MailAccountProvider;
   encryptedPass?: string;
+  encryptedRefreshToken?: string;
+  encryptedAccessToken?: string;
+  accessTokenExpiresAt?: number;
+  avatarUrl?: string;
+  displayName?: string;
 }
 
 function getJwtSecret(): string {
@@ -87,9 +94,19 @@ export function signAccountTokensCookie(
 
 export function getStoredAccounts(
   req: NextRequest
-): Array<{ email: string; role: UserRole; token: string }> {
+): Array<{
+  email: string;
+  role: UserRole;
+  provider: MailAccountProvider;
+  token: string;
+}> {
   const tokens = readAccountTokensCookie(req);
-  const result: Array<{ email: string; role: UserRole; token: string }> = [];
+  const result: Array<{
+    email: string;
+    role: UserRole;
+    provider: MailAccountProvider;
+    token: string;
+  }> = [];
   for (const [email, token] of Object.entries(tokens)) {
     try {
       const decoded = verifyAuthToken(token);
@@ -99,7 +116,12 @@ export function getStoredAccounts(
           : decoded.role === "admin"
           ? "admin"
           : "user";
-      result.push({ email: decoded.email || email, role: effectiveRole, token });
+      result.push({
+        email: decoded.email || email,
+        role: effectiveRole,
+        provider: decoded.provider || "stalwart",
+        token,
+      });
     } catch {
       // Skip expired/invalid stored tokens
     }
@@ -117,9 +139,21 @@ export function isAdminEmail(email: string): boolean {
   return allowlist.includes(email.trim().toLowerCase());
 }
 
+export interface SessionInfo {
+  email: string;
+  password: string;
+  role: UserRole;
+  provider: MailAccountProvider;
+  refreshToken?: string;
+  accessToken?: string;
+  accessTokenExpiresAt?: number;
+  avatarUrl?: string;
+  displayName?: string;
+}
+
 export function getSessionFromRequest(
   req: NextRequest
-): { email: string; password: string; role: UserRole } | null {
+): SessionInfo | null {
   const token = req.cookies.get("smpt_token")?.value;
   if (!token) return null;
   try {
@@ -127,6 +161,12 @@ export function getSessionFromRequest(
     const password = decoded.encryptedPass
       ? decryptMailSecret(decoded.encryptedPass)
       : "";
+    const refreshToken = decoded.encryptedRefreshToken
+      ? decryptMailSecret(decoded.encryptedRefreshToken)
+      : undefined;
+    const accessToken = decoded.encryptedAccessToken
+      ? decryptMailSecret(decoded.encryptedAccessToken)
+      : undefined;
     const effectiveRole: UserRole =
       decoded.role === "owner" || isAdminEmail(decoded.email)
         ? "owner"
@@ -137,6 +177,12 @@ export function getSessionFromRequest(
       email: decoded.email,
       password,
       role: effectiveRole,
+      provider: decoded.provider || "stalwart",
+      refreshToken,
+      accessToken,
+      accessTokenExpiresAt: decoded.accessTokenExpiresAt,
+      avatarUrl: decoded.avatarUrl,
+      displayName: decoded.displayName,
     };
   } catch {
     return null;

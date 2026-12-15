@@ -5,7 +5,8 @@ export interface ImapCredentials {
   port?: number;
   secure?: boolean;
   user: string;
-  pass: string;
+  pass?: string;
+  accessToken?: string;
 }
 
 export interface FetchedMailItem {
@@ -26,10 +27,15 @@ function createImapClient(creds: ImapCredentials) {
     host: creds.host || process.env.IMAP_HOST || "mail.kalpitevolution.in",
     port: Number(creds.port || process.env.IMAP_PORT || 993),
     secure: creds.secure ?? process.env.IMAP_SECURE !== "false",
-    auth: {
-      user: creds.user,
-      pass: creds.pass,
-    },
+    auth: creds.accessToken
+      ? {
+          user: creds.user,
+          accessToken: creds.accessToken,
+        }
+      : {
+          user: creds.user,
+          pass: creds.pass || "",
+        },
     logger: false,
   });
 }

@@ -1,16 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/services/auth.service";
+import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
 import { performImapAction } from "@/lib/services/imap.service";
 
 export async function POST(req: NextRequest) {
   try {
     const session = getSessionFromRequest(req);
+    const resolved = session ? await resolveSessionMailCreds(session) : null;
     const user =
-      session?.email || process.env.IMAP_USER || process.env.SMTP_USER || "";
+      resolved?.user || process.env.IMAP_USER || process.env.SMTP_USER || "";
     const pass =
-      session?.password || process.env.IMAP_PASS || process.env.SMTP_PASS || "";
+      resolved?.pass || process.env.IMAP_PASS || process.env.SMTP_PASS || "";
+    const accessToken = resolved?.accessToken;
 
-    if (!user || !pass) {
+    if (!user || (!pass && !accessToken)) {
       return NextResponse.json(
         { ok: false, error: "Not authenticated with mailbox." },
         { status: 401 }
@@ -30,7 +33,19 @@ export async function POST(req: NextRequest) {
       .filter((n: number) => Number.isFinite(n) && n > 0);
 
     if (numericUids.length > 0) {
-      await performImapAction({ user, pass }, folder || "inbox", numericUids, action);
+      await performImapAction(
+        {
+          host: resolved?.imapHost,
+          port: resolved?.imapPort,
+          secure: resolved?.imapSecure,
+          user,
+          pass,
+          accessToken,
+        },
+        folder || "inbox",
+        numericUids,
+        action
+      );
     }
 
     return NextResponse.json({ ok: true });

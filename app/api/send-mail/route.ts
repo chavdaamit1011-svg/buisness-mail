@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import { getSessionFromRequest } from "@/lib/services/auth.service";
+import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
 import { fetchImapQuota } from "@/lib/services/imap.service";
 import { sendMailViaSmtp } from "@/lib/services/smtp.service";
 
@@ -37,9 +38,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const resolvedUser = smtpUser || session?.email || process.env.SMTP_USER;
-    const resolvedPass = smtpPass || session?.password || process.env.SMTP_PASS;
-    const resolvedFrom = from || session?.email || resolvedUser || "noreply@localhost";
+    const resolvedSession = session
+      ? await resolveSessionMailCreds(session)
+      : null;
+    const resolvedUser =
+      smtpUser || resolvedSession?.user || process.env.SMTP_USER;
+    const resolvedPass =
+      smtpPass || resolvedSession?.pass || process.env.SMTP_PASS;
+    const resolvedAccessToken = smtpPass
+      ? undefined
+      : resolvedSession?.accessToken;
+    const resolvedHost = smtpHost || resolvedSession?.smtpHost;
+    const resolvedPort = smtpPort ?? resolvedSession?.smtpPort;
+    const resolvedSecure = smtpSecure ?? resolvedSession?.smtpSecure;
+    const resolvedFrom =
+      from || resolvedSession?.user || resolvedUser || "noreply@localhost";
 
     // Real storage quota enforcement before sending (attachments + body)
     const attachmentBytes = Array.isArray(attachments)
@@ -64,10 +77,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (resolvedUser && resolvedPass) {
+    if (resolvedUser && (resolvedPass || resolvedAccessToken)) {
       const quotaInfo = await fetchImapQuota({
+        host: resolvedSession?.imapHost,
+        port: resolvedSession?.imapPort,
+        secure: resolvedSession?.imapSecure,
         user: resolvedUser,
         pass: resolvedPass,
+        accessToken: resolvedAccessToken,
       }).catch(() => null);
 
       const effectiveLimitBytes =
@@ -97,11 +114,15 @@ export async function POST(req: NextRequest) {
       text: typeof text === "string" ? text : "",
       html: typeof html === "string" ? html : undefined,
       attachments: Array.isArray(attachments) ? attachments : undefined,
-      smtpHost,
-      smtpPort,
+      smtpHost: resolvedHost,
+      smtpPort: resolvedPort,
       smtpUser: resolvedUser,
       smtpPass: resolvedPass,
-      smtpSecure,
+      smtpAccessToken: resolvedAccessToken,
+      smtpSecure: resolvedSecure,
+      skipImapSentAppend:
+        resolvedSession?.provider === "gmail-app" ||
+        resolvedSession?.provider === "gmail-oauth",
     });
 
     return NextResponse.json({ ok: true, ...result });

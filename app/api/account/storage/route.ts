@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import { getSessionFromRequest } from "@/lib/services/auth.service";
+import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
 import {
   downloadImapAttachment,
   fetchImapStorageBreakdown,
@@ -22,7 +23,14 @@ export async function GET(req: NextRequest) {
     const part = req.nextUrl.searchParams.get("part") || "";
     const requestedName = req.nextUrl.searchParams.get("name") || "";
 
-    if (!session.password || !folderPath || !uid || !part) {
+    let creds;
+    try {
+      creds = await resolveSessionMailCreds(session);
+    } catch {
+      creds = null;
+    }
+
+    if (!creds || (!creds.pass && !creds.accessToken) || !folderPath || !uid || !part) {
       return NextResponse.json(
         { ok: false, error: "Missing attachment parameters." },
         { status: 400 }
@@ -31,7 +39,14 @@ export async function GET(req: NextRequest) {
 
     try {
       const file = await downloadImapAttachment({
-        creds: { user: session.email, pass: session.password },
+        creds: {
+          host: creds.imapHost,
+          port: creds.imapPort,
+          secure: creds.imapSecure,
+          user: creds.user,
+          pass: creds.pass,
+          accessToken: creds.accessToken,
+        },
         folderPath,
         uid,
         part,
@@ -66,8 +81,8 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  let quotaMb = 5120;
-  if (isDatabaseConfigured()) {
+  let quotaMb = session.provider === "stalwart" ? 5120 : 15360;
+  if (isDatabaseConfigured() && session.provider === "stalwart") {
     try {
       const res = await query<{ quota_mb: number }>(
         `SELECT quota_mb FROM virtual_users WHERE LOWER(email) = $1 LIMIT 1`,
@@ -83,7 +98,14 @@ export async function GET(req: NextRequest) {
 
   const quotaBytes = quotaMb * 1024 * 1024;
 
-  if (!session.password) {
+  let creds;
+  try {
+    creds = await resolveSessionMailCreds(session);
+  } catch {
+    creds = null;
+  }
+
+  if (!creds || (!creds.pass && !creds.accessToken)) {
     return NextResponse.json({
       ok: true,
       storage: {
@@ -107,10 +129,17 @@ export async function GET(req: NextRequest) {
 
   try {
     const breakdown = await fetchImapStorageBreakdown({
-      user: session.email,
-      pass: session.password,
+      host: creds.imapHost,
+      port: creds.imapPort,
+      secure: creds.imapSecure,
+      user: creds.user,
+      pass: creds.pass,
+      accessToken: creds.accessToken,
     });
-    const effectiveQuotaBytes = quotaBytes;
+    const effectiveQuotaBytes =
+      session.provider !== "stalwart" && breakdown.limitBytes && breakdown.limitBytes > 0
+        ? breakdown.limitBytes
+        : quotaBytes;
     const remainingBytes = Math.max(0, effectiveQuotaBytes - breakdown.usedBytes);
 
     return NextResponse.json({

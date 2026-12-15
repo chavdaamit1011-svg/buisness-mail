@@ -23,6 +23,72 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const isGmailDomain =
+      cleanEmail.endsWith("@gmail.com") || cleanEmail.endsWith("@googlemail.com");
+
+    if (isGmailDomain) {
+      const appPassword = String(password).replace(/\s+/g, "");
+      const gmailVerified = await verifyImapCredentials({
+        host: "imap.gmail.com",
+        port: 993,
+        secure: true,
+        user: cleanEmail,
+        pass: appPassword,
+      }).catch(() => false);
+
+      if (!gmailVerified) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Gmail login failed. Enter a valid 16-character Google App Password (with 2-Step Verification enabled) or use Sign in with Google.",
+          },
+          { status: 401 }
+        );
+      }
+
+      const token = signAuthToken({
+        userId: 0,
+        email: cleanEmail,
+        role: "user",
+        provider: "gmail-app",
+        encryptedPass: encryptMailSecret(appPassword),
+      });
+
+      const response = NextResponse.json({
+        ok: true,
+        user: {
+          id: 0,
+          email: cleanEmail,
+          displayName: cleanEmail.split("@")[0],
+          role: "user",
+          provider: "gmail-app",
+        },
+      });
+
+      response.cookies.set("smpt_token", token, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+
+      const existingTokens = readAccountTokensCookie(req);
+      existingTokens[cleanEmail] = token;
+      response.cookies.set(
+        "onebox_accounts",
+        signAccountTokensCookie(existingTokens),
+        {
+          httpOnly: true,
+          sameSite: "lax",
+          path: "/",
+          maxAge: 60 * 60 * 24 * 7,
+        }
+      );
+
+      return response;
+    }
+
     // 1. Try verifying against live Stalwart IMAP server (mail.kalpitevolution.in:993)
     let imapVerified = false;
     try {

@@ -22,7 +22,9 @@ export interface SendMailInput {
   smtpPort?: number;
   smtpUser?: string;
   smtpPass?: string;
+  smtpAccessToken?: string;
   smtpSecure?: boolean;
+  skipImapSentAppend?: boolean;
 }
 
 export async function sendMailViaSmtp(input: SendMailInput) {
@@ -32,6 +34,7 @@ export async function sendMailViaSmtp(input: SendMailInput) {
     input.smtpSecure ?? (process.env.SMTP_SECURE === "true" || port === 465);
   const user = input.smtpUser || process.env.SMTP_USER || "";
   const pass = input.smtpPass || process.env.SMTP_PASS || "";
+  const accessToken = input.smtpAccessToken || "";
 
   const warmup = await checkAndIncrementDailyLimit(input.from);
   if (!warmup.allowed) {
@@ -60,20 +63,24 @@ export async function sendMailViaSmtp(input: SendMailInput) {
     host,
     port,
     secure,
-    ...(user && pass ? { auth: { user, pass } } : {}),
+    ...(user && accessToken
+      ? { auth: { type: "OAuth2", user, accessToken } }
+      : user && pass
+      ? { auth: { user, pass } }
+      : {}),
   });
 
   const info = await transporter.sendMail(mailOptions);
 
   // Best-effort append to IMAP Sent folder so Sent stays synced with Roundcube/Phone
-  if (user && pass) {
+  if (!input.skipImapSentAppend && user && (pass || accessToken)) {
     try {
       const composer = new MailComposer({
         ...mailOptions,
         messageId: info.messageId,
       });
       const rawMime = await composer.compile().build();
-      await appendSentMessage({ user, pass }, rawMime);
+      await appendSentMessage({ user, pass, accessToken }, rawMime);
     } catch {
       // Non-fatal if Sent folder append fails
     }

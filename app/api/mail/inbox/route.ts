@@ -5,6 +5,7 @@ import {
   readAccountTokensCookie,
   verifyAuthToken,
 } from "@/lib/services/auth.service";
+import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
 import { fetchImapInbox } from "@/lib/services/imap.service";
 
 export async function GET(req: NextRequest) {
@@ -14,7 +15,10 @@ export async function GET(req: NextRequest) {
     const limit = Number(req.nextUrl.searchParams.get("limit") || 25);
 
     if (folder.toLowerCase() === "all-inboxes") {
-      const accountCredsMap = new Map<string, { email: string; pass: string }>();
+      const accountCredsMap = new Map<
+        string,
+        Awaited<ReturnType<typeof resolveSessionMailCreds>>
+      >();
       const tokens = readAccountTokensCookie(req);
       for (const [, tok] of Object.entries(tokens)) {
         try {
@@ -22,21 +26,34 @@ export async function GET(req: NextRequest) {
           const pass = decoded.encryptedPass
             ? decryptMailSecret(decoded.encryptedPass)
             : "";
-          if (decoded.email && pass) {
-            accountCredsMap.set(decoded.email.toLowerCase(), {
+          const refreshToken = decoded.encryptedRefreshToken
+            ? decryptMailSecret(decoded.encryptedRefreshToken)
+            : undefined;
+          const accessToken = decoded.encryptedAccessToken
+            ? decryptMailSecret(decoded.encryptedAccessToken)
+            : undefined;
+          if (decoded.email && (pass || refreshToken || accessToken)) {
+            const resolved = await resolveSessionMailCreds({
               email: decoded.email,
-              pass,
-            });
+              password: pass,
+              provider: decoded.provider || "stalwart",
+              refreshToken,
+              accessToken,
+              accessTokenExpiresAt: decoded.accessTokenExpiresAt,
+            }).catch(() => null);
+            if (resolved) {
+              accountCredsMap.set(decoded.email.toLowerCase(), resolved);
+            }
           }
         } catch {
           // skip invalid token
         }
       }
-      if (session?.email && session?.password) {
-        accountCredsMap.set(session.email.toLowerCase(), {
-          email: session.email,
-          pass: session.password,
-        });
+      if (session?.email && (session.password || session.refreshToken || session.accessToken)) {
+        const resolvedActive = await resolveSessionMailCreds(session).catch(() => null);
+        if (resolvedActive) {
+          accountCredsMap.set(session.email.toLowerCase(), resolvedActive);
+        }
       }
 
       const accountsList = Array.from(accountCredsMap.values());
@@ -52,13 +69,20 @@ export async function GET(req: NextRequest) {
       const results = await Promise.allSettled(
         accountsList.map(async (acc) => {
           const msgs = await fetchImapInbox(
-            { user: acc.email, pass: acc.pass },
+            {
+              host: acc.imapHost,
+              port: acc.imapPort,
+              secure: acc.imapSecure,
+              user: acc.user,
+              pass: acc.pass,
+              accessToken: acc.accessToken,
+            },
             "INBOX",
             limit
           );
           return msgs.map((m) => ({
             ...m,
-            accountEmail: acc.email,
+            accountEmail: acc.user,
           }));
         })
       );
@@ -82,16 +106,46 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const user =
-      session?.email || process.env.IMAP_USER || process.env.SMTP_USER || "";
-    const pass =
-      session?.password || process.env.IMAP_PASS || process.env.SMTP_PASS || "";
+    if (session) {
+      const creds = await resolveSessionMailCreds(session);
+      if (!creds.user || (!creds.pass && !creds.accessToken)) {
+        return NextResponse.json({
+          ok: true,
+          configured: false,
+          authenticated: true,
+          messages: [],
+        });
+      }
+      const messages = await fetchImapInbox(
+        {
+          host: creds.imapHost,
+          port: creds.imapPort,
+          secure: creds.imapSecure,
+          user: creds.user,
+          pass: creds.pass,
+          accessToken: creds.accessToken,
+        },
+        folder,
+        limit
+      );
+      return NextResponse.json({
+        ok: true,
+        configured: true,
+        authenticated: true,
+        account: creds.user,
+        folder,
+        messages,
+      });
+    }
+
+    const user = process.env.IMAP_USER || process.env.SMTP_USER || "";
+    const pass = process.env.IMAP_PASS || process.env.SMTP_PASS || "";
 
     if (!user || !pass) {
       return NextResponse.json({
         ok: true,
         configured: false,
-        authenticated: Boolean(session),
+        authenticated: false,
         messages: [],
       });
     }
@@ -100,7 +154,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       configured: true,
-      authenticated: Boolean(session),
+      authenticated: false,
       account: user,
       folder,
       messages,

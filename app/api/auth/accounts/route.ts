@@ -12,31 +12,41 @@ export async function GET(req: NextRequest) {
   const stored = getStoredAccounts(req);
 
   // Ensure active session is included in list even if logged in before multi-account cookie existed
-  const byEmail = new Map<string, { email: string; role: string }>();
+  const byEmail = new Map<
+    string,
+    { email: string; role: string; provider: string }
+  >();
   for (const acc of stored) {
-    byEmail.set(acc.email.toLowerCase(), { email: acc.email, role: acc.role });
+    byEmail.set(acc.email.toLowerCase(), {
+      email: acc.email,
+      role: acc.role,
+      provider: acc.provider,
+    });
   }
   if (active && !byEmail.has(active.email.toLowerCase())) {
     byEmail.set(active.email.toLowerCase(), {
       email: active.email,
       role: active.role,
+      provider: active.provider,
     });
   }
 
   let activeEmail: string | null = active?.email || null;
-  const allEmails = Array.from(byEmail.keys());
+  const stalwartEmails = Array.from(byEmail.entries())
+    .filter(([, meta]) => meta.provider === "stalwart")
+    .map(([em]) => em);
 
-  if (isDatabaseConfigured() && allEmails.length > 0) {
+  if (isDatabaseConfigured() && stalwartEmails.length > 0) {
     try {
       const existingRes = await query<{ email: string }>(
         `SELECT LOWER(email) AS email FROM virtual_users WHERE LOWER(email) = ANY($1)`,
-        [allEmails]
+        [stalwartEmails]
       );
       const validSet = new Set(existingRes.rows.map((r) => r.email));
       let pruned = false;
       const tokens = readAccountTokensCookie(req);
 
-      for (const em of allEmails) {
+      for (const em of stalwartEmails) {
         if (!validSet.has(em)) {
           byEmail.delete(em);
           if (tokens[em]) {

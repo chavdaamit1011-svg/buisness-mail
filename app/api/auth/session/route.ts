@@ -4,6 +4,7 @@ import {
   getSessionFromRequest,
   readAccountTokensCookie,
   signAccountTokensCookie,
+  verifyAuthToken,
 } from "@/lib/services/auth.service";
 
 export async function GET(req: NextRequest) {
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: true, authenticated: false, user: null });
   }
 
-  if (isDatabaseConfigured()) {
+  if (isDatabaseConfigured() && session.provider === "stalwart") {
     try {
       const check = await query<{ id: number; role: string }>(
         `SELECT id, role FROM virtual_users WHERE LOWER(email) = $1 LIMIT 1`,
@@ -32,7 +33,14 @@ export async function GET(req: NextRequest) {
           );
           const validSet = new Set(validRes.rows.map((r) => r.email));
           for (const em of candidateEmails) {
-            if (!validSet.has(em)) {
+            let isGmail = false;
+            try {
+              const dec = verifyAuthToken(tokens[em]);
+              isGmail = dec.provider === "gmail-app" || dec.provider === "gmail-oauth";
+            } catch {
+              isGmail = false;
+            }
+            if (!isGmail && !validSet.has(em)) {
               delete tokens[em];
             } else if (!validNextEmail) {
               validNextEmail = em;
@@ -101,6 +109,7 @@ export async function GET(req: NextRequest) {
     user: {
       email: session.email,
       role: session.role,
+      provider: session.provider,
     },
   });
 }

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { FolderId } from "../../types/mail";
 
 const VALID_FOLDERS: FolderId[] = [
+  "all-inboxes",
   "inbox",
   "starred",
   "snoozed",

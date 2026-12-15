@@ -28,6 +28,7 @@ import {
   Trash2,
   UserCheck,
   Users,
+  X,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import OneBoxLoader from "./ui/OneBoxLoader";
@@ -237,6 +238,12 @@ export default function AccountWorkspace() {
     return () => clearTimeout(t);
   }, [activeTab, storageBreakdown, loadStorageBreakdown]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
   const handleSaveDisplayName = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!displayNameInput.trim()) return;
@@ -438,47 +445,63 @@ export default function AccountWorkspace() {
   return (
     <div className="h-full overflow-y-auto bg-[#f8f8f6] flex flex-col">
       {/* Top Header */}
-      <header className="h-16 px-4 sm:px-6 bg-white/90 backdrop-blur-md border-b border-[#e5e7e2] flex items-center justify-between sticky top-0 z-30">
-        <div className="flex items-center gap-3">
-          <BrandLogo size="sm" />
-          <div className="hidden sm:block pl-2 border-l border-[#e5e7e2]">
-            <p className="text-xs font-semibold text-[#181c1a]">
-              OneBox Account
-            </p>
-            <p className="text-[11px] text-[#5a655e] truncate max-w-[240px]">
-              {profile.email}
-            </p>
+      <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-[#e5e7e2] sticky top-0 z-30 shadow-2xs">
+        <div className="max-w-5xl mx-auto h-14 px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <BrandLogo size="sm" />
+            <div className="hidden sm:block pl-3 border-l border-[#e5e7e2] min-w-0">
+              <p className="text-xs font-semibold text-[#181c1a] leading-tight">
+                OneBox Account
+              </p>
+              <p className="text-[11px] text-[#5a655e] truncate max-w-[240px]">
+                {profile.email}
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          {profile.role === "admin" && (
+          <div className="flex items-center gap-2 shrink-0">
+            {profile.role === "admin" && (
+              <Link
+                href="/admin"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-[#e5e7e2] bg-white hover:border-[#4a007e]/40 text-[#4a007e]"
+              >
+                Admin Portal
+              </Link>
+            )}
+            {profile.role === "owner" && (
+              <Link
+                href="/owner"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-[#e5e7e2] bg-white hover:border-[#2a7de1]/40 text-[#2a7de1]"
+              >
+                Owner Panel
+              </Link>
+            )}
             <Link
-              href="/admin"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-[#e5e7e2] bg-white hover:border-[#4a007e]/40 text-[#4a007e]"
+              href="/inbox"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#2a7de1] text-white hover:bg-[#1e64c2] transition-colors"
             >
-              Admin Portal
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Mail</span>
             </Link>
-          )}
-          {profile.role === "owner" && (
-            <Link
-              href="/owner"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-[#e5e7e2] bg-white hover:border-[#2a7de1]/40 text-[#2a7de1]"
-            >
-              Owner Panel
-            </Link>
-          )}
-          <Link
-            href="/inbox"
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium bg-[#2a7de1] text-white hover:bg-[#4a007e] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Mail</span>
-          </Link>
+            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] p-0.5 shrink-0">
+              {profile.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={profile.avatarUrl}
+                  alt={profile.displayName}
+                  className="w-full h-full rounded-full object-cover bg-white"
+                />
+              ) : (
+                <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-xs font-semibold">
+                  {(profile.displayName[0] || profile.email[0] || "O").toUpperCase()}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </header>
 
-      <div className="flex-1 flex flex-col md:flex-row max-w-5xl w-full mx-auto p-4 sm:p-6 gap-6">
+      <div className="flex-1 flex flex-col md:flex-row max-w-5xl w-full mx-auto px-4 sm:px-6 py-4 gap-5">
         {/* Left Navigation */}
         <aside className="w-full md:w-64 shrink-0">
           <div className="bg-white rounded-3xl border border-[#e5e7e2] p-3 space-y-1 shadow-xs">
@@ -526,13 +549,21 @@ export default function AccountWorkspace() {
           />
           {notice && (
             <div
-              className={`px-4 py-3 rounded-2xl text-xs font-medium border ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium border flex items-center justify-between gap-2 ${
                 notice.type === "ok"
                   ? "bg-[#046638]/10 border-[#046638]/25 text-[#046638]"
                   : "bg-[#4a007e]/10 border-[#4a007e]/25 text-[#4a007e]"
               }`}
             >
-              {notice.text}
+              <span>{notice.text}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="p-0.5 rounded-full hover:bg-black/5 cursor-pointer"
+                aria-label="Dismiss"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
 

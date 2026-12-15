@@ -447,11 +447,17 @@ export default function Sidebar({
                       <div key={lbl.id} className="relative group">
                         <div
                           onClick={() => onSelectLabel(lbl.id)}
-                          className={`relative flex items-center justify-between h-8.5 rounded-full text-[13px] transition-colors cursor-pointer ${
+                          className={`relative flex items-center justify-between h-8 rounded-full text-[13px] transition-colors cursor-pointer ${
                             depth > 0 ? "pl-7 pr-2" : "pl-3.5 pr-2"
                           } ${
                             isSelected
-                              ? "text-[#4a007e] font-semibold"
+                              ? hasWallpaper && lightText
+                                ? "text-white font-semibold"
+                                : "text-[#4a007e] font-semibold"
+                              : hasWallpaper && lightText
+                              ? "text-white/95 hover:bg-white/15"
+                              : hasWallpaper
+                              ? "text-[#181c1a] hover:bg-white/35"
                               : "text-[#181c1a]/85 hover:bg-[#f2f3ef]"
                           }`}
                         >
@@ -459,7 +465,11 @@ export default function Sidebar({
                             <motion.span
                               layoutId="sidebar-active-label"
                               transition={springTransition}
-                              className="absolute inset-0 rounded-full bg-[#4a007e]/10"
+                              className={`absolute inset-0 rounded-full ${
+                                hasWallpaper && lightText
+                                  ? "bg-white/25"
+                                  : "bg-[#4a007e]/10"
+                              }`}
                             />
                           )}
                           <div className="relative z-10 flex items-center gap-2.5 min-w-0">

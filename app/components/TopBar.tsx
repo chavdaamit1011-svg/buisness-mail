@@ -199,7 +199,11 @@ export default function TopBar({
               <motion.button
                 {...hoverScaleProps}
                 onClick={() => onSearchChange("")}
-                className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
+                className={`p-1.5 rounded-full cursor-pointer ${
+                  hasWallpaper && lightText
+                    ? "hover:bg-white/20 text-current opacity-85"
+                    : "hover:bg-[#e5e7e2] text-[#4a007e]"
+                }`}
               >
                 <X className="w-4 h-4" />
               </motion.button>
@@ -212,6 +216,8 @@ export default function TopBar({
               className={`p-2 rounded-full transition-colors cursor-pointer ${
                 showFilters || onlyUnread || onlyAttachments
                   ? "bg-[#2a7de1] text-white"
+                  : hasWallpaper && lightText
+                  ? "hover:bg-white/20 text-current"
                   : "hover:bg-[#e5e7e2] text-[#181c1a]"
               }`}
             >
@@ -305,7 +311,13 @@ export default function TopBar({
           <motion.button
             {...hoverScaleProps}
             onClick={onOpenSmtpSettings}
-            className="p-2.5 rounded-full hover:bg-[#e5e7e2]/70 text-[#181c1a] transition-colors cursor-pointer"
+            className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+              hasWallpaper
+                ? lightText
+                  ? "hover:bg-white/15 text-white"
+                  : "hover:bg-black/10 text-[#181c1a]"
+                : "hover:bg-[#e5e7e2]/70 text-[#181c1a]"
+            }`}
           >
             <Settings className="w-5 h-5" />
           </motion.button>

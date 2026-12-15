@@ -312,11 +312,9 @@ export async function fetchImapQuota(
   try {
     const quota = await client.getQuota("INBOX");
     if (quota && quota.storage) {
-      const usedKb = Number(quota.storage.usage || 0);
-      const limitKb = Number(quota.storage.limit || 0);
       return {
-        usedBytes: usedKb * 1024,
-        limitBytes: limitKb * 1024,
+        usedBytes: Number(quota.storage.usage || 0),
+        limitBytes: Number(quota.storage.limit || 0),
       };
     }
     return null;
@@ -457,9 +455,9 @@ export async function fetchImapStorageBreakdown(
     try {
       const quota = await client.getQuota("INBOX");
       if (quota && typeof quota !== "boolean" && quota.storage) {
-        quotaUsedBytes = Number(quota.storage.usage || 0) * 1024;
-        const lkb = Number(quota.storage.limit || 0);
-        if (lkb > 0) limitBytes = lkb * 1024;
+        quotaUsedBytes = Number(quota.storage.usage || 0);
+        const lbytes = Number(quota.storage.limit || 0);
+        if (lbytes > 0) limitBytes = lbytes;
       }
     } catch {
       // Quota extension optional

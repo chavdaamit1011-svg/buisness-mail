@@ -350,6 +350,7 @@ export default function TopBar({
                   <img
                     src={storageInfo.avatarUrl}
                     alt={storageInfo.displayName || loggedInEmail}
+                    referrerPolicy="no-referrer"
                     className="w-7 h-7 rounded-full object-cover"
                   />
                 ) : (
@@ -412,6 +413,7 @@ export default function TopBar({
                           <img
                             src={storageInfo.avatarUrl}
                             alt={storageInfo.displayName || loggedInEmail}
+                            referrerPolicy="no-referrer"
                             className="w-full h-full rounded-full object-cover bg-white"
                           />
                         ) : (

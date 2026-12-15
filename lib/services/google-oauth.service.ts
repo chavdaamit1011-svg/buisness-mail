@@ -93,6 +93,36 @@ export async function getStoredGoogleOAuthAccount(email: string): Promise<{
   };
 }
 
+export async function updateStoredGoogleProfileMeta(params: {
+  email: string;
+  avatarUrl?: string | null;
+  displayName?: string;
+}) {
+  if (!isDatabaseConfigured()) return;
+  await ensureOAuthTable();
+  const cleanEmail = params.email.trim().toLowerCase();
+  if ("avatarUrl" in params) {
+    await query(
+      `INSERT INTO oauth_mail_accounts (email, avatar_url, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (email) DO UPDATE SET
+         avatar_url = EXCLUDED.avatar_url,
+         updated_at = NOW()`,
+      [cleanEmail, params.avatarUrl ?? null]
+    );
+  }
+  if (typeof params.displayName === "string") {
+    await query(
+      `INSERT INTO oauth_mail_accounts (email, display_name, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (email) DO UPDATE SET
+         display_name = EXCLUDED.display_name,
+         updated_at = NOW()`,
+      [cleanEmail, params.displayName]
+    );
+  }
+}
+
 export function isGoogleOAuthConfigured(): boolean {
   return Boolean(
     process.env.GOOGLE_CLIENT_ID?.trim() &&

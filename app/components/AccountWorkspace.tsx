@@ -489,6 +489,7 @@ export default function AccountWorkspace() {
                 <img
                   src={profile.avatarUrl}
                   alt={profile.displayName}
+                  referrerPolicy="no-referrer"
                   className="w-full h-full rounded-full object-cover bg-white"
                 />
               ) : (
@@ -585,6 +586,7 @@ export default function AccountWorkspace() {
                         <img
                           src={profile.avatarUrl}
                           alt={profile.displayName}
+                          referrerPolicy="no-referrer"
                           className="w-full h-full rounded-full object-cover bg-white"
                         />
                       ) : (
@@ -671,6 +673,7 @@ export default function AccountWorkspace() {
                       <img
                         src={profile.avatarUrl}
                         alt={profile.displayName}
+                        referrerPolicy="no-referrer"
                         className="w-full h-full rounded-full object-cover bg-white"
                       />
                     ) : (

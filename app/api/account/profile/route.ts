@@ -13,6 +13,7 @@ import { fetchImapQuota } from "@/lib/services/imap.service";
 import {
   getStoredGoogleOAuthAccount,
   resolveSessionMailCreds,
+  updateStoredGoogleProfileMeta,
 } from "@/lib/services/google-oauth.service";
 import { updateStalwartPassword } from "@/lib/services/stalwart.service";
 
@@ -44,15 +45,13 @@ export async function GET(req: NextRequest) {
   let labelsCount = 0;
   let scheduledCount = 0;
 
-  if (session.provider === "gmail-oauth" && (!avatarUrl || !session.displayName)) {
+  if (session.provider !== "stalwart") {
     const oauthMeta = await getStoredGoogleOAuthAccount(session.email).catch(
       () => null
     );
     if (oauthMeta) {
-      if (!avatarUrl && oauthMeta.avatarUrl) avatarUrl = oauthMeta.avatarUrl;
-      if (!session.displayName && oauthMeta.displayName) {
-        displayName = oauthMeta.displayName;
-      }
+      if (oauthMeta.avatarUrl !== undefined) avatarUrl = oauthMeta.avatarUrl;
+      if (oauthMeta.displayName) displayName = oauthMeta.displayName;
     }
   }
 
@@ -160,10 +159,17 @@ export async function PATCH(req: NextRequest) {
     if ("avatarUrl" in body) {
       const rawAvatar = body.avatarUrl;
       if (rawAvatar === null || rawAvatar === "") {
-        await query(
-          `UPDATE virtual_users SET avatar_url = NULL WHERE LOWER(email) = $1`,
-          [session.email.toLowerCase()]
-        );
+        if (session.provider !== "stalwart") {
+          await updateStoredGoogleProfileMeta({
+            email: session.email,
+            avatarUrl: null,
+          });
+        } else {
+          await query(
+            `UPDATE virtual_users SET avatar_url = NULL WHERE LOWER(email) = $1`,
+            [session.email.toLowerCase()]
+          );
+        }
         return NextResponse.json({ ok: true, avatarUrl: null });
       }
       if (typeof rawAvatar !== "string") {
@@ -180,10 +186,17 @@ export async function PATCH(req: NextRequest) {
           { status: 400 }
         );
       }
-      await query(
-        `UPDATE virtual_users SET avatar_url = $1 WHERE LOWER(email) = $2`,
-        [trimmed, session.email.toLowerCase()]
-      );
+      if (session.provider !== "stalwart") {
+        await updateStoredGoogleProfileMeta({
+          email: session.email,
+          avatarUrl: trimmed,
+        });
+      } else {
+        await query(
+          `UPDATE virtual_users SET avatar_url = $1 WHERE LOWER(email) = $2`,
+          [trimmed, session.email.toLowerCase()]
+        );
+      }
       return NextResponse.json({ ok: true, avatarUrl: trimmed });
     }
 
@@ -195,10 +208,17 @@ export async function PATCH(req: NextRequest) {
           { status: 400 }
         );
       }
-      await query(
-        `UPDATE virtual_users SET display_name = $1 WHERE LOWER(email) = $2`,
-        [cleanName, session.email.toLowerCase()]
-      );
+      if (session.provider !== "stalwart") {
+        await updateStoredGoogleProfileMeta({
+          email: session.email,
+          displayName: cleanName,
+        });
+      } else {
+        await query(
+          `UPDATE virtual_users SET display_name = $1 WHERE LOWER(email) = $2`,
+          [cleanName, session.email.toLowerCase()]
+        );
+      }
       return NextResponse.json({ ok: true, displayName: cleanName });
     }
 

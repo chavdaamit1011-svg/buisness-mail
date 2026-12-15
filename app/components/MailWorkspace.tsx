@@ -47,6 +47,26 @@ interface ImapApiMessage {
   accountEmail?: string;
 }
 
+function getImapIdentityKey(
+  msg: Pick<EmailMessage, "id" | "accountEmail">,
+  fallbackAccount?: string | null
+): string | null {
+  if (!msg.id.startsWith("imap-")) return null;
+  const uidMatch = msg.id.match(/-(\d+)$/);
+  if (!uidMatch) return null;
+  const uid = uidMatch[1];
+  const emailFromId = msg.id.match(/^imap-([^@]+@[^-]+)-/)?.[1];
+  const accountScope = (
+    msg.accountEmail ||
+    emailFromId ||
+    fallbackAccount ||
+    ""
+  )
+    .trim()
+    .toLowerCase();
+  return `${accountScope}::${uid}`;
+}
+
 function normalizeThreadSubject(subject: string): string {
   return (
     subject
@@ -413,8 +433,18 @@ export default function MailWorkspace({
               ];
               if (extraPool.length > 0) {
                 const existingIds = new Set(base.map((e) => e.id));
+                const existingImapKeys = new Set(
+                  base
+                    .map((e) => getImapIdentityKey(e, resolvedAccount))
+                    .filter((k): k is string => Boolean(k))
+                );
                 const missingExtras = extraPool
-                  .filter((ex) => !existingIds.has(ex.id))
+                  .filter((ex) => {
+                    if (existingIds.has(ex.id)) return false;
+                    const exKey = getImapIdentityKey(ex, resolvedAccount);
+                    if (exKey && existingImapKeys.has(exKey)) return false;
+                    return true;
+                  })
                   .map((ex) => ({
                     ...ex,
                     labels: assignments[ex.id] || ex.labels || [],

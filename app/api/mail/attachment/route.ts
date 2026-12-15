@@ -36,24 +36,36 @@ export async function GET(req: NextRequest) {
     if (accountParam && accountParam !== session.email.toLowerCase()) {
       const tokens = readAccountTokensCookie(req);
       const tok = tokens[accountParam];
-      if (tok) {
-        const decoded = verifyAuthToken(tok);
-        targetSession = {
-          email: decoded.email,
-          password: decoded.encryptedPass
-            ? decryptMailSecret(decoded.encryptedPass)
-            : "",
-          role: decoded.role,
-          provider: decoded.provider || "stalwart",
-          refreshToken: decoded.encryptedRefreshToken
-            ? decryptMailSecret(decoded.encryptedRefreshToken)
-            : undefined,
-          accessToken: decoded.encryptedAccessToken
-            ? decryptMailSecret(decoded.encryptedAccessToken)
-            : undefined,
-          accessTokenExpiresAt: decoded.accessTokenExpiresAt,
-        };
+      if (!tok) {
+        return NextResponse.json(
+          { ok: false, error: "Forbidden: account is not authenticated." },
+          { status: 403 }
+        );
       }
+      let decoded;
+      try {
+        decoded = verifyAuthToken(tok);
+      } catch {
+        return NextResponse.json(
+          { ok: false, error: "Forbidden: invalid account session." },
+          { status: 403 }
+        );
+      }
+      targetSession = {
+        email: decoded.email,
+        password: decoded.encryptedPass
+          ? decryptMailSecret(decoded.encryptedPass)
+          : "",
+        role: decoded.role,
+        provider: decoded.provider || "stalwart",
+        refreshToken: decoded.encryptedRefreshToken
+          ? decryptMailSecret(decoded.encryptedRefreshToken)
+          : undefined,
+        accessToken: decoded.encryptedAccessToken
+          ? decryptMailSecret(decoded.encryptedAccessToken)
+          : undefined,
+        accessTokenExpiresAt: decoded.accessTokenExpiresAt,
+      };
     }
 
     const creds = await resolveSessionMailCreds(targetSession);
@@ -85,6 +97,7 @@ export async function GET(req: NextRequest) {
         "Content-Type": file.contentType,
         "Content-Disposition": `attachment; filename="${safeName}"`,
         "Content-Length": String(file.buffer.length),
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch (err) {

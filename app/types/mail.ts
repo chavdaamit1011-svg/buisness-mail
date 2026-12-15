@@ -29,6 +29,7 @@ export interface EmailAttachment {
   name: string;
   size: string;
   type: string;
+  downloadUrl?: string;
 }
 
 export interface EmailMessage {

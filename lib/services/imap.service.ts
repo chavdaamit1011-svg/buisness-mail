@@ -10,6 +10,14 @@ export interface ImapCredentials {
   accessToken?: string;
 }
 
+export interface FetchedAttachmentMeta {
+  id: string;
+  name: string;
+  size: string;
+  type: string;
+  attIndex: number;
+}
+
 export interface FetchedMailItem {
   uid: number;
   subject: string;
@@ -22,6 +30,18 @@ export interface FetchedMailItem {
   snippet: string;
   body: string;
   bodyHtml?: string;
+  attachments?: FetchedAttachmentMeta[];
+}
+
+function escapeRegExp(val: string): string {
+  return val.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function formatAttachmentSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 KB";
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  return `${(kb / 1024).toFixed(2)} MB`;
 }
 
 function sanitizeEmailHtml(rawHtml: string): string {
@@ -253,6 +273,7 @@ export async function fetchImapInboxPage(
 
         let body = "";
         let bodyHtml: string | undefined;
+        const attachmentsMeta: FetchedAttachmentMeta[] = [];
         if (msg.source) {
           try {
             const parsed = await simpleParser(msg.source);
@@ -262,18 +283,54 @@ export async function fetchImapInboxPage(
                 : typeof parsed.textAsHtml === "string" && parsed.textAsHtml.trim()
                 ? parsed.textAsHtml
                 : "";
+            const inlineUsedIdx = new Set<number>();
             if (rawHtml) {
               let resolvedHtml = rawHtml;
               if (Array.isArray(parsed.attachments)) {
-                for (const att of parsed.attachments) {
-                  const cid = att.contentId?.replace(/^<|>$/g, "");
-                  if (cid && att.content && att.contentType?.startsWith("image/")) {
+                parsed.attachments.forEach((att, idx) => {
+                  const rawCid = (att.contentId || "").replace(/^<|>$/g, "").trim();
+                  if (rawCid && att.content && att.contentType?.startsWith("image/")) {
                     const dataUri = `data:${att.contentType};base64,${att.content.toString("base64")}`;
-                    resolvedHtml = resolvedHtml.split(`cid:${cid}`).join(dataUri);
+                    const cidRegex = new RegExp(
+                      `cid:${escapeRegExp(rawCid)}`,
+                      "gi"
+                    );
+                    const encodedCidRegex = new RegExp(
+                      `cid:${escapeRegExp(encodeURIComponent(rawCid))}`,
+                      "gi"
+                    );
+                    if (
+                      cidRegex.test(resolvedHtml) ||
+                      encodedCidRegex.test(resolvedHtml)
+                    ) {
+                      inlineUsedIdx.add(idx);
+                      resolvedHtml = resolvedHtml
+                        .replace(cidRegex, dataUri)
+                        .replace(encodedCidRegex, dataUri);
+                    }
                   }
-                }
+                });
               }
               bodyHtml = sanitizeEmailHtml(resolvedHtml);
+            }
+            if (Array.isArray(parsed.attachments)) {
+              parsed.attachments.forEach((att, idx) => {
+                if (inlineUsedIdx.has(idx)) return;
+                if (att.contentDisposition === "inline" && att.contentId) return;
+                const fname = (att.filename || `attachment-${idx + 1}`).trim();
+                const ext = fname.includes(".")
+                  ? fname.split(".").pop()?.slice(0, 6).toUpperCase() || "FILE"
+                  : (att.contentType?.split("/")[1] || "FILE")
+                      .slice(0, 6)
+                      .toUpperCase();
+                attachmentsMeta.push({
+                  id: `${msg.uid}-att-${idx}`,
+                  name: fname,
+                  size: formatAttachmentSize(att.size || att.content?.length || 0),
+                  type: ext,
+                  attIndex: idx,
+                });
+              });
             }
             const parsedText = (parsed.text || "").trim();
             body =
@@ -299,6 +356,7 @@ export async function fetchImapInboxPage(
           snippet,
           body: body || "(Empty message body)",
           ...(bodyHtml ? { bodyHtml } : {}),
+          ...(attachmentsMeta.length > 0 ? { attachments: attachmentsMeta } : {}),
         };
 
         if (folder.toLowerCase() === "starred" && !item.flagged) continue;
@@ -659,6 +717,43 @@ export async function fetchImapStorageBreakdown(
     folders,
     items: items.slice(0, 500),
   };
+}
+
+export async function downloadImapAttachmentByIndex(params: {
+  creds: ImapCredentials;
+  folder: string;
+  uid: number;
+  attIndex: number;
+}): Promise<{ buffer: Buffer; contentType: string; filename: string } | null> {
+  const client = createImapClient(params.creds);
+  await client.connect();
+  let lock;
+  try {
+    const resolved =
+      (await resolveFolderPath(client, params.folder)) || "INBOX";
+    lock = await client.getMailboxLock(resolved, { readOnly: true });
+    for await (const msg of client.fetch(
+      String(params.uid),
+      { source: true },
+      { uid: true }
+    )) {
+      if (!msg.source) return null;
+      const parsed = await simpleParser(msg.source);
+      const att = parsed.attachments?.[params.attIndex];
+      if (!att || !att.content) return null;
+      return {
+        buffer: Buffer.isBuffer(att.content)
+          ? att.content
+          : Buffer.from(att.content),
+        contentType: att.contentType || "application/octet-stream",
+        filename: att.filename || `attachment-${params.uid}-${params.attIndex}`,
+      };
+    }
+    return null;
+  } finally {
+    lock?.release();
+    await client.logout().catch(() => {});
+  }
 }
 
 export async function downloadImapAttachment(params: {

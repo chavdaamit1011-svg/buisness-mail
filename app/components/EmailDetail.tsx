@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import DOMPurify from "dompurify";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -134,16 +135,60 @@ function splitQuotedBody(rawBody: string): ParsedBody {
   return { main, quoted: quoted || null };
 }
 
+function LinkifiedText({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s<>()]+[^\s<>().,;:!?"')\]])/gi);
+  return (
+    <div className="whitespace-pre-line break-words [overflow-wrap:anywhere]">
+      {parts.map((part, idx) =>
+        /^https?:\/\//i.test(part) ? (
+          <a
+            key={idx}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#2a7de1] hover:underline break-all"
+          >
+            {part}
+          </a>
+        ) : (
+          <React.Fragment key={idx}>{part}</React.Fragment>
+        )
+      )}
+    </div>
+  );
+}
+
 function EmailHtmlFrame({ html }: { html: string }) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState(260);
 
-  const injectedHead = `<meta charset="utf-8" /><base target="_blank" rel="noopener noreferrer" /><style>html, body { margin: 0; padding: 0; background: transparent; color: #181c1a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; line-height: 1.55; word-wrap: break-word; overflow-x: auto; } img { max-width: 100%; height: auto; } table { max-width: 100% !important; } a { color: #2a7de1; } pre, code { white-space: pre-wrap; word-break: break-word; }</style>`;
-  const srcDoc = /<head[\s>]/i.test(html)
-    ? html.replace(/<head([^>]*)>/i, `<head$1>${injectedHead}`)
-    : /<html[\s>]/i.test(html)
-    ? html.replace(/<html([^>]*)>/i, `<html$1><head>${injectedHead}</head>`)
-    : `<!doctype html><html><head>${injectedHead}</head><body>${html}</body></html>`;
+  const safeHtml = useMemo(() => {
+    if (typeof window === "undefined") return html;
+    return DOMPurify.sanitize(html, {
+      WHOLE_DOCUMENT: true,
+      ADD_TAGS: ["style"],
+      ADD_ATTR: [
+        "target",
+        "bgcolor",
+        "align",
+        "valign",
+        "cellpadding",
+        "cellspacing",
+        "border",
+        "width",
+        "height",
+      ],
+      FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "meta", "base"],
+    });
+  }, [html]);
+
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:; font-src https: http: data:;" />`;
+  const injectedHead = `<meta charset="utf-8" />${cspMeta}<base target="_blank" rel="noopener noreferrer" /><style>html, body { margin: 0; padding: 0; background: transparent; color: #181c1a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; overflow-x: auto; } img { max-width: 100%; height: auto; } table { max-width: 100% !important; } :where(a) { color: #2a7de1; } pre, code { white-space: pre-wrap; word-break: break-word; }</style>`;
+  const srcDoc = /<head[\s>]/i.test(safeHtml)
+    ? safeHtml.replace(/<head([^>]*)>/i, `<head$1>${injectedHead}`)
+    : /<html[\s>]/i.test(safeHtml)
+    ? safeHtml.replace(/<html([^>]*)>/i, `<html$1><head>${injectedHead}</head>`)
+    : `<!doctype html><html><head>${injectedHead}</head><body>${safeHtml}</body></html>`;
 
   const syncHeight = () => {
     const doc = iframeRef.current?.contentDocument;
@@ -909,7 +954,7 @@ export default function EmailDetail({
                   {msg.bodyHtml ? (
                     <EmailHtmlFrame html={msg.bodyHtml} />
                   ) : (
-                    <div className="whitespace-pre-line">{main}</div>
+                    <LinkifiedText text={main} />
                   )}
                 </div>
 
@@ -970,25 +1015,45 @@ export default function EmailDetail({
                       <span>{msg.attachments.length} Attachment(s)</span>
                     </div>
                     <div className="flex flex-wrap gap-3">
-                      {msg.attachments.map((att) => (
-                        <motion.button
-                          key={att.id}
-                          {...hoverScaleProps}
-                          onClick={() => onDownloadAttachment(att.name)}
-                          className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] hover:border-[#2a7de1]/40 transition-colors text-left cursor-pointer"
-                        >
-                          <div className="w-8 h-8 rounded-lg bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center text-[10px] font-bold uppercase">
-                            {att.type}
-                          </div>
-                          <div>
-                            <p className="text-xs font-medium text-[#181c1a]">
-                              {att.name}
-                            </p>
-                            <p className="text-[11px] text-[#5a655e]">{att.size}</p>
-                          </div>
-                          <Download className="w-4 h-4 text-[#046638] ml-2" />
-                        </motion.button>
-                      ))}
+                      {msg.attachments.map((att) =>
+                        att.downloadUrl ? (
+                          <a
+                            key={att.id}
+                            href={att.downloadUrl}
+                            download={att.name}
+                            className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] hover:border-[#2a7de1]/40 transition-colors text-left cursor-pointer"
+                          >
+                            <div className="w-8 h-8 rounded-lg bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center text-[10px] font-bold uppercase shrink-0">
+                              {att.type}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-medium text-[#181c1a] truncate max-w-[200px]">
+                                {att.name}
+                              </p>
+                              <p className="text-[11px] text-[#5a655e]">{att.size}</p>
+                            </div>
+                            <Download className="w-4 h-4 text-[#046638] ml-2 shrink-0" />
+                          </a>
+                        ) : (
+                          <motion.button
+                            key={att.id}
+                            {...hoverScaleProps}
+                            onClick={() => onDownloadAttachment(att.name)}
+                            className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] hover:border-[#2a7de1]/40 transition-colors text-left cursor-pointer"
+                          >
+                            <div className="w-8 h-8 rounded-lg bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center text-[10px] font-bold uppercase shrink-0">
+                              {att.type}
+                            </div>
+                            <div>
+                              <p className="text-xs font-medium text-[#181c1a]">
+                                {att.name}
+                              </p>
+                              <p className="text-[11px] text-[#5a655e]">{att.size}</p>
+                            </div>
+                            <Download className="w-4 h-4 text-[#046638] ml-2" />
+                          </motion.button>
+                        )
+                      )}
                     </div>
                   </div>
                 )}

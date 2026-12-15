@@ -37,6 +37,13 @@ interface ImapApiMessage {
   snippet: string;
   body: string;
   bodyHtml?: string;
+  attachments?: {
+    id: string;
+    name: string;
+    size: string;
+    type: string;
+    attIndex: number;
+  }[];
   accountEmail?: string;
 }
 
@@ -68,6 +75,21 @@ function mapImapMessages(
       snippet: m.snippet,
       body: m.body,
       bodyHtml: m.bodyHtml,
+      attachments: Array.isArray(m.attachments)
+        ? m.attachments.map((att) => ({
+            id: att.id,
+            name: att.name,
+            size: att.size,
+            type: att.type,
+            downloadUrl: `/api/mail/attachment?folder=${encodeURIComponent(
+              mappedFolder
+            )}&uid=${m.uid}&attIndex=${att.attIndex}${
+              m.accountEmail
+                ? `&account=${encodeURIComponent(m.accountEmail)}`
+                : ""
+            }`,
+          }))
+        : undefined,
       timestamp: m.date
         ? new Date(m.date).toLocaleString([], {
             month: "short",

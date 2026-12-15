@@ -23,6 +23,7 @@ import {
   Mail,
   ChevronDown,
   ChevronUp,
+  Layers,
 } from "lucide-react";
 import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import { hoverLiftProps, springTransition } from "../../lib/motion";
@@ -54,6 +55,7 @@ const PRIMARY_FOLDERS: {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
+  { id: "all-inboxes", label: "All Inboxes", icon: Layers },
   { id: "inbox", label: "Inbox", icon: Inbox },
   { id: "starred", label: "Starred", icon: Star },
   { id: "snoozed", label: "Snoozed", icon: Clock },
@@ -177,32 +179,32 @@ export default function Sidebar({
       layout
       transition={springTransition}
       className={`h-full flex flex-col justify-between bg-[#f8f8f6] shrink-0 ${
-        collapsed ? "w-[74px] px-2" : "w-[252px] px-3"
-      } py-3`}
+        collapsed ? "w-[74px] px-2" : "w-[244px] px-3"
+      } py-2`}
     >
-      <div className="flex flex-col gap-3 min-h-0 flex-1">
+      <div className="flex flex-col gap-2 min-h-0 flex-1">
         {/* Compose Button */}
-        <div className="pt-1 shrink-0">
+        <div className="pt-0.5 shrink-0">
           <Tooltip content="Compose new business email (C)" side="right">
             <motion.button
               {...hoverLiftProps}
               onClick={onCompose}
-              className={`flex items-center justify-center gap-3 bg-[#2a7de1] hover:bg-[#1e64c2] text-white font-medium shadow-sm hover:shadow-md transition-colors cursor-pointer ${
+              className={`flex items-center justify-center gap-2.5 bg-[#2a7de1] hover:bg-[#1e64c2] text-white font-medium shadow-sm hover:shadow-md transition-colors cursor-pointer ${
                 collapsed
-                  ? "w-13 h-13 rounded-2xl mx-auto"
-                  : "h-12 px-5 rounded-2xl w-full sm:w-auto"
+                  ? "w-11 h-11 rounded-2xl mx-auto"
+                  : "h-10 px-4 rounded-2xl w-full sm:w-auto"
               }`}
             >
               <Pencil className="w-4 h-4 shrink-0" />
-              {!collapsed && <span className="text-[14px]">Compose</span>}
+              {!collapsed && <span className="text-[13px]">Compose</span>}
             </motion.button>
           </Tooltip>
         </div>
 
-        {/* Scrollable Folders & Labels */}
-        <div className="flex flex-col gap-4 overflow-y-auto py-1.5 pl-0.5 pr-2 flex-1">
+        {/* Folders & Labels */}
+        <div className="flex flex-col gap-2.5 overflow-y-auto py-0.5 pl-0.5 pr-1 flex-1">
           {/* Primary Folders + More/Less */}
-          <nav className="flex flex-col gap-1">
+          <nav className="flex flex-col gap-0.5">
             {PRIMARY_FOLDERS.map((item) => {
               const Icon = item.icon;
               const isActive = !activeLabel && activeFolder === item.id;
@@ -220,8 +222,8 @@ export default function Sidebar({
                     whileTap={{ scale: 0.98 }}
                     transition={{ duration: 0.14 }}
                     onClick={() => onSelectFolder(item.id)}
-                    className={`relative flex items-center justify-between h-9.5 rounded-full transition-colors cursor-pointer ${
-                      collapsed ? "px-0 justify-center w-10 mx-auto" : "px-4 w-full"
+                    className={`relative flex items-center justify-between h-8 rounded-full transition-colors cursor-pointer ${
+                      collapsed ? "px-0 justify-center w-10 mx-auto" : "px-3.5 w-full"
                     } ${
                       isActive
                         ? "text-[#2a7de1] font-semibold"
@@ -235,14 +237,14 @@ export default function Sidebar({
                         className="absolute inset-0 rounded-full bg-[#2a7de1]/10 border border-[#2a7de1]/20"
                       />
                     )}
-                    <div className="relative z-10 flex items-center gap-3.5 min-w-0">
+                    <div className="relative z-10 flex items-center gap-3 min-w-0">
                       <Icon
-                        className={`w-[18px] h-[18px] shrink-0 ${
+                        className={`w-[16px] h-[16px] shrink-0 ${
                           isActive ? "text-[#2a7de1]" : "text-[#5a655e]"
                         }`}
                       />
                       {!collapsed && (
-                        <span className="text-[14px] truncate">{item.label}</span>
+                        <span className="text-[13px] truncate">{item.label}</span>
                       )}
                     </div>
                     {!collapsed && count > 0 && (
@@ -270,17 +272,17 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={() => setShowMore((v) => !v)}
-                className={`flex items-center gap-3.5 h-9.5 rounded-full text-[#181c1a]/80 hover:bg-[#f2f3ef] transition-colors cursor-pointer ${
-                  collapsed ? "px-0 justify-center w-10 mx-auto" : "px-4 w-full"
+                className={`flex items-center gap-3 h-8 rounded-full text-[#181c1a]/80 hover:bg-[#f2f3ef] transition-colors cursor-pointer ${
+                  collapsed ? "px-0 justify-center w-10 mx-auto" : "px-3.5 w-full"
                 }`}
               >
                 {showMore || MORE_FOLDERS.some((f) => f.id === activeFolder) ? (
-                  <ChevronUp className="w-[18px] h-[18px] text-[#5a655e] shrink-0" />
+                  <ChevronUp className="w-[16px] h-[16px] text-[#5a655e] shrink-0" />
                 ) : (
-                  <ChevronDown className="w-[18px] h-[18px] text-[#5a655e] shrink-0" />
+                  <ChevronDown className="w-[16px] h-[16px] text-[#5a655e] shrink-0" />
                 )}
                 {!collapsed && (
-                  <span className="text-[14px]">
+                  <span className="text-[13px]">
                     {showMore || MORE_FOLDERS.some((f) => f.id === activeFolder)
                       ? "Less"
                       : "More"}
@@ -308,10 +310,10 @@ export default function Sidebar({
                         whileTap={{ scale: 0.98 }}
                         transition={{ duration: 0.14 }}
                         onClick={() => onSelectFolder(item.id)}
-                        className={`relative flex items-center justify-between h-9.5 rounded-full transition-colors cursor-pointer ${
+                        className={`relative flex items-center justify-between h-8 rounded-full transition-colors cursor-pointer ${
                           collapsed
                             ? "px-0 justify-center w-10 mx-auto"
-                            : "px-4 w-full"
+                            : "px-3.5 w-full"
                         } ${
                           isActive
                             ? "text-[#2a7de1] font-semibold"
@@ -325,14 +327,14 @@ export default function Sidebar({
                             className="absolute inset-0 rounded-full bg-[#2a7de1]/10 border border-[#2a7de1]/20"
                           />
                         )}
-                        <div className="relative z-10 flex items-center gap-3.5 min-w-0">
+                        <div className="relative z-10 flex items-center gap-3 min-w-0">
                           <Icon
-                            className={`w-[18px] h-[18px] shrink-0 ${
+                            className={`w-[16px] h-[16px] shrink-0 ${
                               isActive ? "text-[#2a7de1]" : "text-[#5a655e]"
                             }`}
                           />
                           {!collapsed && (
-                            <span className="text-[14px] truncate">
+                            <span className="text-[13px] truncate">
                               {item.label}
                             </span>
                           )}
@@ -625,7 +627,7 @@ export default function Sidebar({
         <motion.div
           {...hoverLiftProps}
           onClick={onOpenSmtpSettings}
-          className="mt-3 p-3.5 rounded-2xl bg-white border border-[#e5e7e2] hover:border-[#046638]/40 hover:shadow-sm transition-all cursor-pointer"
+          className="mt-1.5 p-2.5 rounded-2xl bg-white border border-[#e5e7e2] hover:border-[#046638]/40 hover:shadow-sm transition-all cursor-pointer"
         >
           <div className="flex items-center justify-between mb-1.5">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[#181c1a]">

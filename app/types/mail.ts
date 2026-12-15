@@ -1,4 +1,5 @@
 export type FolderId =
+  | "all-inboxes"
   | "inbox"
   | "starred"
   | "snoozed"
@@ -36,6 +37,7 @@ export interface EmailMessage {
   senderEmail: string;
   senderCompany?: string;
   recipientEmail: string;
+  accountEmail?: string;
   cc?: string[];
   subject: string;
   snippet: string;

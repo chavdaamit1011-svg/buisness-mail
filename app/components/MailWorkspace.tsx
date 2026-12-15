@@ -32,6 +32,7 @@ interface ImapApiMessage {
   flagged: boolean;
   snippet: string;
   body: string;
+  accountEmail?: string;
 }
 
 function normalizeThreadSubject(subject: string): string {
@@ -51,10 +52,13 @@ function mapImapMessages(
   return messages.map((m) => {
     const parsedTime = m.date ? new Date(m.date).getTime() : 0;
     return {
-      id: `imap-${mappedFolder}-${m.uid}`,
+      id: m.accountEmail
+        ? `imap-${m.accountEmail}-${mappedFolder}-${m.uid}`
+        : `imap-${mappedFolder}-${m.uid}`,
       senderName: m.fromName || m.from || "Unknown",
       senderEmail: m.from,
       recipientEmail: m.to,
+      accountEmail: m.accountEmail,
       subject: m.subject,
       snippet: m.snippet,
       body: m.body,
@@ -78,6 +82,7 @@ function mapImapMessages(
 }
 
 const VALID_FOLDERS: FolderId[] = [
+  "all-inboxes",
   "inbox",
   "starred",
   "snoozed",
@@ -567,6 +572,7 @@ export default function MailWorkspace({
 
   const unreadCounts = useMemo(() => {
     const counts: Record<FolderId, number> = {
+      "all-inboxes": 0,
       inbox: 0,
       starred: 0,
       snoozed: 0,

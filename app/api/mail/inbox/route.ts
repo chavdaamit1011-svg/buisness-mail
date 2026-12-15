@@ -1,10 +1,87 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/services/auth.service";
+import {
+  decryptMailSecret,
+  getSessionFromRequest,
+  readAccountTokensCookie,
+  verifyAuthToken,
+} from "@/lib/services/auth.service";
 import { fetchImapInbox } from "@/lib/services/imap.service";
 
 export async function GET(req: NextRequest) {
   try {
     const session = getSessionFromRequest(req);
+    const folder = req.nextUrl.searchParams.get("folder") || "INBOX";
+    const limit = Number(req.nextUrl.searchParams.get("limit") || 25);
+
+    if (folder.toLowerCase() === "all-inboxes") {
+      const accountCredsMap = new Map<string, { email: string; pass: string }>();
+      const tokens = readAccountTokensCookie(req);
+      for (const [, tok] of Object.entries(tokens)) {
+        try {
+          const decoded = verifyAuthToken(tok);
+          const pass = decoded.encryptedPass
+            ? decryptMailSecret(decoded.encryptedPass)
+            : "";
+          if (decoded.email && pass) {
+            accountCredsMap.set(decoded.email.toLowerCase(), {
+              email: decoded.email,
+              pass,
+            });
+          }
+        } catch {
+          // skip invalid token
+        }
+      }
+      if (session?.email && session?.password) {
+        accountCredsMap.set(session.email.toLowerCase(), {
+          email: session.email,
+          pass: session.password,
+        });
+      }
+
+      const accountsList = Array.from(accountCredsMap.values());
+      if (accountsList.length === 0) {
+        return NextResponse.json({
+          ok: true,
+          configured: false,
+          authenticated: false,
+          messages: [],
+        });
+      }
+
+      const results = await Promise.allSettled(
+        accountsList.map(async (acc) => {
+          const msgs = await fetchImapInbox(
+            { user: acc.email, pass: acc.pass },
+            "INBOX",
+            limit
+          );
+          return msgs.map((m) => ({
+            ...m,
+            accountEmail: acc.email,
+          }));
+        })
+      );
+
+      const merged = results
+        .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
+        .sort((a, b) => {
+          const ta = a.date ? new Date(a.date).getTime() : 0;
+          const tb = b.date ? new Date(b.date).getTime() : 0;
+          return tb - ta;
+        });
+
+      return NextResponse.json({
+        ok: true,
+        configured: true,
+        authenticated: Boolean(session),
+        account: "all-inboxes",
+        accountsCount: accountsList.length,
+        folder,
+        messages: merged,
+      });
+    }
+
     const user =
       session?.email || process.env.IMAP_USER || process.env.SMTP_USER || "";
     const pass =
@@ -18,9 +95,6 @@ export async function GET(req: NextRequest) {
         messages: [],
       });
     }
-
-    const folder = req.nextUrl.searchParams.get("folder") || "INBOX";
-    const limit = Number(req.nextUrl.searchParams.get("limit") || 25);
 
     const messages = await fetchImapInbox({ user, pass }, folder, limit);
     return NextResponse.json({

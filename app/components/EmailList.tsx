@@ -578,6 +578,11 @@ export default function EmailList({
                 {/* Subject + Snippet + Labels */}
                 <div className="flex-1 min-w-0 flex items-center gap-2">
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {email.accountEmail && (
+                      <span className="hidden sm:inline-flex px-2 py-0.5 rounded-lg text-[10px] font-medium bg-[#2a7de1]/10 text-[#2a7de1]">
+                        {email.accountEmail}
+                      </span>
+                    )}
                     {email.labels
                       .map((lblId) => labels.find((b) => b.id === lblId))
                       .filter(

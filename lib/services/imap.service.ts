@@ -106,6 +106,28 @@ function decodeTransferEncoding(rawBody: string, encodingHeader: string): string
   return rawBody;
 }
 
+function htmlToPlainText(rawHtml: string): string {
+  return rawHtml
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<br\s*\/?\s*>/gi, "\n")
+    .replace(/<\/p\s*>/gi, "\n\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) =>
+      String.fromCodePoint(parseInt(hex, 16))
+    )
+    .replace(/&#(\d+);/g, (_, dec: string) =>
+      String.fromCodePoint(Number(dec))
+    )
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n[ \t]+/g, "\n")
+    .trim();
+}
+
 function extractBodyFromRaw(raw: string): string {
   const splitIdx = raw.search(/\r?\n\r?\n/);
   if (splitIdx === -1) return raw.trim();
@@ -349,8 +371,13 @@ export async function fetchImapInboxPage(
                 });
               });
             }
+            // For HTML mail, mailparser's `text` can contain the contents of a
+            // <style> block as plain text. Build the preview from the decoded
+            // HTML instead so CSS selectors never leak into the inbox snippet.
             const parsedText = (parsed.text || "").trim();
+            const htmlText = rawHtml ? htmlToPlainText(rawHtml) : "";
             body =
+              htmlText ||
               parsedText ||
               (rawHtml ? extractBodyFromRaw(rawHtml) : "") ||
               "";

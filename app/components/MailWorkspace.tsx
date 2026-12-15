@@ -1356,8 +1356,14 @@ export default function MailWorkspace({
           activeLabel={activeLabel}
           labels={labels}
           labelsLoading={!labelsLoaded}
-          onSelectFolder={handleSelectFolder}
-          onSelectLabel={handleSelectLabel}
+          onSelectFolder={(f) => {
+            setSmtpModalOpen(false);
+            handleSelectFolder(f);
+          }}
+          onSelectLabel={(l) => {
+            setSmtpModalOpen(false);
+            handleSelectLabel(l);
+          }}
           onCompose={() => {
             setComposeDraft({});
             setComposeOpen(true);
@@ -1377,6 +1383,60 @@ export default function MailWorkspace({
 
         {/* Main Workspace Area */}
         <main className="flex-1 min-w-0 flex gap-3 min-h-0">
+          {smtpModalOpen ? (
+            <SettingsModal
+              preferences={preferences}
+              blockedAddresses={blockedAddresses}
+              smtpConfig={smtpConfig}
+              onSavePreferences={async (next) => {
+                const pageChanged = next.pageSize !== preferences.pageSize;
+                preferencesRef.current = next;
+                setPreferences(next);
+                await fetch("/api/settings", {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(next),
+                }).catch(() => null);
+                showToast("Settings updated");
+                if (pageChanged) {
+                  void loadHealthAndInbox(activeFolder, false);
+                }
+              }}
+              onBlockAddress={async (emailAddr) => {
+                const res = await fetch("/api/settings", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ email: emailAddr }),
+                });
+                const data = await res.json().catch(() => null);
+                if (res.ok && data?.blocked) {
+                  setBlockedAddresses((prev) => [data.blocked, ...prev]);
+                }
+              }}
+              onUnblockAddress={async (emailAddr) => {
+                const res = await fetch("/api/settings", {
+                  method: "DELETE",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ email: emailAddr }),
+                });
+                if (res.ok) {
+                  setBlockedAddresses((prev) =>
+                    prev.filter((b) => b.email.toLowerCase() !== emailAddr.toLowerCase())
+                  );
+                }
+              }}
+              onSaveSmtp={(updated) => {
+                setSmtpConfig(updated);
+                showToast(
+                  updated.host
+                    ? `SMTP settings saved (${updated.host}:${updated.port})`
+                    : "SMTP settings updated"
+                );
+              }}
+              onClose={() => setSmtpModalOpen(false)}
+            />
+          ) : (
+          <>
           {(splitPane || !activeEmail) && (
             <div className={splitPane ? "w-1/2 min-w-[340px] h-full" : "w-full h-full"}>
               <EmailList
@@ -1491,6 +1551,8 @@ export default function MailWorkspace({
               )
             )}
           </AnimatePresence>
+          </>
+          )}
         </main>
       </div>
 
@@ -1506,63 +1568,6 @@ export default function MailWorkspace({
             onSend={dispatchEmail}
             onSaveDraft={handleSaveDraft}
             onScheduleSend={handleScheduleSend}
-          />
-        )}
-      </AnimatePresence>
-
-      {/* Full OneBox Settings Modal (General, Blocked, Themes, SMTP) */}
-      <AnimatePresence>
-        {smtpModalOpen && (
-          <SettingsModal
-            preferences={preferences}
-            blockedAddresses={blockedAddresses}
-            smtpConfig={smtpConfig}
-            onSavePreferences={async (next) => {
-              const pageChanged = next.pageSize !== preferences.pageSize;
-              preferencesRef.current = next;
-              setPreferences(next);
-              await fetch("/api/settings", {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(next),
-              }).catch(() => null);
-              showToast("Settings updated");
-              if (pageChanged) {
-                void loadHealthAndInbox(activeFolder, false);
-              }
-            }}
-            onBlockAddress={async (emailAddr) => {
-              const res = await fetch("/api/settings", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email: emailAddr }),
-              });
-              const data = await res.json().catch(() => null);
-              if (res.ok && data?.blocked) {
-                setBlockedAddresses((prev) => [data.blocked, ...prev]);
-              }
-            }}
-            onUnblockAddress={async (emailAddr) => {
-              const res = await fetch("/api/settings", {
-                method: "DELETE",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email: emailAddr }),
-              });
-              if (res.ok) {
-                setBlockedAddresses((prev) =>
-                  prev.filter((b) => b.email.toLowerCase() !== emailAddr.toLowerCase())
-                );
-              }
-            }}
-            onSaveSmtp={(updated) => {
-              setSmtpConfig(updated);
-              showToast(
-                updated.host
-                  ? `SMTP settings saved (${updated.host}:${updated.port})`
-                  : "SMTP settings updated"
-              );
-            }}
-            onClose={() => setSmtpModalOpen(false)}
           />
         )}
       </AnimatePresence>

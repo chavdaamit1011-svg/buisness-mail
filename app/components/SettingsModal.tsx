@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
 import {
-  X,
+  ArrowLeft,
   Settings,
   ShieldBan,
   Palette,
@@ -16,11 +16,7 @@ import {
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
 import CustomSelect from "./ui/CustomSelect";
-import {
-  backdropVariants,
-  hoverScaleProps,
-  modalVariants,
-} from "../../lib/motion";
+import { hoverScaleProps, paneVariants } from "../../lib/motion";
 
 export interface WorkspacePreferences {
   language: string;
@@ -212,42 +208,31 @@ export default function SettingsModal({
 
   return (
     <motion.div
-      variants={backdropVariants}
+      variants={paneVariants}
       initial="initial"
       animate="animate"
       exit="exit"
-      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="bg-white/95 rounded-3xl shadow-xs border border-[#e5e7e2] w-full h-full overflow-hidden flex flex-col"
     >
-      <motion.div
-        variants={modalVariants}
-        initial="initial"
-        animate="animate"
-        exit="exit"
-        className="bg-white rounded-3xl shadow-2xl border border-[#e5e7e2] w-full max-w-3xl overflow-hidden flex flex-col max-h-[88vh]"
-      >
-        {/* Header */}
-        <div className="px-6 py-4 bg-[#f8f8f6] border-b border-[#e5e7e2] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center">
-              <Settings className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-[#181c1a]">
-                Settings
-              </h2>
-              <p className="text-xs text-[#5a655e]">
-                Language, page size, blocked addresses, themes &amp; wallpaper
-              </p>
-            </div>
-          </div>
+      {/* Header */}
+      <div className="px-6 py-4 bg-white border-b border-[#e5e7e2] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-3">
           <motion.button
             {...hoverScaleProps}
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#e5e7e2] hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back</span>
           </motion.button>
+          <div className="flex items-center gap-2">
+            <Settings className="w-4 h-4 text-[#2a7de1]" />
+            <h2 className="text-lg font-semibold text-[#181c1a]">
+              Settings
+            </h2>
+          </div>
         </div>
+      </div>
 
         {/* Gmail-style Horizontal Tabs */}
         <div className="px-6 pt-2 border-b border-[#e5e7e2] flex items-center gap-5 overflow-x-auto bg-white shrink-0">
@@ -640,7 +625,6 @@ export default function SettingsModal({
             </form>
           )}
         </div>
-      </motion.div>
     </motion.div>
   );
 }

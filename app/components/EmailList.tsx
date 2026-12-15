@@ -35,6 +35,26 @@ import { BusinessLabel, CategoryTab, EmailMessage, FolderId } from "../types/mai
 import { hoverScaleProps, springTransition } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
 
+function renderSnippetLinks(snippet: string) {
+  return snippet.split(/(https?:\/\/[^\s<]+)/gi).map((part, index) => {
+    if (!/^https?:\/\//i.test(part)) {
+      return <React.Fragment key={index}>{part}</React.Fragment>;
+    }
+    return (
+      <a
+        key={index}
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-[#2a7de1] hover:underline"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {part}
+      </a>
+    );
+  });
+}
+
 interface EmailListProps {
   emails: EmailMessage[];
   labels: BusinessLabel[];
@@ -656,7 +676,7 @@ export default function EmailList({
                       {email.subject}
                     </span>
                     <span className="mx-1.5 text-[#5a655e]/45">—</span>
-                    <span>{email.snippet}</span>
+                    <span>{renderSnippetLinks(email.snippet)}</span>
                   </p>
                 </div>
 

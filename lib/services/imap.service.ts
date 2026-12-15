@@ -179,7 +179,15 @@ export async function verifyImapCredentials(
 }
 
 function buildCleanSnippet(rawBody: string): string {
-  const lines = rawBody.replace(/\r\n/g, "\n").split("\n");
+  const textBody = /<[a-z][^>]*>/i.test(rawBody)
+    ? rawBody
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<br\s*\/?>(?=\s*)/gi, "\n")
+        .replace(/<\/p\s*>/gi, "\n\n")
+        .replace(/<[^>]+>/g, " ")
+    : rawBody;
+  const lines = textBody.replace(/\r\n/g, "\n").split("\n");
   let splitIdx = -1;
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim();
@@ -207,6 +215,15 @@ function buildCleanSnippet(rawBody: string): string {
 
   return sourceText
     .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) =>
+      String.fromCodePoint(parseInt(hex, 16))
+    )
+    .replace(/&#(\d+);/g, (_, dec: string) =>
+      String.fromCodePoint(Number(dec))
+    )
     .replace(/\*([^*\n]+)\*/g, "$1")
     .replace(/\s*>+\s*$/g, "")
     .replace(/\s+/g, " ")

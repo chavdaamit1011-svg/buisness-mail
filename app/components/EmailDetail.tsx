@@ -138,31 +138,12 @@ function EmailHtmlFrame({ html }: { html: string }) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState(260);
 
-  const srcDoc = `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<base target="_blank" rel="noopener noreferrer" />
-<style>
-  html, body {
-    margin: 0;
-    padding: 0;
-    background: transparent;
-    color: #181c1a;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-    font-size: 14px;
-    line-height: 1.55;
-    word-wrap: break-word;
-    overflow-x: auto;
-  }
-  img { max-width: 100%; height: auto; }
-  table { max-width: 100% !important; }
-  a { color: #2a7de1; }
-  pre, code { white-space: pre-wrap; word-break: break-word; }
-</style>
-</head>
-<body>${html}</body>
-</html>`;
+  const injectedHead = `<meta charset="utf-8" /><base target="_blank" rel="noopener noreferrer" /><style>html, body { margin: 0; padding: 0; background: transparent; color: #181c1a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; line-height: 1.55; word-wrap: break-word; overflow-x: auto; } img { max-width: 100%; height: auto; } table { max-width: 100% !important; } a { color: #2a7de1; } pre, code { white-space: pre-wrap; word-break: break-word; }</style>`;
+  const srcDoc = /<head[\s>]/i.test(html)
+    ? html.replace(/<head([^>]*)>/i, `<head$1>${injectedHead}`)
+    : /<html[\s>]/i.test(html)
+    ? html.replace(/<html([^>]*)>/i, `<html$1><head>${injectedHead}</head>`)
+    : `<!doctype html><html><head>${injectedHead}</head><body>${html}</body></html>`;
 
   const syncHeight = () => {
     const doc = iframeRef.current?.contentDocument;

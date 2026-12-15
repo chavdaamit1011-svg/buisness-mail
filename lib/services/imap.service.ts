@@ -256,7 +256,12 @@ export async function fetchImapInboxPage(
         if (msg.source) {
           try {
             const parsed = await simpleParser(msg.source);
-            const rawHtml = typeof parsed.html === "string" ? parsed.html : "";
+            const rawHtml =
+              typeof parsed.html === "string" && parsed.html.trim()
+                ? parsed.html
+                : typeof parsed.textAsHtml === "string" && parsed.textAsHtml.trim()
+                ? parsed.textAsHtml
+                : "";
             if (rawHtml) {
               let resolvedHtml = rawHtml;
               if (Array.isArray(parsed.attachments)) {

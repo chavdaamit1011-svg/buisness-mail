@@ -174,6 +174,7 @@ function buildCleanSnippet(rawBody: string): string {
       .join(" ");
 
   return sourceText
+    .replace(/&nbsp;/gi, " ")
     .replace(/\*([^*\n]+)\*/g, "$1")
     .replace(/\s*>+\s*$/g, "")
     .replace(/\s+/g, " ")
@@ -181,29 +182,48 @@ function buildCleanSnippet(rawBody: string): string {
     .slice(0, 120);
 }
 
-export async function fetchImapInbox(
+export interface PagedImapResult {
+  messages: FetchedMailItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export async function fetchImapInboxPage(
   creds: ImapCredentials,
   folder = "INBOX",
-  limit = 25
-): Promise<FetchedMailItem[]> {
+  limit = 50,
+  page = 1
+): Promise<PagedImapResult> {
+  const safeLimit = Math.max(1, Math.min(200, limit));
+  const safePage = Math.max(1, page);
   const client = createImapClient(creds);
   await client.connect();
 
   try {
     const resolved = await resolveFolderPath(client, folder);
-    if (!resolved) return [];
+    if (!resolved) {
+      return { messages: [], total: 0, page: safePage, pageSize: safeLimit };
+    }
 
     const lock = await client.getMailboxLock(resolved);
     const items: FetchedMailItem[] = [];
+    let total = 0;
 
     try {
       const status = await client.status(resolved, { messages: true });
-      const total =
+      total =
         status && typeof status.messages === "number" ? status.messages : 0;
-      if (total === 0) return [];
+      if (total === 0) {
+        return { messages: [], total: 0, page: safePage, pageSize: safeLimit };
+      }
 
-      const start = Math.max(1, total - limit + 1);
-      const range = `${start}:${total}`;
+      const endSeq = Math.max(0, total - (safePage - 1) * safeLimit);
+      if (endSeq < 1) {
+        return { messages: [], total, page: safePage, pageSize: safeLimit };
+      }
+      const startSeq = Math.max(1, endSeq - safeLimit + 1);
+      const range = `${startSeq}:${endSeq}`;
 
       for await (const msg of client.fetch(range, {
         uid: true,
@@ -243,10 +263,25 @@ export async function fetchImapInbox(
       lock.release();
     }
 
-    return items.reverse();
+    return {
+      messages: items.reverse(),
+      total,
+      page: safePage,
+      pageSize: safeLimit,
+    };
   } finally {
     await client.logout().catch(() => {});
   }
+}
+
+export async function fetchImapInbox(
+  creds: ImapCredentials,
+  folder = "INBOX",
+  limit = 50,
+  page = 1
+): Promise<FetchedMailItem[]> {
+  const res = await fetchImapInboxPage(creds, folder, limit, page);
+  return res.messages;
 }
 
 export async function performImapAction(

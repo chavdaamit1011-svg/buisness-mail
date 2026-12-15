@@ -170,18 +170,21 @@ export default function MailWorkspace({
   const [smtpModalOpen, setSmtpModalOpen] = useState(false);
   const [preferences, setPreferences] = useState<WorkspacePreferences>({
     language: "en-US",
-    pageSize: 25,
+    pageSize: 50,
     themeId: "classic",
     wallpaperUrl: "",
     wallpaperTextTone: "auto",
   });
   const preferencesRef = useRef<WorkspacePreferences>({
     language: "en-US",
-    pageSize: 25,
+    pageSize: 50,
     themeId: "classic",
     wallpaperUrl: "",
     wallpaperTextTone: "auto",
   });
+  const [currentPage, setCurrentPage] = useState(1);
+  const currentPageRef = useRef(1);
+  const [totalMessages, setTotalMessages] = useState(0);
   const [blockedAddresses, setBlockedAddresses] = useState<BlockedAddressItem[]>([]);
   const [hiddenFolders, setHiddenFolders] = useState<FolderId[]>([]);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
@@ -205,7 +208,11 @@ export default function MailWorkspace({
   }, [toast]);
 
   const loadHealthAndInbox = useCallback(
-    async (folder: FolderId = "inbox", showSyncToast = false) => {
+    async (
+      folder: FolderId = "inbox",
+      showSyncToast = false,
+      pageOverride?: number
+    ) => {
       if (syncingRef.current) return;
       syncingRef.current = true;
       setIsSyncing(true);
@@ -214,13 +221,15 @@ export default function MailWorkspace({
           folder === "important" || folder === "scheduled" || folder === "all"
             ? "inbox"
             : folder;
+        const activePage = pageOverride ?? currentPageRef.current ?? 1;
+        const activeLimit = preferencesRef.current.pageSize || 50;
 
         const [sessionRes, healthRes, inboxRes, labelsRes, extrasRes, schedRes, accountsRes, settingsRes] =
           await Promise.all([
             fetch("/api/auth/session", { cache: "no-store" }),
             fetch("/api/health"),
             fetch(
-              `/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}&limit=${preferencesRef.current.pageSize || 25}`
+              `/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}&limit=${activeLimit}&page=${activePage}`
             ),
             fetch("/api/labels"),
             fetch("/api/mail/extras"),
@@ -351,6 +360,7 @@ export default function MailWorkspace({
             }));
           }
           if (Array.isArray(data?.messages)) {
+            setTotalMessages(Number(data?.total ?? data.messages.length));
             const assignments = labelAssignmentsRef.current;
             const mapped = mapImapMessages(data.messages, imapFolderToFetch).map((m) => ({
               ...m,
@@ -694,7 +704,7 @@ export default function MailWorkspace({
         threadCount: threadCounts.get(key) || 1,
       });
     }
-    return threaded.slice(0, preferences.pageSize || 25);
+    return threaded.slice(0, preferences.pageSize || 50);
   }, [
     emails,
     activeFolder,
@@ -731,6 +741,8 @@ export default function MailWorkspace({
   const handleSelectFolder = (folder: FolderId) => {
     setActiveLabel(null);
     setSelectedIds([]);
+    setCurrentPage(1);
+    currentPageRef.current = 1;
     if (!splitPane) setActiveEmailId(null);
     router.push(`/${folder}`);
   };
@@ -738,6 +750,8 @@ export default function MailWorkspace({
   const handleSelectLabel = (labelId: string) => {
     setActiveLabel(labelId);
     setSelectedIds([]);
+    setCurrentPage(1);
+    currentPageRef.current = 1;
     if (!splitPane) setActiveEmailId(null);
   };
 
@@ -1535,6 +1549,14 @@ export default function MailWorkspace({
                 isLive={Boolean(loggedInEmail)}
                 splitPane={splitPane}
                 onToggleSplitPane={() => setSplitPane((v) => !v)}
+                currentPage={currentPage}
+                pageSize={preferences.pageSize || 50}
+                totalCount={totalMessages}
+                onPageChange={(nextPage) => {
+                  setCurrentPage(nextPage);
+                  currentPageRef.current = nextPage;
+                  void loadHealthAndInbox(activeFolder, false, nextPage);
+                }}
               />
             </div>
           )}

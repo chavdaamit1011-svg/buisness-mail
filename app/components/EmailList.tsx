@@ -23,6 +23,7 @@ import {
   Reply,
   Forward,
   FolderInput,
+  ChevronLeft,
   ChevronRight,
   Search,
   Plus,
@@ -67,6 +68,10 @@ interface EmailListProps {
   isLive?: boolean;
   splitPane: boolean;
   onToggleSplitPane: () => void;
+  currentPage?: number;
+  pageSize?: number;
+  totalCount?: number;
+  onPageChange?: (page: number) => void;
 }
 
 const CATEGORY_TABS: {
@@ -113,6 +118,10 @@ export default function EmailList({
   isLive = false,
   splitPane,
   onToggleSplitPane,
+  currentPage = 1,
+  pageSize = 50,
+  totalCount,
+  onPageChange,
 }: EmailListProps) {
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
   const labelMenuRef = useRef<HTMLDivElement | null>(null);
@@ -377,9 +386,44 @@ export default function EmailList({
               Live
             </span>
           )}
-          <span className="text-xs font-medium text-[#5a655e] bg-[#f2f3ef]/80 px-2.5 py-1 rounded-full hidden sm:inline">
-            {emails.length === 0 ? "0" : `1–${emails.length}`} of {emails.length}
-          </span>
+          {(() => {
+            const effectiveTotal = Math.max(emails.length, totalCount ?? emails.length);
+            const startNum = emails.length === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+            const endNum = emails.length === 0 ? 0 : Math.min(effectiveTotal, startNum + emails.length - 1);
+            const hasPrev = currentPage > 1;
+            const hasNext = currentPage * pageSize < effectiveTotal;
+            return (
+              <div className="flex items-center gap-1">
+                <span className="text-xs font-medium text-[#5a655e] bg-[#f2f3ef]/80 px-2.5 py-1 rounded-full hidden sm:inline">
+                  {emails.length === 0 ? "0" : `${startNum}–${endNum}`} of {effectiveTotal}
+                </span>
+                {onPageChange && (
+                  <div className="flex items-center gap-0.5">
+                    <Tooltip content="Newer" side="bottom">
+                      <button
+                        type="button"
+                        disabled={!hasPrev || isSyncing}
+                        onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+                        className="p-1.5 rounded-xl hover:bg-[#f2f3ef] text-[#5a655e] disabled:opacity-35 disabled:cursor-default cursor-pointer transition-colors"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                    </Tooltip>
+                    <Tooltip content="Older" side="bottom">
+                      <button
+                        type="button"
+                        disabled={!hasNext || isSyncing}
+                        onClick={() => onPageChange(currentPage + 1)}
+                        className="p-1.5 rounded-xl hover:bg-[#f2f3ef] text-[#5a655e] disabled:opacity-35 disabled:cursor-default cursor-pointer transition-colors"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           <Tooltip
             content={splitPane ? "Switch to full list view" : "Switch to split-pane view"}
             side="bottom"

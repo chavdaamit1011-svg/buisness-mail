@@ -12,7 +12,7 @@ export interface UserSettingsData {
 
 const DEFAULT_SETTINGS: UserSettingsData = {
   language: "en-US",
-  pageSize: 25,
+  pageSize: 50,
   themeId: "classic",
   wallpaperUrl: "",
   wallpaperTextTone: "auto",
@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
     const settings: UserSettingsData = row
       ? {
           language: row.language || "en-US",
-          pageSize: Number(row.page_size || 25),
+          pageSize: Number(row.page_size || 50),
           themeId: row.theme_id || "classic",
           wallpaperUrl: row.wallpaper_url || "",
           wallpaperTextTone,
@@ -140,8 +140,8 @@ export async function PATCH(req: NextRequest) {
         ? body.language.trim()
         : "en-US";
     const allowedSizes = [10, 25, 50, 100];
-    const rawSize = Number(body?.pageSize || 25);
-    const pageSize = allowedSizes.includes(rawSize) ? rawSize : 25;
+    const rawSize = Number(body?.pageSize || 50);
+    const pageSize = allowedSizes.includes(rawSize) ? rawSize : 50;
     const themeId =
       typeof body?.themeId === "string" && body.themeId.trim()
         ? body.themeId.trim()

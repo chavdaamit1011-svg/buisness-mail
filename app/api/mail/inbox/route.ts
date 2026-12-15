@@ -6,13 +6,14 @@ import {
   verifyAuthToken,
 } from "@/lib/services/auth.service";
 import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
-import { fetchImapInbox } from "@/lib/services/imap.service";
+import { fetchImapInbox, fetchImapInboxPage } from "@/lib/services/imap.service";
 
 export async function GET(req: NextRequest) {
   try {
     const session = getSessionFromRequest(req);
     const folder = req.nextUrl.searchParams.get("folder") || "INBOX";
-    const limit = Number(req.nextUrl.searchParams.get("limit") || 25);
+    const limit = Math.max(1, Number(req.nextUrl.searchParams.get("limit") || 50));
+    const page = Math.max(1, Number(req.nextUrl.searchParams.get("page") || 1));
 
     if (folder.toLowerCase() === "all-inboxes") {
       const accountCredsMap = new Map<
@@ -77,7 +78,7 @@ export async function GET(req: NextRequest) {
 
       const results = await Promise.allSettled(
         accountsList.map(async (acc) => {
-          const msgs = await fetchImapInbox(
+          const paged = await fetchImapInboxPage(
             {
               host: acc.imapHost,
               port: acc.imapPort,
@@ -87,17 +88,26 @@ export async function GET(req: NextRequest) {
               accessToken: acc.accessToken,
             },
             "INBOX",
-            limit
+            limit,
+            page
           );
-          return msgs.map((m) => ({
-            ...m,
-            accountEmail: acc.user,
-          }));
+          return {
+            total: paged.total,
+            messages: paged.messages.map((m) => ({
+              ...m,
+              accountEmail: acc.user,
+            })),
+          };
         })
       );
 
+      let totalAll = 0;
       const merged = results
-        .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
+        .flatMap((r) => {
+          if (r.status !== "fulfilled") return [];
+          totalAll += r.value.total;
+          return r.value.messages;
+        })
         .sort((a, b) => {
           const ta = a.date ? new Date(a.date).getTime() : 0;
           const tb = b.date ? new Date(b.date).getTime() : 0;
@@ -111,6 +121,9 @@ export async function GET(req: NextRequest) {
         account: "all-inboxes",
         accountsCount: accountsList.length,
         folder,
+        total: totalAll,
+        page,
+        pageSize: limit,
         messages: merged,
       });
     }
@@ -125,7 +138,7 @@ export async function GET(req: NextRequest) {
           messages: [],
         });
       }
-      const messages = await fetchImapInbox(
+      const paged = await fetchImapInboxPage(
         {
           host: creds.imapHost,
           port: creds.imapPort,
@@ -135,7 +148,8 @@ export async function GET(req: NextRequest) {
           accessToken: creds.accessToken,
         },
         folder,
-        limit
+        limit,
+        page
       );
       return NextResponse.json({
         ok: true,
@@ -143,7 +157,10 @@ export async function GET(req: NextRequest) {
         authenticated: true,
         account: creds.user,
         folder,
-        messages,
+        total: paged.total,
+        page: paged.page,
+        pageSize: paged.pageSize,
+        messages: paged.messages,
       });
     }
 
@@ -159,14 +176,17 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const messages = await fetchImapInbox({ user, pass }, folder, limit);
+    const paged = await fetchImapInboxPage({ user, pass }, folder, limit, page);
     return NextResponse.json({
       ok: true,
       configured: true,
       authenticated: false,
       account: user,
       folder,
-      messages,
+      total: paged.total,
+      page: paged.page,
+      pageSize: paged.pageSize,
+      messages: paged.messages,
     });
   } catch (err) {
     return NextResponse.json(

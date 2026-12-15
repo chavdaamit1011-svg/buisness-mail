@@ -47,6 +47,7 @@ interface SidebarProps {
   onCompose: () => void;
   unreadCounts: Record<FolderId, number>;
   hiddenFolders?: FolderId[];
+  hasWallpaper?: boolean;
   smtpConfig: SmtpConfig;
   onOpenSmtpSettings: () => void;
 }
@@ -101,6 +102,7 @@ export default function Sidebar({
   onCompose,
   unreadCounts,
   hiddenFolders = [],
+  hasWallpaper = false,
   smtpConfig,
   onOpenSmtpSettings,
 }: SidebarProps) {
@@ -180,7 +182,11 @@ export default function Sidebar({
     <motion.aside
       layout
       transition={springTransition}
-      className={`h-full flex flex-col justify-between bg-[#f8f8f6] shrink-0 ${
+      className={`h-full flex flex-col justify-between shrink-0 transition-colors ${
+        hasWallpaper
+          ? "bg-black/20 backdrop-blur-md rounded-3xl border border-white/15"
+          : "bg-[#f8f8f6]"
+      } ${
         collapsed ? "w-[74px] px-2" : "w-[244px] px-3"
       } py-2`}
     >
@@ -228,7 +234,11 @@ export default function Sidebar({
                       collapsed ? "px-0 justify-center w-10 mx-auto" : "px-3.5 w-full"
                     } ${
                       isActive
-                        ? "text-[#2a7de1] font-semibold"
+                        ? hasWallpaper
+                          ? "text-white font-semibold"
+                          : "text-[#2a7de1] font-semibold"
+                        : hasWallpaper
+                        ? "text-white/90 hover:bg-white/15"
                         : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                     }`}
                   >
@@ -236,13 +246,21 @@ export default function Sidebar({
                       <motion.span
                         layoutId="sidebar-active-folder"
                         transition={springTransition}
-                        className="absolute inset-0 rounded-full bg-[#2a7de1]/10 border border-[#2a7de1]/20"
+                        className={`absolute inset-0 rounded-full border ${
+                          hasWallpaper
+                            ? "bg-white/25 border-white/30"
+                            : "bg-[#2a7de1]/10 border-[#2a7de1]/20"
+                        }`}
                       />
                     )}
                     <div className="relative z-10 flex items-center gap-3 min-w-0">
                       <Icon
                         className={`w-[16px] h-[16px] shrink-0 ${
-                          isActive ? "text-[#2a7de1]" : "text-[#5a655e]"
+                          hasWallpaper
+                            ? "text-white"
+                            : isActive
+                            ? "text-[#2a7de1]"
+                            : "text-[#5a655e]"
                         }`}
                       />
                       {!collapsed && (
@@ -274,14 +292,18 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={() => setShowMore((v) => !v)}
-                className={`flex items-center gap-3 h-8 rounded-full text-[#181c1a]/80 hover:bg-[#f2f3ef] transition-colors cursor-pointer ${
+                className={`flex items-center gap-3 h-8 rounded-full transition-colors cursor-pointer ${
                   collapsed ? "px-0 justify-center w-10 mx-auto" : "px-3.5 w-full"
+                } ${
+                  hasWallpaper
+                    ? "text-white/90 hover:bg-white/15"
+                    : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                 }`}
               >
                 {showMore || MORE_FOLDERS.some((f) => f.id === activeFolder) ? (
-                  <ChevronUp className="w-[16px] h-[16px] text-[#5a655e] shrink-0" />
+                  <ChevronUp className={`w-[16px] h-[16px] shrink-0 ${hasWallpaper ? "text-white/85" : "text-[#5a655e]"}`} />
                 ) : (
-                  <ChevronDown className="w-[16px] h-[16px] text-[#5a655e] shrink-0" />
+                  <ChevronDown className={`w-[16px] h-[16px] shrink-0 ${hasWallpaper ? "text-white/85" : "text-[#5a655e]"}`} />
                 )}
                 {!collapsed && (
                   <span className="text-[13px]">

@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 interface BrandLogoProps {
   size?: "sm" | "md" | "lg";
   showSubtitle?: boolean;
+  lightText?: boolean;
   className?: string;
 }
 
@@ -18,6 +19,7 @@ const SIZE_MAP = {
 export default function BrandLogo({
   size = "md",
   showSubtitle = false,
+  lightText = false,
   className = "",
 }: BrandLogoProps) {
   const s = SIZE_MAP[size];
@@ -38,8 +40,8 @@ export default function BrandLogo({
       </div>
       <div className="leading-tight">
         <div className={`${s.title} font-semibold tracking-tight flex items-center gap-0.5`}>
-          <span className="text-[#2a7de1]">One</span>
-          <span className="text-[#181c1a]">Box</span>
+          <span className={lightText ? "text-white" : "text-[#2a7de1]"}>One</span>
+          <span className={lightText ? "text-white/90" : "text-[#181c1a]"}>Box</span>
         </div>
         {showSubtitle && (
           <p className={`${s.sub} font-medium text-[#5a655e]`}>

@@ -93,6 +93,35 @@ const PRESET_WALLPAPERS = [
     name: "None (Solid Theme)",
     value: "",
     preview: "#f8f8f6",
+    isImage: false,
+  },
+  {
+    id: "mountain-lake",
+    name: "Mountain Lake",
+    value: "/wallpapers/mountain-lake.jpg",
+    preview: "/wallpapers/mountain-lake.jpg",
+    isImage: true,
+  },
+  {
+    id: "forest-sunlight",
+    name: "Forest Sunlight",
+    value: "/wallpapers/forest-sunlight.jpg",
+    preview: "/wallpapers/forest-sunlight.jpg",
+    isImage: true,
+  },
+  {
+    id: "ocean-horizon",
+    name: "Ocean Horizon",
+    value: "/wallpapers/ocean-horizon.jpg",
+    preview: "/wallpapers/ocean-horizon.jpg",
+    isImage: true,
+  },
+  {
+    id: "city-skyline",
+    name: "City Skyline",
+    value: "/wallpapers/city-skyline.jpg",
+    preview: "/wallpapers/city-skyline.jpg",
+    isImage: true,
   },
   {
     id: "aurora",
@@ -100,20 +129,7 @@ const PRESET_WALLPAPERS = [
     value:
       "radial-gradient(circle at 15% 20%, rgba(102,161,233,0.35), transparent 50%), radial-gradient(circle at 85% 80%, rgba(42,125,225,0.28), transparent 55%), linear-gradient(135deg, #f0f6ff 0%, #e4efff 100%)",
     preview: "linear-gradient(135deg, #dbeafe 0%, #93c5fd 100%)",
-  },
-  {
-    id: "forest",
-    name: "Emerald Mist",
-    value:
-      "radial-gradient(circle at 80% 20%, rgba(4,102,56,0.22), transparent 55%), linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)",
-    preview: "linear-gradient(135deg, #d1fae5 0%, #6ee7b7 100%)",
-  },
-  {
-    id: "twilight",
-    name: "Twilight Indigo",
-    value:
-      "radial-gradient(circle at 20% 80%, rgba(74,0,126,0.25), transparent 50%), linear-gradient(135deg, #eef2ff 0%, #f3e8ff 100%)",
-    preview: "linear-gradient(135deg, #e0e7ff 0%, #d8b4fe 100%)",
+    isImage: false,
   },
 ];
 
@@ -676,7 +692,7 @@ export default function SettingsModal({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
                   {PRESET_WALLPAPERS.map((wp) => {
                     const selected = pref.wallpaperUrl === wp.value;
                     return (
@@ -692,10 +708,19 @@ export default function SettingsModal({
                             : "border-[#e5e7e2] hover:border-[#2a7de1]/40"
                         }`}
                       >
-                        <div
-                          className="h-12 rounded-xl border border-[#e5e7e2]/70 mb-1.5"
-                          style={{ background: wp.preview }}
-                        />
+                        {wp.isImage ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={wp.preview}
+                            alt={wp.name}
+                            className="h-14 w-full object-cover rounded-xl border border-[#e5e7e2]/70 mb-1.5"
+                          />
+                        ) : (
+                          <div
+                            className="h-14 rounded-xl border border-[#e5e7e2]/70 mb-1.5"
+                            style={{ background: wp.preview }}
+                          />
+                        )}
                         <p className="text-[11px] font-medium text-[#181c1a] truncate">
                           {wp.name}
                         </p>

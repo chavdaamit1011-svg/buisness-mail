@@ -42,6 +42,7 @@ interface TopBarProps {
   isAdmin?: boolean;
   isOwner?: boolean;
   authLoading?: boolean;
+  hasWallpaper?: boolean;
   onLogout: (all?: boolean) => void;
 }
 
@@ -61,6 +62,7 @@ export default function TopBar({
   isAdmin = false,
   isOwner = false,
   authLoading = false,
+  hasWallpaper = false,
   onLogout,
 }: TopBarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -126,35 +128,59 @@ export default function TopBar({
   const [showFilters, setShowFilters] = React.useState(false);
 
   return (
-    <header className="h-16 px-3 sm:px-4 flex items-center justify-between gap-3 bg-[#f8f8f6] border-b border-[#e5e7e2]/70 shrink-0">
+    <header
+      className={`h-16 px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0 transition-colors ${
+        hasWallpaper
+          ? "bg-black/25 backdrop-blur-md border-b border-white/15 text-white"
+          : "bg-[#f8f8f6] border-b border-[#e5e7e2]/70"
+      }`}
+    >
       {/* Left: Hamburger + OneBox Brand Logo */}
       <div className="flex items-center gap-2 min-w-[200px]">
         <Tooltip content="Main menu" side="bottom">
           <motion.button
             {...hoverScaleProps}
             onClick={onToggleSidebar}
-            className="p-2.5 rounded-full hover:bg-[#e5e7e2]/70 text-[#181c1a] transition-colors cursor-pointer"
+            className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+              hasWallpaper
+                ? "hover:bg-white/15 text-white"
+                : "hover:bg-[#e5e7e2]/70 text-[#181c1a]"
+            }`}
           >
             <Menu className="w-5 h-5" />
           </motion.button>
         </Tooltip>
 
         <div className="flex items-center gap-2.5 pl-1">
-          <BrandLogo size="md" />
+          <BrandLogo size="md" lightText={hasWallpaper} />
         </div>
       </div>
 
       {/* Center: Off-white Pill Search Bar */}
       <div className="flex-1 max-w-[700px] relative">
-        <div className="flex items-center bg-[#f2f3ef] focus-within:bg-white focus-within:shadow-md rounded-full px-3 py-1.5 transition-all border border-[#e5e7e2] focus-within:border-[#2a7de1]/40">
-          <Search className="w-4 h-4 text-[#2a7de1] ml-1.5 shrink-0" />
+        <div
+          className={`flex items-center rounded-full px-3 py-1.5 transition-all border ${
+            hasWallpaper
+              ? "bg-white/20 focus-within:bg-white focus-within:shadow-md border-white/25 text-white focus-within:text-[#181c1a]"
+              : "bg-[#f2f3ef] focus-within:bg-white focus-within:shadow-md border-[#e5e7e2] focus-within:border-[#2a7de1]/40"
+          }`}
+        >
+          <Search
+            className={`w-4 h-4 ml-1.5 shrink-0 ${
+              hasWallpaper ? "text-current opacity-85" : "text-[#2a7de1]"
+            }`}
+          />
           <input
             ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search business mail ( / )"
-            className="w-full bg-transparent px-3 py-1.5 text-[14px] text-[#181c1a] placeholder-[#5a655e] focus:outline-none"
+            className={`w-full bg-transparent px-3 py-1.5 text-[14px] focus:outline-none ${
+              hasWallpaper
+                ? "text-current placeholder-white/75 focus:placeholder-[#5a655e]"
+                : "text-[#181c1a] placeholder-[#5a655e]"
+            }`}
           />
           {searchQuery && (
             <Tooltip content="Clear search" side="bottom">

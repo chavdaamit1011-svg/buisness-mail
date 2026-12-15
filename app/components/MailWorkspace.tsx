@@ -1310,9 +1310,11 @@ export default function MailWorkspace({
 
   const activeTheme =
     ONEBOX_THEMES.find((t) => t.id === preferences.themeId) || ONEBOX_THEMES[0];
+  const hasWallpaper = Boolean(preferences.wallpaperUrl);
   const workspaceBgStyle: React.CSSProperties = preferences.wallpaperUrl
     ? preferences.wallpaperUrl.startsWith("data:") ||
-      preferences.wallpaperUrl.startsWith("http")
+      preferences.wallpaperUrl.startsWith("http") ||
+      preferences.wallpaperUrl.startsWith("/")
       ? {
           backgroundImage: `url(${preferences.wallpaperUrl})`,
           backgroundSize: "cover",
@@ -1347,6 +1349,7 @@ export default function MailWorkspace({
         isAdmin={loggedInRole === "admin"}
         isOwner={loggedInRole === "owner"}
         authLoading={authLoading}
+        hasWallpaper={hasWallpaper}
         onLogout={handleLogout}
       />
 
@@ -1371,6 +1374,7 @@ export default function MailWorkspace({
           }}
           unreadCounts={unreadCounts}
           hiddenFolders={hiddenFolders}
+          hasWallpaper={hasWallpaper}
           smtpConfig={smtpConfig}
           onOpenSmtpSettings={() => setSmtpModalOpen(true)}
           onCreateLabel={(parentId) =>

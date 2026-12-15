@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   Camera,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   Download,
   Eye,
@@ -24,6 +23,7 @@ import {
   Mail,
   Paperclip,
   RefreshCw,
+  Search,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -169,8 +169,10 @@ export default function AccountWorkspace() {
   const [storageBreakdown, setStorageBreakdown] =
     useState<StorageBreakdown | null>(null);
   const [storageLoading, setStorageLoading] = useState(false);
-  const [expandedCategory, setExpandedCategory] =
+  const [selectedCategory, setSelectedCategory] =
     useState<StorageCategoryKey | null>(null);
+  const [storageSearch, setStorageSearch] = useState("");
+  const [storageFolderFilter, setStorageFolderFilter] = useState<string>("all");
   const [notice, setNotice] = useState<{
     type: "ok" | "err";
     text: string;
@@ -907,93 +909,284 @@ export default function AccountWorkspace() {
                 exit="exit"
                 className="space-y-4"
               >
-                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <HardDrive className="w-5 h-5 text-[#2a7de1]" />
-                      <div>
-                        <h2 className="text-base font-semibold text-[#181c1a]">
-                          Mailbox Storage &amp; Breakdown
-                        </h2>
-                        <p className="text-xs text-[#5a655e]">
-                          Live usage across documents, images, attachments, and folders.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void loadStorageBreakdown()}
-                      disabled={storageLoading}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] disabled:opacity-50 cursor-pointer"
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${
-                          storageLoading ? "animate-spin" : ""
-                        }`}
-                      />
-                      <span>{storageLoading ? "Scanning..." : "Refresh"}</span>
-                    </button>
-                  </div>
+                {(() => {
+                  const quotaBytes =
+                    storageBreakdown?.quotaBytes ?? profile.quotaMb * 1024 * 1024;
+                  const usedBytes = storageBreakdown?.usedBytes ?? 0;
+                  const remainingBytes =
+                    storageBreakdown?.remainingBytes ??
+                    Math.max(0, quotaBytes - usedBytes);
+                  const usedPct =
+                    quotaBytes > 0
+                      ? Math.min(100, Math.round((usedBytes / quotaBytes) * 100))
+                      : 0;
+                  const cats = storageBreakdown?.categories;
 
-                  {/* Top Quota Summary */}
-                  {(() => {
-                    const quotaBytes =
-                      storageBreakdown?.quotaBytes ?? profile.quotaMb * 1024 * 1024;
-                    const usedBytes = storageBreakdown?.usedBytes ?? 0;
-                    const remainingBytes =
-                      storageBreakdown?.remainingBytes ??
-                      Math.max(0, quotaBytes - usedBytes);
-                    const usedPct =
-                      quotaBytes > 0
-                        ? Math.min(100, Math.round((usedBytes / quotaBytes) * 100))
-                        : 0;
-                    const cats = storageBreakdown?.categories;
+                  const categoryRows = [
+                    {
+                      key: "documents" as StorageCategoryKey,
+                      label: "Documents & Files",
+                      sub: "PDF, Word, Excel, ZIP, CSV",
+                      icon: FileText,
+                      color: "#2a7de1",
+                      stats: cats?.documents ?? { bytes: 0, count: 0 },
+                    },
+                    {
+                      key: "images" as StorageCategoryKey,
+                      label: "Images & Photos",
+                      sub: "PNG, JPG, WebP, GIF",
+                      icon: ImageIcon,
+                      color: "#046638",
+                      stats: cats?.images ?? { bytes: 0, count: 0 },
+                    },
+                    {
+                      key: "media" as StorageCategoryKey,
+                      label: "Audio & Video",
+                      sub: "MP4, MP3, MOV, WAV",
+                      icon: Film,
+                      color: "#4a007e",
+                      stats: cats?.media ?? { bytes: 0, count: 0 },
+                    },
+                    {
+                      key: "otherAttachments" as StorageCategoryKey,
+                      label: "Other Attachments",
+                      sub: "Binary & misc attachments",
+                      icon: Paperclip,
+                      color: "#b45309",
+                      stats: cats?.otherAttachments ?? { bytes: 0, count: 0 },
+                    },
+                    {
+                      key: "emailsText" as StorageCategoryKey,
+                      label: "Emails & Message Text",
+                      sub: "Headers, HTML & plain text",
+                      icon: Mail,
+                      color: "#475569",
+                      stats: cats?.emailsText ?? { bytes: 0, count: 0 },
+                    },
+                  ];
 
-                    const categoryRows = [
-                      {
-                        key: "documents",
-                        label: "Documents & Files",
-                        sub: "PDF, Word, Excel, ZIP, CSV",
-                        icon: FileText,
-                        color: "#2a7de1",
-                        stats: cats?.documents ?? { bytes: 0, count: 0 },
-                      },
-                      {
-                        key: "images",
-                        label: "Images & Photos",
-                        sub: "PNG, JPG, WebP, GIF",
-                        icon: ImageIcon,
-                        color: "#046638",
-                        stats: cats?.images ?? { bytes: 0, count: 0 },
-                      },
-                      {
-                        key: "media",
-                        label: "Audio & Video",
-                        sub: "MP4, MP3, MOV, WAV",
-                        icon: Film,
-                        color: "#4a007e",
-                        stats: cats?.media ?? { bytes: 0, count: 0 },
-                      },
-                      {
-                        key: "otherAttachments",
-                        label: "Other Attachments",
-                        sub: "Binary & misc attachments",
-                        icon: Paperclip,
-                        color: "#b45309",
-                        stats: cats?.otherAttachments ?? { bytes: 0, count: 0 },
-                      },
-                      {
-                        key: "emailsText",
-                        label: "Emails & Message Text",
-                        sub: "Headers, HTML & plain text",
-                        icon: Mail,
-                        color: "#475569",
-                        stats: cats?.emailsText ?? { bytes: 0, count: 0 },
-                      },
-                    ];
+                  const activeCategoryMeta = selectedCategory
+                    ? categoryRows.find((r) => r.key === selectedCategory) || null
+                    : null;
+
+                  if (activeCategoryMeta) {
+                    const ActiveIcon = activeCategoryMeta.icon;
+                    const allCatItems = (storageBreakdown?.items || []).filter(
+                      (item) => item.category === activeCategoryMeta.key
+                    );
+                    const folderNames = Array.from(
+                      new Set(allCatItems.map((i) => i.folder))
+                    );
+                    const q = storageSearch.trim().toLowerCase();
+                    const filteredItems = allCatItems.filter((item) => {
+                      if (
+                        storageFolderFilter !== "all" &&
+                        item.folder !== storageFolderFilter
+                      ) {
+                        return false;
+                      }
+                      if (!q) return true;
+                      return (
+                        item.name.toLowerCase().includes(q) ||
+                        item.subject.toLowerCase().includes(q) ||
+                        item.from.toLowerCase().includes(q) ||
+                        item.folder.toLowerCase().includes(q)
+                      );
+                    });
 
                     return (
-                      <>
+                      <motion.div
+                        key={`storage-detail-${activeCategoryMeta.key}`}
+                        initial={{ opacity: 0, x: 24 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -24 }}
+                        transition={{ duration: 0.18 }}
+                        className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedCategory(null);
+                                setStorageSearch("");
+                                setStorageFolderFilter("all");
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                              <span>Back</span>
+                            </button>
+                            <div
+                              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                              style={{
+                                backgroundColor: `${activeCategoryMeta.color}15`,
+                                color: activeCategoryMeta.color,
+                              }}
+                            >
+                              <ActiveIcon className="w-4 h-4" />
+                            </div>
+                            <div>
+                              <h2 className="text-base font-semibold text-[#181c1a]">
+                                {activeCategoryMeta.label}
+                              </h2>
+                              <p className="text-xs text-[#5a655e]">
+                                {filteredItems.length} of {allCatItems.length} items ·{" "}
+                                {formatBytes(activeCategoryMeta.stats.bytes)} total
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => void loadStorageBreakdown()}
+                            disabled={storageLoading}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] disabled:opacity-50 cursor-pointer"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                storageLoading ? "animate-spin" : ""
+                              }`}
+                            />
+                            <span>{storageLoading ? "Scanning..." : "Refresh"}</span>
+                          </button>
+                        </div>
+
+                        {/* Search & Folder Filters */}
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <div className="relative flex-1 min-w-[200px]">
+                            <Search className="w-3.5 h-3.5 text-[#5a655e] absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              value={storageSearch}
+                              onChange={(e) => setStorageSearch(e.target.value)}
+                              placeholder={`Search ${activeCategoryMeta.label.toLowerCase()}...`}
+                              className="w-full pl-8 pr-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] focus:bg-white focus:border-[#2a7de1] focus:outline-none"
+                            />
+                          </div>
+                          {folderNames.length > 1 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setStorageFolderFilter("all")}
+                                className={`px-3 py-1.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
+                                  storageFolderFilter === "all"
+                                    ? "bg-[#2a7de1] text-white"
+                                    : "bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a]"
+                                }`}
+                              >
+                                All Folders
+                              </button>
+                              {folderNames.map((fname) => (
+                                <button
+                                  key={fname}
+                                  type="button"
+                                  onClick={() => setStorageFolderFilter(fname)}
+                                  className={`px-3 py-1.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
+                                    storageFolderFilter === fname
+                                      ? "bg-[#2a7de1] text-white"
+                                      : "bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a]"
+                                  }`}
+                                >
+                                  {fname}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Items List */}
+                        {filteredItems.length === 0 ? (
+                          <div className="py-10 text-center text-xs text-[#5a655e] bg-[#f8f8f6] rounded-2xl border border-[#e5e7e2]">
+                            No items match your filter in {activeCategoryMeta.label}.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl overflow-hidden">
+                            {filteredItems.map((item) => {
+                              const dateStr = item.date
+                                ? new Date(item.date).toLocaleDateString(undefined, {
+                                    month: "short",
+                                    day: "numeric",
+                                    year: "numeric",
+                                  })
+                                : "";
+                              const downloadHref = item.part
+                                ? `/api/account/storage?download=1&folder=${encodeURIComponent(
+                                    item.folderPath
+                                  )}&uid=${item.uid}&part=${encodeURIComponent(
+                                    item.part
+                                  )}&name=${encodeURIComponent(item.name)}`
+                                : null;
+                              return (
+                                <div
+                                  key={item.id}
+                                  className="px-4 py-3 bg-white hover:bg-[#f8f8f6] flex items-center justify-between gap-3 text-xs transition-colors"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-[#181c1a] truncate">
+                                      {item.name}
+                                    </p>
+                                    <p className="text-[11px] text-[#5a655e] truncate mt-0.5">
+                                      {item.category !== "emailsText"
+                                        ? `${item.subject} · `
+                                        : ""}
+                                      {item.from} · {item.folder}
+                                      {dateStr ? ` · ${dateStr}` : ""}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-2.5 shrink-0">
+                                    <span className="text-xs font-semibold text-[#181c1a]">
+                                      {formatBytes(item.bytes)}
+                                    </span>
+                                    {downloadHref && (
+                                      <a
+                                        href={downloadHref}
+                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#2a7de1]/10 hover:bg-[#2a7de1] text-[#2a7de1] hover:text-white text-[11px] font-medium transition-colors"
+                                      >
+                                        <Download className="w-3 h-3" />
+                                        <span>Download</span>
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </motion.div>
+                    );
+                  }
+
+                  return (
+                    <>
+                      <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5">
+                            <HardDrive className="w-5 h-5 text-[#2a7de1]" />
+                            <div>
+                              <h2 className="text-base font-semibold text-[#181c1a]">
+                                Mailbox Storage &amp; Breakdown
+                              </h2>
+                              <p className="text-xs text-[#5a655e]">
+                                Live usage across documents, images, attachments, and folders.
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void loadStorageBreakdown()}
+                            disabled={storageLoading}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] disabled:opacity-50 cursor-pointer"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                storageLoading ? "animate-spin" : ""
+                              }`}
+                            />
+                            <span>{storageLoading ? "Scanning..." : "Refresh"}</span>
+                          </button>
+                        </div>
+
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
                             <p className="text-xs text-[#5a655e]">Used Storage</p>
@@ -1077,184 +1270,105 @@ export default function AccountWorkspace() {
                               Storage by Data Type
                             </h3>
                             <span className="text-[11px] text-[#5a655e]">
-                              Click any row to view items
+                              Click any category to open
                             </span>
                           </div>
                           <div className="divide-y divide-[#f2f3ef]">
                             {categoryRows.map((c) => {
                               const Icon = c.icon;
-                              const catKey = c.key as StorageCategoryKey;
-                              const isExpanded = expandedCategory === catKey;
                               const sharePct =
                                 usedBytes > 0
                                   ? Math.round((c.stats.bytes / usedBytes) * 100)
                                   : 0;
-                              const catItems = (storageBreakdown?.items || []).filter(
-                                (item) => item.category === catKey
-                              );
                               return (
-                                <div key={c.key} className="py-1">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setExpandedCategory((prev) =>
-                                        prev === catKey ? null : catKey
-                                      )
-                                    }
-                                    className="w-full py-2.5 px-2 rounded-2xl hover:bg-[#f8f8f6] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
-                                  >
-                                    <div className="flex items-center gap-3 min-w-0">
-                                      <div
-                                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                                        style={{
-                                          backgroundColor: `${c.color}15`,
-                                          color: c.color,
-                                        }}
-                                      >
-                                        <Icon className="w-4 h-4" />
-                                      </div>
-                                      <div className="min-w-0">
-                                        <p className="text-xs font-semibold text-[#181c1a] truncate">
-                                          {c.label}
-                                        </p>
-                                        <p className="text-[11px] text-[#5a655e] truncate">
-                                          {c.sub} · {c.stats.count} items
-                                        </p>
-                                      </div>
+                                <button
+                                  key={c.key}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedCategory(c.key);
+                                    setStorageSearch("");
+                                    setStorageFolderFilter("all");
+                                  }}
+                                  className="w-full py-3 px-2 rounded-2xl hover:bg-[#f8f8f6] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div
+                                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                                      style={{
+                                        backgroundColor: `${c.color}15`,
+                                        color: c.color,
+                                      }}
+                                    >
+                                      <Icon className="w-4 h-4" />
                                     </div>
-                                    <div className="flex items-center gap-2.5 shrink-0">
-                                      <div className="text-right">
-                                        <p className="text-xs font-semibold text-[#181c1a]">
-                                          {formatBytes(c.stats.bytes)}
-                                        </p>
-                                        <p className="text-[11px] text-[#5a655e]">
-                                          {sharePct}% of used
-                                        </p>
-                                      </div>
-                                      {isExpanded ? (
-                                        <ChevronDown className="w-4 h-4 text-[#5a655e]" />
-                                      ) : (
-                                        <ChevronRight className="w-4 h-4 text-[#5a655e]" />
-                                      )}
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-semibold text-[#181c1a] truncate">
+                                        {c.label}
+                                      </p>
+                                      <p className="text-[11px] text-[#5a655e] truncate">
+                                        {c.sub} · {c.stats.count} items
+                                      </p>
                                     </div>
-                                  </button>
-
-                                  {isExpanded && (
-                                    <div className="mt-1 mb-2 ml-2 sm:ml-12 p-3 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-2 max-h-80 overflow-y-auto">
-                                      {storageLoading && !storageBreakdown ? (
-                                        <p className="text-xs text-[#5a655e]">
-                                          Loading items...
-                                        </p>
-                                      ) : catItems.length === 0 ? (
-                                        <p className="text-xs text-[#5a655e]">
-                                          No items found in {c.label}.
-                                        </p>
-                                      ) : (
-                                        <div className="divide-y divide-[#e5e7e2]/70">
-                                          {catItems.map((item) => {
-                                            const dateStr = item.date
-                                              ? new Date(
-                                                  item.date
-                                                ).toLocaleDateString(undefined, {
-                                                  month: "short",
-                                                  day: "numeric",
-                                                  year: "numeric",
-                                                })
-                                              : "";
-                                            const downloadHref = item.part
-                                              ? `/api/account/storage?download=1&folder=${encodeURIComponent(
-                                                  item.folderPath
-                                                )}&uid=${item.uid}&part=${encodeURIComponent(
-                                                  item.part
-                                                )}&name=${encodeURIComponent(
-                                                  item.name
-                                                )}`
-                                              : null;
-                                            return (
-                                              <div
-                                                key={item.id}
-                                                className="py-2 flex items-center justify-between gap-3 text-xs"
-                                              >
-                                                <div className="min-w-0">
-                                                  <p className="font-medium text-[#181c1a] truncate">
-                                                    {item.name}
-                                                  </p>
-                                                  <p className="text-[11px] text-[#5a655e] truncate">
-                                                    {item.category !== "emailsText"
-                                                      ? `${item.subject} · `
-                                                      : ""}
-                                                    {item.from} · {item.folder}
-                                                    {dateStr ? ` · ${dateStr}` : ""}
-                                                  </p>
-                                                </div>
-                                                <div className="flex items-center gap-2 shrink-0">
-                                                  <span className="text-[11px] font-semibold text-[#181c1a]">
-                                                    {formatBytes(item.bytes)}
-                                                  </span>
-                                                  {downloadHref && (
-                                                    <a
-                                                      href={downloadHref}
-                                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#e5e7e2] hover:border-[#2a7de1] text-[11px] font-medium text-[#2a7de1]"
-                                                    >
-                                                      <Download className="w-3 h-3" />
-                                                      <span>Download</span>
-                                                    </a>
-                                                  )}
-                                                </div>
-                                              </div>
-                                            );
-                                          })}
-                                        </div>
-                                      )}
+                                  </div>
+                                  <div className="flex items-center gap-2.5 shrink-0">
+                                    <div className="text-right">
+                                      <p className="text-xs font-semibold text-[#181c1a]">
+                                        {formatBytes(c.stats.bytes)}
+                                      </p>
+                                      <p className="text-[11px] text-[#5a655e]">
+                                        {sharePct}% of used
+                                      </p>
                                     </div>
-                                  )}
-                                </div>
+                                    <ChevronRight className="w-4 h-4 text-[#5a655e]" />
+                                  </div>
+                                </button>
                               );
                             })}
                           </div>
                         </div>
-                      </>
-                    );
-                  })()}
-                </div>
+                      </div>
 
-                {/* Folder Breakdown */}
-                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
-                    <FolderOpen className="w-4 h-4 text-[#046638]" />
-                    <span>Storage by Folder</span>
-                  </div>
-                  {storageLoading && !storageBreakdown ? (
-                    <p className="text-xs text-[#5a655e]">
-                      Scanning mailbox folders...
-                    </p>
-                  ) : storageBreakdown && storageBreakdown.folders.length > 0 ? (
-                    <div className="divide-y divide-[#f2f3ef] text-xs">
-                      {storageBreakdown.folders.map((f) => (
-                        <div
-                          key={f.path}
-                          className="py-2.5 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="font-medium text-[#181c1a] truncate">
-                              {f.name}
-                            </p>
-                            <p className="text-[11px] text-[#5a655e]">
-                              {f.messages} messages
-                            </p>
-                          </div>
-                          <span className="font-semibold text-[#181c1a] shrink-0">
-                            {formatBytes(f.bytes)}
-                          </span>
+                      {/* Folder Breakdown */}
+                      <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-3">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
+                          <FolderOpen className="w-4 h-4 text-[#046638]" />
+                          <span>Storage by Folder</span>
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[#5a655e]">
-                      No folder data available yet.
-                    </p>
-                  )}
-                </div>
+                        {storageLoading && !storageBreakdown ? (
+                          <p className="text-xs text-[#5a655e]">
+                            Scanning mailbox folders...
+                          </p>
+                        ) : storageBreakdown &&
+                          storageBreakdown.folders.length > 0 ? (
+                          <div className="divide-y divide-[#f2f3ef] text-xs">
+                            {storageBreakdown.folders.map((f) => (
+                              <div
+                                key={f.path}
+                                className="py-2.5 flex items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-medium text-[#181c1a] truncate">
+                                    {f.name}
+                                  </p>
+                                  <p className="text-[11px] text-[#5a655e]">
+                                    {f.messages} messages
+                                  </p>
+                                </div>
+                                <span className="font-semibold text-[#181c1a] shrink-0">
+                                  {formatBytes(f.bytes)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-[#5a655e]">
+                            No folder data available yet.
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
               </motion.div>
             )}
           </AnimatePresence>

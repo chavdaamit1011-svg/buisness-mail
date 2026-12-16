@@ -945,16 +945,18 @@ async function ensureConnectedSocket(userEmail: string): Promise<{
   if (!hasSavedWhatsAppSession(userEmail)) {
     throw new Error("WhatsApp is not linked. Please scan QR or enter pairing code.");
   }
-  if (!st.socket && !st.isConnecting) {
-    await connectWhatsApp(userEmail);
+  if (!st.isConnecting) {
+    await connectWhatsApp(userEmail, undefined, Boolean(st.socket));
   }
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 25; i++) {
     if (st.socket && st.status === "connected") {
       return { st, sock: st.socket };
     }
     await new Promise((r) => setTimeout(r, 300));
   }
-  throw new Error("WhatsApp is reconnecting. Please try again in a moment.");
+  throw new Error(
+    st.lastError || "WhatsApp is reconnecting. Please click 'Click to retry' at top and try again."
+  );
 }
 
 export async function sendWhatsAppText(

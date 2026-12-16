@@ -806,29 +806,6 @@ export default function WhatsAppWorkspace() {
                               </span>
                             )}
                             <div className="hidden group-hover:flex items-center gap-0.5 ml-1">
-                              {["👍", "❤️", "😂", "😮", "🙏"].map((emoji) => (
-                                <button
-                                  key={emoji}
-                                  type="button"
-                                  title={`React ${emoji}`}
-                                  onClick={async () => {
-                                    await fetch("/api/whatsapp", {
-                                      method: "POST",
-                                      headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({
-                                        action: "react",
-                                        jid: msg.jid,
-                                        messageId: msg.id,
-                                        emoji,
-                                      }),
-                                    });
-                                    void fetchState(msg.jid);
-                                  }}
-                                  className="px-0.5 text-[11px] rounded hover:bg-black/10 cursor-pointer"
-                                >
-                                  {emoji}
-                                </button>
-                              ))}
                               <button
                                 type="button"
                                 title="Reply"

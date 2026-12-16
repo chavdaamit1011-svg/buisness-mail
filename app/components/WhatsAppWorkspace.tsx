@@ -565,8 +565,27 @@ export default function WhatsAppWorkspace() {
 
             <div className="flex-1 overflow-y-auto divide-y divide-[#f2f3ef]">
               {filteredChats.length === 0 ? (
-                <div className="p-6 text-center text-xs text-[#5a655e]">
-                  No chats yet. Send a message or wait for incoming chats to sync.
+                <div className="p-6 text-center text-xs text-[#5a655e] space-y-2.5">
+                  <p>
+                    No chats synced yet. New messages will appear here automatically, or click below to re-sync full chat history.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch("/api/whatsapp", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "logout" }),
+                      });
+                      setActiveJid(null);
+                      setMessages([]);
+                      setChats([]);
+                      void triggerConnect();
+                    }}
+                    className="px-3.5 py-1.5 rounded-full bg-[#128C7E] text-white text-[11px] font-medium cursor-pointer"
+                  >
+                    Re-sync Full Chat History
+                  </button>
                 </div>
               ) : (
                 filteredChats.map((chat) => {

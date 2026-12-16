@@ -78,6 +78,58 @@ function getAuthDir(userEmail: string): string {
   return dir;
 }
 
+const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function getStorePath(userEmail: string): string {
+  return path.join(getAuthDir(userEmail), "store.json");
+}
+
+function loadStoreFromDisk(userEmail: string, st: WaClientState) {
+  try {
+    const file = getStorePath(userEmail);
+    if (!fs.existsSync(file)) return;
+    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      chats?: Array<[string, WaChatItem]>;
+      contacts?: Array<[string, string]>;
+      lidToPn?: Array<[string, string]>;
+      profilePics?: Array<[string, string | null]>;
+      messages?: Array<[string, WaMessageItem[]]>;
+    };
+    if (Array.isArray(raw.chats)) st.chats = new Map(raw.chats);
+    if (Array.isArray(raw.contacts)) st.contacts = new Map(raw.contacts);
+    if (Array.isArray(raw.lidToPn)) st.lidToPn = new Map(raw.lidToPn);
+    if (Array.isArray(raw.profilePics)) st.profilePics = new Map(raw.profilePics);
+    if (Array.isArray(raw.messages)) st.messages = new Map(raw.messages);
+  } catch {
+    // ignore corrupt store
+  }
+}
+
+function scheduleSaveStore(userEmail: string, st: WaClientState) {
+  const key = userEmail.toLowerCase();
+  if (saveTimers.has(key)) return;
+  const timer = setTimeout(() => {
+    saveTimers.delete(key);
+    try {
+      const trimmedMsgs: Array<[string, WaMessageItem[]]> = [];
+      for (const [jid, list] of st.messages.entries()) {
+        trimmedMsgs.push([jid, list.slice(-50)]);
+      }
+      const payload = {
+        chats: Array.from(st.chats.entries()),
+        contacts: Array.from(st.contacts.entries()),
+        lidToPn: Array.from(st.lidToPn.entries()),
+        profilePics: Array.from(st.profilePics.entries()),
+        messages: trimmedMsgs,
+      };
+      fs.writeFileSync(getStorePath(userEmail), JSON.stringify(payload), "utf8");
+    } catch {
+      // ignore disk write error
+    }
+  }, 2000);
+  saveTimers.set(key, timer);
+}
+
 function getOrCreateState(userEmail: string): WaClientState {
   const key = userEmail.toLowerCase();
   let st = clientsMap.get(key);
@@ -99,6 +151,7 @@ function getOrCreateState(userEmail: string): WaClientState {
       rawMessages: new Map(),
       mediaCache: new Map(),
     };
+    loadStoreFromDisk(userEmail, st);
     clientsMap.set(key, st);
   } else {
     if (!st.chats) st.chats = new Map();
@@ -631,6 +684,7 @@ export async function connectWhatsApp(
     for (const m of messages) {
       recordIncomingMessage(st, m);
     }
+    scheduleSaveStore(userEmail, st);
   });
 
   sock.ev.on("chats.upsert", (chats) => {
@@ -661,6 +715,7 @@ export async function connectWhatsApp(
         void fetchAvatar(jid);
       }
     }
+    scheduleSaveStore(userEmail, st);
   });
 
   sock.ev.on("messages.update", (updates) => {
@@ -694,6 +749,7 @@ export async function connectWhatsApp(
         Boolean(r.reaction?.key?.fromMe)
       );
     }
+    scheduleSaveStore(userEmail, st);
   });
 }
 

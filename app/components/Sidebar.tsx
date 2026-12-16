@@ -232,13 +232,12 @@ export default function Sidebar({
 
   return (
     <motion.aside
-      layout
-      transition={springTransition}
+      initial={false}
+      animate={{ width: collapsed ? 72 : 244 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
       className={`relative h-full flex flex-col justify-between shrink-0 transition-colors ${
         hasWallpaper ? "bg-transparent" : "bg-[#f8f8f6]"
-      } ${
-        collapsed ? "w-[74px] px-2" : "w-[244px] px-3"
-      } py-2`}
+      } ${collapsed ? "px-2" : "px-3"} py-2`}
     >
       {onToggleCollapse && (
         <button
@@ -246,16 +245,16 @@ export default function Sidebar({
           onClick={onToggleCollapse}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="absolute -right-2.5 top-3.5 z-30 w-7 h-7 rounded-full bg-white/95 backdrop-blur-sm border border-[#2a7de1]/25 text-[#2a7de1] shadow-sm hover:bg-[#2a7de1] hover:text-white hover:border-[#2a7de1] hover:shadow-md flex items-center justify-center transition-all cursor-pointer"
+          className="absolute -right-3 top-4 z-30 w-6 h-6 rounded-full bg-white border border-[#e5e7e2] shadow-md flex items-center justify-center text-[#5a655e] hover:text-[#181c1a] hover:shadow-lg transition-all cursor-pointer"
         >
           {collapsed ? (
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-3.5 h-3.5" />
           ) : (
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-3.5 h-3.5" />
           )}
         </button>
       )}
-      <div className="flex flex-col gap-2 min-h-0 flex-1">
+      <div className="flex flex-col gap-2 min-h-0 flex-1 overflow-hidden">
         {/* Compose Button */}
         <div className="pt-0.5 shrink-0">
           <Tooltip
@@ -266,7 +265,7 @@ export default function Sidebar({
             <motion.button
               {...hoverLiftProps}
               onClick={onCompose}
-              className={`flex items-center justify-center gap-2.5 bg-[#2a7de1] hover:bg-[#1e64c2] text-white font-medium shadow-sm hover:shadow-md transition-colors cursor-pointer ${
+              className={`flex items-center justify-center gap-2.5 bg-[#2a7de1] hover:bg-[#1e64c2] text-white font-medium shadow-sm hover:shadow-md transition-all cursor-pointer whitespace-nowrap overflow-hidden ${
                 collapsed
                   ? "w-10 h-10 rounded-xl mx-auto"
                   : "h-10 px-4 rounded-2xl w-full sm:w-auto"

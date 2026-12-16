@@ -49,6 +49,10 @@ export default function WhatsAppWorkspace() {
     "disconnected" | "connecting" | "qr" | "connected"
   >("disconnected");
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const [linkMode, setLinkMode] = useState<"qr" | "code">("qr");
+  const [pairingPhone, setPairingPhone] = useState("");
+  const [requestingCode, setRequestingCode] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
   const [pushName, setPushName] = useState<string | null>(null);
   const [chats, setChats] = useState<WaChatItem[]>([]);
@@ -76,6 +80,8 @@ export default function WhatsAppWorkspace() {
     if (!data?.ok) return;
     setStatus(data.status || "disconnected");
     setQrDataUrl(data.qrDataUrl || null);
+    if (data.pairingCode) setPairingCode(data.pairingCode);
+    if (data.lastError) setError(data.lastError);
     setPhoneNumber(data.phoneNumber || null);
     setPushName(data.pushName || null);
     if (Array.isArray(data.chats)) {
@@ -326,39 +332,140 @@ export default function WhatsAppWorkspace() {
                 Link WhatsApp to OneBox
               </h1>
               <p className="text-xs text-[#5a655e]">
-                Open WhatsApp on your phone → <strong>Linked Devices</strong> →{" "}
-                <strong>Link a Device</strong> and scan this QR code.
+                {linkMode === "qr"
+                  ? "Open WhatsApp on your phone → Linked Devices → Link a Device and scan this QR code."
+                  : "Open WhatsApp → Linked Devices → Link a Device → Link with phone number instead."}
               </p>
             </div>
 
-            <div className="flex items-center justify-center min-h-[260px] rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] p-4">
-              {qrDataUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={qrDataUrl}
-                  alt="WhatsApp Link QR Code"
-                  className="w-60 h-60 rounded-xl bg-white p-2 shadow-xs"
-                />
-              ) : (
-                <div className="flex flex-col items-center gap-2 text-xs text-[#5a655e]">
-                  <RefreshCw className="w-6 h-6 animate-spin text-[#128C7E]" />
-                  <span>
-                    {status === "connecting"
-                      ? "Generating WhatsApp QR code..."
-                      : "Waiting for WhatsApp session..."}
-                  </span>
-                </div>
-              )}
+            <div className="inline-flex p-1 rounded-full bg-[#f2f3ef] border border-[#e5e7e2] text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => {
+                  setLinkMode("qr");
+                  setError("");
+                }}
+                className={`px-4 py-1.5 rounded-full transition-colors cursor-pointer ${
+                  linkMode === "qr"
+                    ? "bg-white text-[#181c1a] shadow-xs"
+                    : "text-[#5a655e] hover:text-[#181c1a]"
+                }`}
+              >
+                Scan QR Code
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLinkMode("code");
+                  setError("");
+                }}
+                className={`px-4 py-1.5 rounded-full transition-colors cursor-pointer ${
+                  linkMode === "code"
+                    ? "bg-white text-[#181c1a] shadow-xs"
+                    : "text-[#5a655e] hover:text-[#181c1a]"
+                }`}
+              >
+                Enter Pairing Code
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void triggerConnect()}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#128C7E] hover:bg-[#0e7266] text-white text-xs font-medium cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Refresh QR Code</span>
-            </button>
+            {linkMode === "qr" ? (
+              <>
+                <div className="flex items-center justify-center min-h-[260px] rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] p-4">
+                  {qrDataUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={qrDataUrl}
+                      alt="WhatsApp Link QR Code"
+                      className="w-60 h-60 rounded-xl bg-white p-2 shadow-xs"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center gap-2 text-xs text-[#5a655e]">
+                      <RefreshCw className="w-6 h-6 animate-spin text-[#128C7E]" />
+                      <span>
+                        {status === "connecting"
+                          ? "Generating WhatsApp QR code..."
+                          : "Waiting for WhatsApp session..."}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void triggerConnect()}
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#128C7E] hover:bg-[#0e7266] text-white text-xs font-medium cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Refresh QR Code</span>
+                </button>
+              </>
+            ) : (
+              <div className="space-y-4">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setError("");
+                    setPairingCode(null);
+                    setRequestingCode(true);
+                    try {
+                      const res = await fetch("/api/whatsapp", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          action: "request_pairing_code",
+                          phone: pairingPhone.trim(),
+                        }),
+                      });
+                      const data = await res.json();
+                      if (!res.ok || !data?.ok) {
+                        throw new Error(data?.error || "Failed to generate code");
+                      }
+                      if (data.pairingCode) {
+                        setPairingCode(data.pairingCode);
+                      } else if (data.lastError) {
+                        setError(data.lastError);
+                      }
+                    } catch (err) {
+                      setError(
+                        err instanceof Error ? err.message : "Failed to generate code"
+                      );
+                    } finally {
+                      setRequestingCode(false);
+                    }
+                  }}
+                  className="space-y-3"
+                >
+                  <input
+                    type="text"
+                    value={pairingPhone}
+                    onChange={(e) => setPairingPhone(e.target.value)}
+                    placeholder="Phone with country code (e.g. 919876543210)"
+                    className="w-full px-4 py-2.5 rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] text-xs text-[#181c1a] focus:bg-white focus:border-[#128C7E] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={requestingCode || !pairingPhone.trim()}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#128C7E] hover:bg-[#0e7266] disabled:opacity-50 text-white text-xs font-medium cursor-pointer"
+                  >
+                    {requestingCode ? "Generating Code..." : "Generate 8-Digit Pairing Code"}
+                  </button>
+                </form>
+
+                {pairingCode && (
+                  <div className="p-4 rounded-2xl bg-[#25D366]/10 border border-[#25D366]/30 space-y-1.5">
+                    <p className="text-[11px] font-medium text-[#128C7E]">
+                      Enter this code in WhatsApp → Linked Devices:
+                    </p>
+                    <p className="text-2xl font-mono font-bold tracking-widest text-[#181c1a] select-all">
+                      {pairingCode.length === 8
+                        ? `${pairingCode.slice(0, 4)}-${pairingCode.slice(4)}`
+                        : pairingCode}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       ) : (

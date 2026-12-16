@@ -37,6 +37,7 @@ export interface WaMessageItem {
 interface WaClientState {
   status: "disconnected" | "connecting" | "qr" | "connected";
   qrDataUrl: string | null;
+  pairingCode: string | null;
   phoneNumber: string | null;
   pushName: string | null;
   lastError: string | null;
@@ -71,6 +72,7 @@ function getOrCreateState(userEmail: string): WaClientState {
     st = {
       status: "disconnected",
       qrDataUrl: null,
+      pairingCode: null,
       phoneNumber: null,
       pushName: null,
       lastError: null,
@@ -202,17 +204,41 @@ function recordIncomingMessage(
   });
 }
 
-export async function connectWhatsApp(userEmail: string): Promise<void> {
+export async function connectWhatsApp(
+  userEmail: string,
+  pairingPhone?: string
+): Promise<void> {
   const st = getOrCreateState(userEmail);
+  const cleanPhone = pairingPhone ? pairingPhone.replace(/[^0-9]/g, "") : "";
+  if (cleanPhone && cleanPhone.length < 8) {
+    throw new Error("Enter a valid phone number with country code (e.g. 919876543210).");
+  }
+
+  if (cleanPhone && st.socket && st.status !== "connected") {
+    try {
+      st.socket.end(undefined);
+    } catch {
+      // ignore
+    }
+    st.socket = null;
+    st.status = "disconnected";
+  }
+
   if (st.socket && (st.status === "connecting" || st.status === "connected" || st.status === "qr")) {
     return;
+  }
+
+  const authDir = getAuthDir(userEmail);
+  if (cleanPhone) {
+    fs.rmSync(authDir, { recursive: true, force: true });
+    fs.mkdirSync(authDir, { recursive: true });
   }
 
   st.status = "connecting";
   st.lastError = null;
   st.qrDataUrl = null;
+  st.pairingCode = null;
 
-  const authDir = getAuthDir(userEmail);
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const { state, saveCreds } = await useMultiFileAuthState(authDir);
   const { version } = await fetchLatestBaileysVersion().catch(() => ({
@@ -224,23 +250,37 @@ export async function connectWhatsApp(userEmail: string): Promise<void> {
     auth: state,
     logger: pino({ level: "silent" }) as unknown as Parameters<typeof makeWASocket>[0]["logger"],
     printQRInTerminal: false,
-    browser: ["OneBox Mail", "Chrome", "1.0.0"],
+    browser: ["Chrome (Linux)", "", ""],
     syncFullHistory: false,
   });
 
   st.socket = sock;
+  let pairingRequested = false;
 
   sock.ev.on("creds.update", saveCreds);
 
   sock.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
-      st.status = "qr";
-      st.qrDataUrl = await QRCode.toDataURL(qr, { width: 260, margin: 1 });
+      if (cleanPhone && !pairingRequested && !state.creds.registered) {
+        pairingRequested = true;
+        try {
+          const code = await sock.requestPairingCode(cleanPhone);
+          st.pairingCode = code;
+          st.status = "qr";
+        } catch (err) {
+          st.lastError =
+            err instanceof Error ? err.message : "Failed to generate pairing code";
+        }
+      } else {
+        st.status = "qr";
+        st.qrDataUrl = await QRCode.toDataURL(qr, { width: 260, margin: 1 });
+      }
     }
     if (connection === "open") {
       st.status = "connected";
       st.qrDataUrl = null;
+      st.pairingCode = null;
       st.lastError = null;
       st.phoneNumber = sock.user?.id?.split(":")[0] || null;
       st.pushName = sock.user?.name || null;
@@ -327,6 +367,7 @@ export async function disconnectWhatsApp(
   }
   st.status = "disconnected";
   st.qrDataUrl = null;
+  st.pairingCode = null;
   if (logout) {
     st.phoneNumber = null;
     st.pushName = null;
@@ -345,6 +386,7 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
   return {
     status: st.status,
     qrDataUrl: st.qrDataUrl,
+    pairingCode: st.pairingCode,
     phoneNumber: st.phoneNumber,
     pushName: st.pushName,
     lastError: st.lastError,

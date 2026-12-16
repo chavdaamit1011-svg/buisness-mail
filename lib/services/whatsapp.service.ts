@@ -3,6 +3,7 @@ import path from "node:path";
 import pino from "pino";
 import QRCode from "qrcode";
 import makeWASocket, {
+  Browsers,
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
@@ -248,9 +249,9 @@ export async function connectWhatsApp(
   const sock = makeWASocket({
     version,
     auth: state,
-    logger: pino({ level: "silent" }) as unknown as Parameters<typeof makeWASocket>[0]["logger"],
+    logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
     printQRInTerminal: false,
-    browser: ["Chrome (Linux)", "", ""],
+    browser: Browsers.ubuntu("Chrome"),
     syncFullHistory: false,
   });
 
@@ -265,6 +266,8 @@ export async function connectWhatsApp(
       if (cleanPhone && !pairingRequested && !state.creds.registered) {
         pairingRequested = true;
         try {
+          // Small delay ensures Noise handshake is fully ready for pairing code
+          await new Promise((r) => setTimeout(r, 1200));
           const code = await sock.requestPairingCode(cleanPhone);
           st.pairingCode = code;
           st.status = "qr";
@@ -272,7 +275,7 @@ export async function connectWhatsApp(
           st.lastError =
             err instanceof Error ? err.message : "Failed to generate pairing code";
         }
-      } else {
+      } else if (!cleanPhone) {
         st.status = "qr";
         st.qrDataUrl = await QRCode.toDataURL(qr, { width: 260, margin: 1 });
       }
@@ -289,19 +292,23 @@ export async function connectWhatsApp(
         lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
       )?.output?.statusCode;
       const loggedOut = code === DisconnectReason.loggedOut;
+      const restartRequired = code === DisconnectReason.restartRequired;
       st.socket = null;
       if (loggedOut) {
         st.status = "disconnected";
         st.qrDataUrl = null;
+        st.pairingCode = null;
         st.phoneNumber = null;
         st.pushName = null;
         fs.rmSync(authDir, { recursive: true, force: true });
-      } else {
+      } else if (restartRequired || !st.pairingCode) {
         st.status = "disconnected";
-        // Auto-reconnect on transient socket drop
+        // Reconnect preserving creds (required after 515 pairing handshake)
         setTimeout(() => {
           void connectWhatsApp(userEmail);
-        }, 2000);
+        }, 1000);
+      } else {
+        st.status = "disconnected";
       }
     }
   });

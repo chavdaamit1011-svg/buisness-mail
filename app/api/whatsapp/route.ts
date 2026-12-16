@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
       const phone = String(body?.phone || "");
       await connectWhatsApp(session.email, phone);
       // Wait briefly for Baileys to emit the pairing code
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 30; i++) {
         const st = getWhatsAppState(session.email);
         if (st.pairingCode || st.status === "connected" || st.lastError) {
           return NextResponse.json({ ok: true, ...st });

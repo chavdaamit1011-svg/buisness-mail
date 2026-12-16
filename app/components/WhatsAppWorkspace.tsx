@@ -11,6 +11,7 @@ import {
   LogOut,
   MessageSquarePlus,
   Paperclip,
+  Pin,
   QrCode,
   RefreshCw,
   Reply,
@@ -30,6 +31,7 @@ interface WaChatItem {
   lastMessageText: string;
   lastMessageAt: number;
   isGroup: boolean;
+  isPinned?: boolean;
 }
 
 interface WaMessageItem {
@@ -564,15 +566,14 @@ export default function WhatsAppWorkspace() {
                 filteredChats.map((chat) => {
                   const isActive = chat.jid === activeJid;
                   return (
-                    <button
+                    <div
                       key={chat.jid}
-                      type="button"
                       onClick={() => {
                         setActiveJid(chat.jid);
                         setReplyingTo(null);
                         void fetchState(chat.jid);
                       }}
-                      className={`w-full px-3.5 py-3 flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                      className={`group w-full px-3.5 py-3 flex items-center gap-3 text-left transition-colors cursor-pointer ${
                         isActive ? "bg-[#25D366]/10" : "hover:bg-[#f8f8f6]"
                       }`}
                     >
@@ -593,20 +594,50 @@ export default function WhatsAppWorkspace() {
                           <span className="text-xs font-semibold text-[#181c1a] truncate">
                             {chat.name}
                           </span>
-                          {chat.lastMessageAt > 0 && (
-                            <span className="text-[10px] text-[#5a655e] shrink-0">
-                              {new Date(chat.lastMessageAt).toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {chat.lastMessageAt > 0 && (
+                              <span className="text-[10px] text-[#5a655e]">
+                                {new Date(chat.lastMessageAt).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              title={chat.isPinned ? "Unpin chat" : "Pin chat"}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                await fetch("/api/whatsapp", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    action: "pin_chat",
+                                    jid: chat.jid,
+                                    pin: !chat.isPinned,
+                                  }),
+                                });
+                                void fetchState(activeJid);
+                              }}
+                              className={`p-1 rounded-full transition-opacity cursor-pointer ${
+                                chat.isPinned
+                                  ? "text-[#128C7E] opacity-100"
+                                  : "text-[#5a655e] opacity-0 group-hover:opacity-100 hover:bg-[#e5e7e2]"
+                              }`}
+                            >
+                              <Pin
+                                className={`w-3 h-3 ${
+                                  chat.isPinned ? "fill-[#128C7E]" : ""
+                                }`}
+                              />
+                            </button>
+                          </div>
                         </div>
                         <p className="text-[11px] text-[#5a655e] truncate mt-0.5">
                           {chat.lastMessageText || "Tap to view messages"}
                         </p>
                       </div>
-                    </button>
+                    </div>
                   );
                 })
               )}

@@ -21,6 +21,7 @@ export interface WaChatItem {
   lastMessageText: string;
   lastMessageAt: number;
   isGroup: boolean;
+  isPinned?: boolean;
 }
 
 export interface WaMessageItem {
@@ -553,6 +554,7 @@ export async function connectWhatsApp(
         lastMessageText: prev?.lastMessageText || "",
         lastMessageAt: Math.max(prev?.lastMessageAt || 0, ts),
         isGroup: c.id.endsWith("@g.us"),
+        isPinned: Boolean(c.pinned) || prev?.isPinned,
       });
       void fetchAvatar(c.id);
     }
@@ -575,6 +577,7 @@ export async function connectWhatsApp(
         lastMessageText: prev?.lastMessageText || "",
         lastMessageAt: Math.max(prev?.lastMessageAt || 0, ts),
         isGroup: c.id.endsWith("@g.us"),
+        isPinned: c.pinned !== undefined ? Boolean(c.pinned) : prev?.isPinned,
       });
       void fetchAvatar(c.id);
     }
@@ -710,7 +713,11 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
         avatarUrl: st.profilePics?.get(c.jid) ?? c.avatarUrl ?? null,
       };
     })
-    .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+    .sort((a, b) => {
+      const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned));
+      if (pinDiff !== 0) return pinDiff;
+      return b.lastMessageAt - a.lastMessageAt;
+    });
   return {
     status: st.status,
     qrDataUrl: st.qrDataUrl,
@@ -880,4 +887,19 @@ export function startNewWhatsAppChat(userEmail: string, phoneInput: string): WaC
   };
   st.chats.set(jid, chat);
   return chat;
+}
+
+export async function togglePinWhatsAppChat(
+  userEmail: string,
+  jid: string,
+  pin: boolean
+): Promise<void> {
+  const st = getOrCreateState(userEmail);
+  const existing = st.chats.get(jid);
+  if (existing) {
+    st.chats.set(jid, { ...existing, isPinned: pin });
+  }
+  if (st.socket && st.status === "connected") {
+    await st.socket.chatModify({ pin }, jid).catch(() => null);
+  }
 }

@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   Download,
   FileText,
@@ -32,6 +34,7 @@ interface WaChatItem {
   lastMessageAt: number;
   isGroup: boolean;
   isPinned?: boolean;
+  isArchived?: boolean;
 }
 
 interface WaMessageItem {
@@ -68,6 +71,7 @@ export default function WhatsAppWorkspace() {
   const [activeJid, setActiveJid] = useState<string | null>(null);
   const [messages, setMessages] = useState<WaMessageItem[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [chatTab, setChatTab] = useState<"all" | "archived">("all");
   const [messageText, setMessageText] = useState("");
   const [replyingTo, setReplyingTo] = useState<WaMessageItem | null>(null);
   const [forwardingMsg, setForwardingMsg] = useState<WaMessageItem | null>(null);
@@ -163,16 +167,24 @@ export default function WhatsAppWorkspace() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, activeJid]);
 
+  const archivedCount = useMemo(
+    () => chats.filter((c) => Boolean(c.isArchived)).length,
+    [chats]
+  );
+
   const filteredChats = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return chats;
-    return chats.filter(
-      (c) =>
+    return chats.filter((c) => {
+      if (chatTab === "archived" && !c.isArchived) return false;
+      if (chatTab === "all" && c.isArchived) return false;
+      if (!q) return true;
+      return (
         c.name.toLowerCase().includes(q) ||
         c.jid.toLowerCase().includes(q) ||
         c.lastMessageText.toLowerCase().includes(q)
-    );
-  }, [chats, searchQuery]);
+      );
+    });
+  }, [chats, searchQuery, chatTab]);
 
   const activeChat = useMemo(
     () => chats.find((c) => c.jid === activeJid) || null,
@@ -566,6 +578,32 @@ export default function WhatsAppWorkspace() {
                   className="w-full bg-transparent text-xs text-[#181c1a] focus:outline-none"
                 />
               </div>
+
+              <div className="flex items-center gap-1.5 text-[11px] font-medium">
+                <button
+                  type="button"
+                  onClick={() => setChatTab("all")}
+                  className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${
+                    chatTab === "all"
+                      ? "bg-[#25D366]/15 text-[#128C7E]"
+                      : "bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a]"
+                  }`}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChatTab("archived")}
+                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-full transition-colors cursor-pointer ${
+                    chatTab === "archived"
+                      ? "bg-[#25D366]/15 text-[#128C7E]"
+                      : "bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a]"
+                  }`}
+                >
+                  <Archive className="w-3 h-3" />
+                  <span>Archived{archivedCount > 0 ? ` (${archivedCount})` : ""}</span>
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y divide-[#f2f3ef]">
@@ -633,6 +671,30 @@ export default function WhatsAppWorkspace() {
                                 })}
                               </span>
                             )}
+                            <button
+                              type="button"
+                              title={chat.isArchived ? "Unarchive chat" : "Archive chat"}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                await fetch("/api/whatsapp", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    action: "archive_chat",
+                                    jid: chat.jid,
+                                    archive: !chat.isArchived,
+                                  }),
+                                });
+                                void fetchState(activeJid);
+                              }}
+                              className="p-1 rounded-full text-[#5a655e] opacity-0 group-hover:opacity-100 hover:bg-[#e5e7e2] transition-opacity cursor-pointer"
+                            >
+                              {chat.isArchived ? (
+                                <ArchiveRestore className="w-3 h-3" />
+                              ) : (
+                                <Archive className="w-3 h-3" />
+                              )}
+                            </button>
                             <button
                               type="button"
                               title={chat.isPinned ? "Unpin chat" : "Pin chat"}

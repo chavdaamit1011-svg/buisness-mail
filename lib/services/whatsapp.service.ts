@@ -22,6 +22,7 @@ export interface WaChatItem {
   lastMessageAt: number;
   isGroup: boolean;
   isPinned?: boolean;
+  isArchived?: boolean;
 }
 
 export interface WaMessageItem {
@@ -681,6 +682,7 @@ export async function connectWhatsApp(
         lastMessageAt: Math.max(prev?.lastMessageAt || 0, ts),
         isGroup: c.id.endsWith("@g.us"),
         isPinned: Boolean(c.pinned) || prev?.isPinned,
+        isArchived: Boolean(c.archived) || prev?.isArchived,
       });
       void fetchAvatar(c.id);
     }
@@ -705,6 +707,7 @@ export async function connectWhatsApp(
         lastMessageAt: Math.max(prev?.lastMessageAt || 0, ts),
         isGroup: c.id.endsWith("@g.us"),
         isPinned: c.pinned !== undefined ? Boolean(c.pinned) : prev?.isPinned,
+        isArchived: c.archived !== undefined ? Boolean(c.archived) : prev?.isArchived,
       });
       void fetchAvatar(c.id);
     }
@@ -1039,4 +1042,38 @@ export async function togglePinWhatsAppChat(
   if (st.socket && st.status === "connected") {
     await st.socket.chatModify({ pin }, jid).catch(() => null);
   }
+  scheduleSaveStore(userEmail, st);
+}
+
+export async function toggleArchiveWhatsAppChat(
+  userEmail: string,
+  jid: string,
+  archive: boolean
+): Promise<void> {
+  const st = getOrCreateState(userEmail);
+  const existing = st.chats.get(jid);
+  if (existing) {
+    st.chats.set(jid, {
+      ...existing,
+      isArchived: archive,
+      isPinned: archive ? false : existing.isPinned,
+    });
+  }
+  if (st.socket && st.status === "connected") {
+    const msgs = st.messages.get(jid) || [];
+    const last = msgs[msgs.length - 1];
+    const raw = last ? st.rawMessages.get(`${jid}::${last.id}`) : undefined;
+    await st.socket
+      .chatModify(
+        {
+          archive,
+          lastMessages: raw?.key
+            ? [{ key: raw.key, messageTimestamp: raw.messageTimestamp }]
+            : [{ key: { remoteJid: jid, id: last?.id || "" }, messageTimestamp: Math.floor((last?.timestamp || Date.now()) / 1000) }],
+        },
+        jid
+      )
+      .catch(() => null);
+  }
+  scheduleSaveStore(userEmail, st);
 }

@@ -11,6 +11,7 @@ import {
   sendWhatsAppReaction,
   sendWhatsAppText,
   startNewWhatsAppChat,
+  toggleArchiveWhatsAppChat,
   togglePinWhatsAppChat,
 } from "@/lib/services/whatsapp.service";
 
@@ -157,6 +158,19 @@ export async function POST(req: NextRequest) {
         );
       }
       await togglePinWhatsAppChat(session.email, jid, pin);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
+    }
+
+    if (action === "archive_chat") {
+      const jid = String(body?.jid || "");
+      const archive = Boolean(body?.archive);
+      if (!jid) {
+        return NextResponse.json(
+          { ok: false, error: "Chat JID is required." },
+          { status: 400 }
+        );
+      }
+      await toggleArchiveWhatsAppChat(session.email, jid, archive);
       return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
     }
 

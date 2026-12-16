@@ -11,6 +11,7 @@ const VALID_FOLDERS: FolderId[] = [
   "drafts",
   "important",
   "scheduled",
+  "archive",
   "all",
   "spam",
   "trash",

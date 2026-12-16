@@ -169,6 +169,28 @@ async function resolveFolderPath(
   if (lower === "inbox" || lower === "starred") return "INBOX";
 
   const list = await client.list();
+  if (lower === "archive") {
+    const archiveBox = list.find((box) => {
+      const path = box.path.toLowerCase();
+      const name = box.name.toLowerCase();
+      return (
+        box.flags?.has("\\Archive") ||
+        name === "archive" ||
+        path === "archive"
+      );
+    });
+    if (archiveBox) return archiveBox.path;
+    const allMailFallback = list.find((box) => {
+      const path = box.path.toLowerCase();
+      const name = box.name.toLowerCase();
+      return (
+        box.flags?.has("\\All") ||
+        name === "all mail" ||
+        path === "[gmail]/all mail"
+      );
+    });
+    return allMailFallback?.path || null;
+  }
   if (lower === "all-mail" || lower === "all" || lower === "all-inboxes") {
     const allMailbox = list.find((box) => {
       const path = box.path.toLowerCase();
@@ -498,7 +520,7 @@ export async function performImapAction(
       } else if (action === "trash" || action === "archive" || action === "spam") {
         const target = await resolveFolderPath(
           client,
-          action === "trash" ? "trash" : action === "spam" ? "spam" : "snoozed"
+          action === "trash" ? "trash" : action === "spam" ? "spam" : "archive"
         );
         if (target && target !== sourceBox) {
           await client.messageMove(uidRange, target, { uid: true });

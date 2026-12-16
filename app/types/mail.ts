@@ -7,6 +7,7 @@ export type FolderId =
   | "drafts"
   | "important"
   | "scheduled"
+  | "archive"
   | "all"
   | "spam"
   | "trash";

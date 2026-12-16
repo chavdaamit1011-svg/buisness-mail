@@ -10,6 +10,7 @@ import {
   Clock,
   Send,
   FileText,
+  Archive,
   AlertOctagon,
   Trash2,
   Pencil,
@@ -75,6 +76,7 @@ const MORE_FOLDERS: {
 }[] = [
   { id: "important", label: "Important", icon: Bookmark },
   { id: "scheduled", label: "Scheduled", icon: CalendarClock },
+  { id: "archive", label: "Archive", icon: Archive },
   { id: "all", label: "All Mail", icon: Mail },
   { id: "spam", label: "Spam", icon: AlertOctagon },
   { id: "trash", label: "Trash", icon: Trash2 },

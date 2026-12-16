@@ -232,7 +232,28 @@ export default function MailWorkspace({
   const [totalMessages, setTotalMessages] = useState(0);
   const [serverUnreadCounts, setServerUnreadCounts] = useState<Partial<Record<FolderId, number>>>({});
   const [blockedAddresses, setBlockedAddresses] = useState<BlockedAddressItem[]>([]);
-  const [hiddenFolders, setHiddenFolders] = useState<FolderId[]>([]);
+  const [hiddenFolders, setHiddenFolders] = useState<FolderId[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("onebox_hidden_folders");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) return parsed as FolderId[];
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return ["archive"];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("onebox_hidden_folders", JSON.stringify(hiddenFolders));
+    } catch {
+      // ignore
+    }
+  }, [hiddenFolders]);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
   const [loggedInRole, setLoggedInRole] = useState<"admin" | "owner" | "user" | null>(null);
   const [accounts, setAccounts] = useState<{
@@ -725,6 +746,7 @@ export default function MailWorkspace({
       drafts: 0,
       important: 0,
       scheduled: 0,
+      archive: 0,
       all: 0,
       spam: 0,
       trash: 0,
@@ -762,6 +784,8 @@ export default function MailWorkspace({
         if (!m.isImportant || m.folder === "trash") return false;
       } else if (activeFolder === "all") {
         if (m.folder === "trash" || m.folder === "spam") return false;
+      } else if (activeFolder === "all-inboxes") {
+        if (m.folder !== "all-inboxes" && m.folder !== "archive") return false;
       } else {
         if (m.folder !== activeFolder) return false;
         if (activeFolder === "inbox" && !q && m.category !== activeCategory) {
@@ -919,10 +943,10 @@ export default function MailWorkspace({
 
   const handleArchiveEmails = (ids: string[]) => {
     setEmails((prev) =>
-      prev.map((m) => (ids.includes(m.id) ? { ...m, folder: "snoozed" } : m))
+      prev.map((m) => (ids.includes(m.id) ? { ...m, folder: "archive" } : m))
     );
     setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
-    if (activeEmailId && ids.includes(activeEmailId)) {
+    if (activeFolder !== "all-inboxes" && activeEmailId && ids.includes(activeEmailId)) {
       setActiveEmailId(null);
     }
     void runImapAction(activeFolder, ids, "archive");

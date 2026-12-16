@@ -164,6 +164,7 @@ const SYSTEM_LABELS: { id: FolderId; label: string }[] = [
   { id: "sent", label: "Sent" },
   { id: "scheduled", label: "Scheduled" },
   { id: "drafts", label: "Drafts" },
+  { id: "archive", label: "Archive" },
   { id: "all", label: "All Mail" },
   { id: "spam", label: "Spam" },
   { id: "trash", label: "Trash" },

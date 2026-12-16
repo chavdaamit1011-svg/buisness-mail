@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Menu,
   Search,
   SlidersHorizontal,
   Settings,
@@ -25,8 +24,8 @@ import Tooltip from "./ui/Tooltip";
 import { hoverScaleProps, modalVariants, springTransition } from "../../lib/motion";
 
 interface TopBarProps {
-  sidebarCollapsed: boolean;
-  onToggleSidebar: () => void;
+  sidebarCollapsed?: boolean;
+  onToggleSidebar?: () => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onlyUnread: boolean;
@@ -53,7 +52,6 @@ interface TopBarProps {
 }
 
 export default function TopBar({
-  onToggleSidebar,
   searchQuery,
   onSearchChange,
   onlyUnread,
@@ -177,24 +175,8 @@ export default function TopBar({
           : "bg-[#f8f8f6] border-b border-[#e5e7e2]/70"
       }`}
     >
-      {/* Left: Hamburger + OneBox Brand Logo */}
-      <div className="flex items-center gap-2 min-w-[200px]">
-        <Tooltip content="Main menu" side="bottom">
-          <motion.button
-            {...hoverScaleProps}
-            onClick={onToggleSidebar}
-            className={`p-2.5 rounded-full transition-colors cursor-pointer ${
-              hasWallpaper
-                ? lightText
-                  ? "hover:bg-white/15 text-white"
-                  : "hover:bg-black/10 text-[#181c1a]"
-                : "hover:bg-[#e5e7e2]/70 text-[#181c1a]"
-            }`}
-          >
-            <Menu className="w-5 h-5" />
-          </motion.button>
-        </Tooltip>
-
+      {/* Left: OneBox Brand Logo */}
+      <div className="flex items-center gap-2 min-w-[160px]">
         <div className="flex items-center gap-2.5 pl-1">
           <BrandLogo size="md" lightText={hasWallpaper && lightText} />
         </div>

@@ -1767,6 +1767,7 @@ export default function MailWorkspace({
       <div className="flex-1 flex min-h-0 px-2 sm:pr-4 pb-3.5 pt-1 gap-3">
         <Sidebar
           collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
           activeFolder={activeFolder}
           activeLabel={activeLabel}
           labels={labels}

@@ -24,6 +24,8 @@ import {
   CalendarClock,
   Mail,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Layers,
 } from "lucide-react";
@@ -33,6 +35,7 @@ import Tooltip from "./ui/Tooltip";
 
 interface SidebarProps {
   collapsed: boolean;
+  onToggleCollapse?: () => void;
   activeFolder: FolderId;
   activeLabel: string | null;
   labels: BusinessLabel[];
@@ -98,6 +101,7 @@ const LABEL_COLORS = [
 
 export default function Sidebar({
   collapsed,
+  onToggleCollapse,
   activeFolder,
   activeLabel,
   labels,
@@ -230,12 +234,27 @@ export default function Sidebar({
     <motion.aside
       layout
       transition={springTransition}
-      className={`h-full flex flex-col justify-between shrink-0 transition-colors ${
+      className={`relative h-full flex flex-col justify-between shrink-0 transition-colors ${
         hasWallpaper ? "bg-transparent" : "bg-[#f8f8f6]"
       } ${
         collapsed ? "w-[74px] px-2" : "w-[244px] px-3"
       } py-2`}
     >
+      {onToggleCollapse && (
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className="absolute -right-3 top-4 z-30 w-6 h-6 rounded-full bg-white border border-[#e5e7e2] shadow-md flex items-center justify-center text-[#5a655e] hover:text-[#181c1a] hover:shadow-lg transition-all cursor-pointer"
+        >
+          {collapsed ? (
+            <ChevronRight className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronLeft className="w-3.5 h-3.5" />
+          )}
+        </button>
+      )}
       <div className="flex flex-col gap-2 min-h-0 flex-1">
         {/* Compose Button */}
         <div className="pt-0.5 shrink-0">

@@ -30,6 +30,8 @@ export interface WaMessageItem {
   senderName: string;
   text: string;
   timestamp: number;
+  status?: number; // 0=pending, 1=sent, 2=delivered, 3/4=read
+  reactions?: string[];
   mediaType?: "image" | "document" | "video" | "audio";
   fileName?: string;
   mimeType?: string;
@@ -45,6 +47,7 @@ interface WaClientState {
   pushName: string | null;
   myAvatarUrl: string | null;
   lastError: string | null;
+  isConnecting?: boolean;
   socket: WASocket | null;
   chats: Map<string, WaChatItem>;
   contacts: Map<string, string>;
@@ -151,6 +154,13 @@ function extractMessageContent(msg: WAMessage): {
   if (m.protocolMessage && !m.protocolMessage.editedMessage) {
     return { text: "", hasMedia: false, skip: true };
   }
+  if (m.reactionMessage?.key?.id) {
+    return {
+      text: m.reactionMessage.text || "",
+      hasMedia: false,
+      skip: true,
+    };
+  }
 
   const contextInfo =
     m.extendedTextMessage?.contextInfo ||
@@ -239,6 +249,24 @@ function recordIncomingMessage(
   const id = msg.key?.id;
   if (!jid || !id || jid === "status@broadcast") return;
 
+  const unwrapped = unwrapInnerMessage(msg.message);
+  if (unwrapped?.reactionMessage?.key?.id) {
+    const targetId = unwrapped.reactionMessage.key.id;
+    const emoji = unwrapped.reactionMessage.text || "";
+    const list = st.messages.get(jid) || [];
+    const idx = list.findIndex((x) => x.id === targetId);
+    if (idx !== -1) {
+      const target = list[idx];
+      const nextReactions = emoji
+        ? Array.from(new Set([...(target.reactions || []), emoji]))
+        : target.reactions || [];
+      const updated = [...list];
+      updated[idx] = { ...target, reactions: nextReactions };
+      st.messages.set(jid, updated);
+    }
+    return;
+  }
+
   const parsed = extractMessageContent(msg);
   if (parsed.skip) return;
   const tsSec = Number(msg.messageTimestamp || Math.floor(Date.now() / 1000));
@@ -257,6 +285,7 @@ function recordIncomingMessage(
     senderName: msg.pushName || jid.split("@")[0],
     text: parsed.text,
     timestamp: tsMs,
+    status: typeof msg.status === "number" ? msg.status : msg.key?.fromMe ? 1 : undefined,
     mediaType: parsed.mediaType,
     fileName: parsed.fileName,
     mimeType: parsed.mimeType,
@@ -308,9 +337,11 @@ export async function connectWhatsApp(
     st.status = "disconnected";
   }
 
+  if (st.isConnecting) return;
   if (st.socket && (st.status === "connecting" || st.status === "connected" || st.status === "qr")) {
     return;
   }
+  st.isConnecting = true;
 
   const authDir = getAuthDir(userEmail);
   if (cleanPhone) {
@@ -359,6 +390,7 @@ export async function connectWhatsApp(
   };
 
   st.socket = sock;
+  st.isConnecting = false;
   let pairingRequested = false;
 
   sock.ev.on("creds.update", saveCreds);
@@ -517,6 +549,72 @@ export async function connectWhatsApp(
       }
     }
   });
+
+  sock.ev.on("messages.update", (updates) => {
+    for (const u of updates) {
+      const jid = u.key?.remoteJid;
+      const id = u.key?.id;
+      const nextStatus = u.update?.status;
+      if (!jid || !id || typeof nextStatus !== "number") continue;
+      const list = st.messages.get(jid);
+      if (!list) continue;
+      const idx = list.findIndex((x) => x.id === id);
+      if (idx !== -1) {
+        const updated = [...list];
+        updated[idx] = { ...updated[idx], status: nextStatus };
+        st.messages.set(jid, updated);
+      }
+    }
+  });
+
+  sock.ev.on("messages.reaction", (reactions) => {
+    for (const r of reactions) {
+      const jid = r.key?.remoteJid;
+      const targetId = r.key?.id;
+      const emoji = r.reaction?.text || "";
+      if (!jid || !targetId) continue;
+      const list = st.messages.get(jid);
+      if (!list) continue;
+      const idx = list.findIndex((x) => x.id === targetId);
+      if (idx !== -1) {
+        const updated = [...list];
+        const prev = updated[idx].reactions || [];
+        updated[idx] = {
+          ...updated[idx],
+          reactions: emoji ? Array.from(new Set([...prev, emoji])) : prev,
+        };
+        st.messages.set(jid, updated);
+      }
+    }
+  });
+}
+
+export async function sendWhatsAppReaction(
+  userEmail: string,
+  jid: string,
+  messageId: string,
+  emoji: string
+) {
+  const st = getOrCreateState(userEmail);
+  if (!st.socket || st.status !== "connected") {
+    throw new Error("WhatsApp is not connected.");
+  }
+  const raw = st.rawMessages.get(`${jid}::${messageId}`);
+  const key = raw?.key || { remoteJid: jid, id: messageId, fromMe: false };
+  await st.socket.sendMessage(jid, { react: { text: emoji, key } });
+  const list = st.messages.get(jid);
+  if (list) {
+    const idx = list.findIndex((x) => x.id === messageId);
+    if (idx !== -1) {
+      const updated = [...list];
+      const prev = updated[idx].reactions || [];
+      updated[idx] = {
+        ...updated[idx],
+        reactions: emoji ? Array.from(new Set([...prev, emoji])) : prev,
+      };
+      st.messages.set(jid, updated);
+    }
+  }
 }
 
 export function hasSavedWhatsAppSession(userEmail: string): boolean {
@@ -707,14 +805,18 @@ export async function downloadWhatsAppMedia(
     unwrapped?.imageMessage?.jpegThumbnail ||
     unwrapped?.videoMessage?.jpegThumbnail ||
     unwrapped?.documentMessage?.jpegThumbnail;
-  if (thumb && thumb.length > 0) {
-    const result = {
-      buffer: Buffer.from(thumb),
-      mimeType: "image/jpeg",
-      fileName: parsed.fileName || `whatsapp-${messageId}.jpg`,
-    };
-    st.mediaCache?.set(cacheKey, result);
-    return result;
+  if (thumb) {
+    const thumbBuf =
+      typeof thumb === "string" ? Buffer.from(thumb, "base64") : Buffer.from(thumb);
+    if (thumbBuf.length > 0) {
+      const result = {
+        buffer: thumbBuf,
+        mimeType: "image/jpeg",
+        fileName: parsed.fileName || `whatsapp-${messageId}.jpg`,
+      };
+      st.mediaCache?.set(cacheKey, result);
+      return result;
+    }
   }
 
   return null;

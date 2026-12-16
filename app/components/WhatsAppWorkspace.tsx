@@ -39,6 +39,8 @@ interface WaMessageItem {
   senderName: string;
   text: string;
   timestamp: number;
+  status?: number;
+  reactions?: string[];
   mediaType?: "image" | "document" | "video" | "audio";
   fileName?: string;
   mimeType?: string;
@@ -720,14 +722,68 @@ export default function WhatsAppWorkspace() {
                             </p>
                           )}
 
-                          <div className="flex items-center justify-end gap-2 mt-1">
+                          {msg.reactions && msg.reactions.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {msg.reactions.map((emoji, idx) => (
+                                <span
+                                  key={`${msg.id}-r-${idx}`}
+                                  className="px-1.5 py-0.5 rounded-full bg-white/90 border border-[#e5e7e2] text-[11px] shadow-2xs"
+                                >
+                                  {emoji}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-end gap-1.5 mt-1">
                             <span className="text-[10px] text-[#5a655e]">
                               {new Date(msg.timestamp).toLocaleTimeString([], {
                                 hour: "2-digit",
                                 minute: "2-digit",
                               })}
                             </span>
-                            <div className="hidden group-hover:flex items-center gap-1">
+                            {msg.fromMe && (
+                              <span
+                                title={
+                                  (msg.status ?? 1) >= 3
+                                    ? "Read"
+                                    : (msg.status ?? 1) === 2
+                                    ? "Delivered"
+                                    : "Sent"
+                                }
+                                className={`text-[11px] font-bold leading-none ${
+                                  (msg.status ?? 1) >= 3
+                                    ? "text-[#53bdeb]"
+                                    : "text-[#667781]"
+                                }`}
+                              >
+                                {(msg.status ?? 1) >= 2 ? "✓✓" : "✓"}
+                              </span>
+                            )}
+                            <div className="hidden group-hover:flex items-center gap-0.5 ml-1">
+                              {["👍", "❤️", "😂", "😮", "🙏"].map((emoji) => (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  title={`React ${emoji}`}
+                                  onClick={async () => {
+                                    await fetch("/api/whatsapp", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({
+                                        action: "react",
+                                        jid: msg.jid,
+                                        messageId: msg.id,
+                                        emoji,
+                                      }),
+                                    });
+                                    void fetchState(msg.jid);
+                                  }}
+                                  className="px-0.5 text-[11px] rounded hover:bg-black/10 cursor-pointer"
+                                >
+                                  {emoji}
+                                </button>
+                              ))}
                               <button
                                 type="button"
                                 title="Reply"

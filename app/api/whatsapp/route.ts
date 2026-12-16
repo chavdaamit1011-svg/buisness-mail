@@ -8,6 +8,7 @@ import {
   getWhatsAppState,
   hasSavedWhatsAppSession,
   sendWhatsAppMedia,
+  sendWhatsAppReaction,
   sendWhatsAppText,
   startNewWhatsAppChat,
 } from "@/lib/services/whatsapp.service";
@@ -128,6 +129,20 @@ export async function POST(req: NextRequest) {
         fileName,
         caption,
       });
+      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email, jid) });
+    }
+
+    if (action === "react") {
+      const jid = String(body?.jid || "");
+      const messageId = String(body?.messageId || "");
+      const emoji = String(body?.emoji || "");
+      if (!jid || !messageId) {
+        return NextResponse.json(
+          { ok: false, error: "Missing reaction parameters." },
+          { status: 400 }
+        );
+      }
+      await sendWhatsAppReaction(session.email, jid, messageId, emoji);
       return NextResponse.json({ ok: true, ...getWhatsAppState(session.email, jid) });
     }
 

@@ -105,6 +105,7 @@ export default function WhatsAppWorkspace() {
     if (targetJid && Array.isArray(data.messages)) {
       setMessages(data.messages);
     }
+    return data.status as string;
   }, []);
 
   const triggerConnect = useCallback(async () => {
@@ -124,9 +125,9 @@ export default function WhatsAppWorkspace() {
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      void fetchState(null);
-      if (!autoConnectCalledRef.current) {
+    const t = setTimeout(async () => {
+      const currentStatus = await fetchState(null);
+      if (currentStatus === "disconnected" && !autoConnectCalledRef.current) {
         autoConnectCalledRef.current = true;
         void triggerConnect();
       }

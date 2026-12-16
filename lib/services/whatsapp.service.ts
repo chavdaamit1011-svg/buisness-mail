@@ -250,6 +250,56 @@ function extractMessageContent(msg: WAMessage): {
   return { text: "", hasMedia: false, skip: true };
 }
 
+function applyReactionToMessage(
+  st: WaClientState,
+  jidHint: string,
+  targetId: string,
+  emoji: string,
+  isFromMe: boolean,
+  actorName?: string
+) {
+  let matchedJid: string | null = null;
+  let list = st.messages.get(jidHint);
+  let idx = list ? list.findIndex((x) => x.id === targetId) : -1;
+
+  if (idx === -1) {
+    for (const [candidateJid, msgs] of st.messages.entries()) {
+      const found = msgs.findIndex((x) => x.id === targetId);
+      if (found !== -1) {
+        matchedJid = candidateJid;
+        list = msgs;
+        idx = found;
+        break;
+      }
+    }
+  } else {
+    matchedJid = jidHint;
+  }
+
+  if (!matchedJid || !list || idx === -1) return;
+
+  const target = list[idx];
+  const nextReactions = emoji
+    ? Array.from(new Set([...(target.reactions || []), emoji]))
+    : target.reactions || [];
+  const updated = [...list];
+  updated[idx] = { ...target, reactions: nextReactions };
+  st.messages.set(matchedJid, updated);
+
+  if (emoji) {
+    const prevChat = st.chats.get(matchedJid);
+    const actor = isFromMe ? "You" : actorName || prevChat?.name || "Someone";
+    const snippet = (target.text || target.mediaType || "message").slice(0, 36);
+    if (prevChat) {
+      st.chats.set(matchedJid, {
+        ...prevChat,
+        lastMessageText: `${actor} reacted ${emoji} to: "${snippet}"`,
+        lastMessageAt: Math.max(prevChat.lastMessageAt, Date.now()),
+      });
+    }
+  }
+}
+
 function recordIncomingMessage(
   st: WaClientState,
   msg: WAMessage
@@ -260,31 +310,14 @@ function recordIncomingMessage(
 
   const unwrapped = unwrapInnerMessage(msg.message);
   if (unwrapped?.reactionMessage?.key?.id) {
-    const targetId = unwrapped.reactionMessage.key.id;
-    const emoji = unwrapped.reactionMessage.text || "";
-    const list = st.messages.get(jid) || [];
-    const idx = list.findIndex((x) => x.id === targetId);
-    if (idx !== -1) {
-      const target = list[idx];
-      const nextReactions = emoji
-        ? Array.from(new Set([...(target.reactions || []), emoji]))
-        : target.reactions || [];
-      const updated = [...list];
-      updated[idx] = { ...target, reactions: nextReactions };
-      st.messages.set(jid, updated);
-      if (emoji) {
-        const prevChat = st.chats.get(jid);
-        const actor = msg.key?.fromMe ? "You" : msg.pushName || prevChat?.name || "Someone";
-        const snippet = (target.text || (target.mediaType ? target.mediaType : "message")).slice(0, 36);
-        if (prevChat) {
-          st.chats.set(jid, {
-            ...prevChat,
-            lastMessageText: `${actor} reacted ${emoji} to: "${snippet}"`,
-            lastMessageAt: Math.max(prevChat.lastMessageAt, Date.now()),
-          });
-        }
-      }
-    }
+    applyReactionToMessage(
+      st,
+      jid,
+      unwrapped.reactionMessage.key.id,
+      unwrapped.reactionMessage.text || "",
+      Boolean(msg.key?.fromMe),
+      msg.pushName || undefined
+    );
     return;
   }
 
@@ -414,23 +447,33 @@ export async function connectWhatsApp(
   st.qrDataUrl = null;
   st.pairingCode = null;
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const { state, saveCreds } = await useMultiFileAuthState(authDir);
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({
-    version: [2, 3000, 1015901307] as [number, number, number],
-  }));
+  let sock: WASocket;
+  let state: Awaited<ReturnType<typeof useMultiFileAuthState>>["state"];
+  let saveCreds: Awaited<ReturnType<typeof useMultiFileAuthState>>["saveCreds"];
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const authRes = await useMultiFileAuthState(authDir);
+    state = authRes.state;
+    saveCreds = authRes.saveCreds;
+    const { version } = await fetchLatestBaileysVersion().catch(() => ({
+      version: [2, 3000, 1015901307] as [number, number, number],
+    }));
 
-  const sock = makeWASocket({
-    version,
-    auth: state,
-    logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
-    printQRInTerminal: false,
-    browser: Browsers.ubuntu("Chrome"),
-    syncFullHistory: true,
-    markOnlineOnConnect: true,
-    keepAliveIntervalMs: 25_000,
-    connectTimeoutMs: 60_000,
-  });
+    sock = makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
+      printQRInTerminal: false,
+      browser: Browsers.ubuntu("Chrome"),
+      syncFullHistory: true,
+      markOnlineOnConnect: true,
+      keepAliveIntervalMs: 25_000,
+      connectTimeoutMs: 60_000,
+    });
+    st.socket = sock;
+  } finally {
+    st.isConnecting = false;
+  }
 
   const fetchAvatar = async (jid: string) => {
     if (!jid || st.profilePics.has(jid)) return;
@@ -449,8 +492,6 @@ export async function connectWhatsApp(
     }
   };
 
-  st.socket = sock;
-  st.isConnecting = false;
   let pairingRequested = false;
 
   sock.ev.on("creds.update", saveCreds);
@@ -635,30 +676,13 @@ export async function connectWhatsApp(
       const targetId = r.key?.id;
       const emoji = r.reaction?.text || "";
       if (!jid || !targetId) continue;
-      const list = st.messages.get(jid);
-      if (!list) continue;
-      const idx = list.findIndex((x) => x.id === targetId);
-      if (idx !== -1) {
-        const updated = [...list];
-        const prev = updated[idx].reactions || [];
-        updated[idx] = {
-          ...updated[idx],
-          reactions: emoji ? Array.from(new Set([...prev, emoji])) : prev,
-        };
-        st.messages.set(jid, updated);
-        if (emoji) {
-          const prevChat = st.chats.get(jid);
-          const actor = r.reaction?.key?.fromMe ? "You" : prevChat?.name || "Someone";
-          const snippet = (updated[idx].text || "message").slice(0, 36);
-          if (prevChat) {
-            st.chats.set(jid, {
-              ...prevChat,
-              lastMessageText: `${actor} reacted ${emoji} to: "${snippet}"`,
-              lastMessageAt: Math.max(prevChat.lastMessageAt, Date.now()),
-            });
-          }
-        }
-      }
+      applyReactionToMessage(
+        st,
+        jid,
+        targetId,
+        emoji,
+        Boolean(r.reaction?.key?.fromMe)
+      );
     }
   });
 }

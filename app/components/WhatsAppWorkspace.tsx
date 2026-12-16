@@ -313,7 +313,13 @@ export default function WhatsAppWorkspace() {
                 )}
                 <span>{pushName || phoneNumber || "Connected"}</span>
                 {status === "connecting" && (
-                  <span className="text-[10px] text-amber-600">(Reconnecting...)</span>
+                  <button
+                    type="button"
+                    onClick={() => void triggerConnect()}
+                    className="text-[10px] text-amber-600 hover:underline cursor-pointer"
+                  >
+                    (Reconnecting... Click to retry)
+                  </button>
                 )}
               </div>
             )}

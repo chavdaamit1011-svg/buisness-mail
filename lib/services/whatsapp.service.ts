@@ -113,6 +113,13 @@ function getOrCreateState(userEmail: string): WaClientState {
   return st;
 }
 
+function isAllowedChatJid(jid?: string | null): jid is string {
+  if (!jid) return false;
+  if (jid === "status@broadcast") return false;
+  if (jid.endsWith("@newsletter") || jid.endsWith("@broadcast")) return false;
+  return true;
+}
+
 function formatPhoneFromJid(jid: string, lidToPn?: Map<string, string>): string {
   if (!jid) return "";
   if (jid.endsWith("@g.us")) return "Group";
@@ -249,7 +256,7 @@ function recordIncomingMessage(
 ) {
   const jid = msg.key?.remoteJid;
   const id = msg.key?.id;
-  if (!jid || !id || jid === "status@broadcast") return;
+  if (!isAllowedChatJid(jid) || !id) return;
 
   const unwrapped = unwrapInnerMessage(msg.message);
   if (unwrapped?.reactionMessage?.key?.id) {
@@ -265,6 +272,18 @@ function recordIncomingMessage(
       const updated = [...list];
       updated[idx] = { ...target, reactions: nextReactions };
       st.messages.set(jid, updated);
+      if (emoji) {
+        const prevChat = st.chats.get(jid);
+        const actor = msg.key?.fromMe ? "You" : msg.pushName || prevChat?.name || "Someone";
+        const snippet = (target.text || (target.mediaType ? target.mediaType : "message")).slice(0, 36);
+        if (prevChat) {
+          st.chats.set(jid, {
+            ...prevChat,
+            lastMessageText: `${actor} reacted ${emoji} to: "${snippet}"`,
+            lastMessageAt: Math.max(prevChat.lastMessageAt, Date.now()),
+          });
+        }
+      }
     }
     return;
   }
@@ -542,7 +561,7 @@ export async function connectWhatsApp(
       applyContactNames(contacts);
     }
     for (const c of chats) {
-      if (!c.id || c.id === "status@broadcast") continue;
+      if (!isAllowedChatJid(c.id)) continue;
       const prev = st.chats.get(c.id);
       const ts = Number(c.conversationTimestamp || 0) * 1000;
       const contactName = st.contacts.get(c.id);
@@ -565,7 +584,7 @@ export async function connectWhatsApp(
 
   sock.ev.on("chats.upsert", (chats) => {
     for (const c of chats) {
-      if (!c.id || c.id === "status@broadcast") continue;
+      if (!isAllowedChatJid(c.id)) continue;
       const prev = st.chats.get(c.id);
       const ts = Number(c.conversationTimestamp || 0) * 1000;
       const contactName = st.contacts.get(c.id);
@@ -627,6 +646,18 @@ export async function connectWhatsApp(
           reactions: emoji ? Array.from(new Set([...prev, emoji])) : prev,
         };
         st.messages.set(jid, updated);
+        if (emoji) {
+          const prevChat = st.chats.get(jid);
+          const actor = r.reaction?.key?.fromMe ? "You" : prevChat?.name || "Someone";
+          const snippet = (updated[idx].text || "message").slice(0, 36);
+          if (prevChat) {
+            st.chats.set(jid, {
+              ...prevChat,
+              lastMessageText: `${actor} reacted ${emoji} to: "${snippet}"`,
+              lastMessageAt: Math.max(prevChat.lastMessageAt, Date.now()),
+            });
+          }
+        }
       }
     }
   });
@@ -656,6 +687,17 @@ export async function sendWhatsAppReaction(
         reactions: emoji ? Array.from(new Set([...prev, emoji])) : prev,
       };
       st.messages.set(jid, updated);
+      if (emoji) {
+        const prevChat = st.chats.get(jid);
+        const snippet = (updated[idx].text || "message").slice(0, 36);
+        if (prevChat) {
+          st.chats.set(jid, {
+            ...prevChat,
+            lastMessageText: `You reacted ${emoji} to: "${snippet}"`,
+            lastMessageAt: Math.max(prevChat.lastMessageAt, Date.now()),
+          });
+        }
+      }
     }
   }
 }
@@ -698,6 +740,7 @@ export async function disconnectWhatsApp(
 export function getWhatsAppState(userEmail: string, jid?: string | null) {
   const st = getOrCreateState(userEmail);
   const chats = Array.from(st.chats.values())
+    .filter((c) => isAllowedChatJid(c.jid))
     .map((c) => {
       const pnJid = c.jid.endsWith("@lid") ? st.lidToPn?.get(c.jid) : c.jid;
       const mappedName =

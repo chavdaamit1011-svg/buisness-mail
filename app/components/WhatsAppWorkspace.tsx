@@ -67,6 +67,11 @@ export default function WhatsAppWorkspace() {
   const [messageText, setMessageText] = useState("");
   const [replyingTo, setReplyingTo] = useState<WaMessageItem | null>(null);
   const [forwardingMsg, setForwardingMsg] = useState<WaMessageItem | null>(null);
+  const [msgContextMenu, setMsgContextMenu] = useState<{
+    msg: WaMessageItem;
+    x: number;
+    y: number;
+  } | null>(null);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [newPhone, setNewPhone] = useState("");
   const [sending, setSending] = useState(false);
@@ -132,6 +137,20 @@ export default function WhatsAppWorkspace() {
     }, intervalMs);
     return () => clearInterval(timer);
   }, [status, activeJid, fetchState]);
+
+  useEffect(() => {
+    if (!msgContextMenu) return;
+    const close = () => setMsgContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [msgContextMenu]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -662,6 +681,15 @@ export default function WhatsAppWorkspace() {
                         }`}
                       >
                         <div
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setMsgContextMenu({
+                              msg,
+                              x: Math.min(e.clientX, window.innerWidth - 220),
+                              y: Math.min(e.clientY, window.innerHeight - 210),
+                            });
+                          }}
                           className={`relative max-w-[75%] rounded-2xl px-3.5 py-2 text-xs shadow-xs ${
                             msg.fromMe
                               ? "bg-[#d9fdd3] text-[#181c1a]"
@@ -877,6 +905,77 @@ export default function WhatsAppWorkspace() {
               </>
             )}
           </section>
+        </div>
+      )}
+
+      {/* Right-Click Message Context Menu */}
+      {msgContextMenu && (
+        <div
+          style={{ top: msgContextMenu.y, left: msgContextMenu.x }}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 w-52 bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] py-1.5 text-xs text-[#181c1a]"
+        >
+          <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-[#f2f3ef]">
+            {["👍", "❤️", "😂", "😮", "😢", "🙏"].map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={async () => {
+                  const target = msgContextMenu.msg;
+                  setMsgContextMenu(null);
+                  await fetch("/api/whatsapp", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      action: "react",
+                      jid: target.jid,
+                      messageId: target.id,
+                      emoji,
+                    }),
+                  });
+                  void fetchState(target.jid);
+                }}
+                className="p-1 text-base rounded-full hover:bg-[#f2f3ef] transition-transform hover:scale-110 cursor-pointer"
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setReplyingTo(msgContextMenu.msg);
+              setMsgContextMenu(null);
+            }}
+            className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+          >
+            <Reply className="w-3.5 h-3.5 text-[#128C7E]" />
+            <span>Reply</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setForwardingMsg(msgContextMenu.msg);
+              setMsgContextMenu(null);
+            }}
+            className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+          >
+            <Forward className="w-3.5 h-3.5 text-[#128C7E]" />
+            <span>Forward</span>
+          </button>
+          {msgContextMenu.msg.text && (
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(msgContextMenu.msg.text);
+                setMsgContextMenu(null);
+              }}
+              className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#5a655e]" />
+              <span>Copy text</span>
+            </button>
+          )}
         </div>
       )}
 

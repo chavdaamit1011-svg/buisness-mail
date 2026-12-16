@@ -278,6 +278,16 @@ function recordIncomingMessage(
     st.lidToPn.set(jid, senderPn);
   }
 
+  const embeddedReactions = Array.isArray(msg.reactions)
+    ? Array.from(
+        new Set(
+          msg.reactions
+            .map((r) => r?.text)
+            .filter((t): t is string => Boolean(t))
+        )
+      )
+    : [];
+
   const item: WaMessageItem = {
     id,
     jid,
@@ -286,6 +296,7 @@ function recordIncomingMessage(
     text: parsed.text,
     timestamp: tsMs,
     status: typeof msg.status === "number" ? msg.status : msg.key?.fromMe ? 1 : undefined,
+    reactions: embeddedReactions.length > 0 ? embeddedReactions : undefined,
     mediaType: parsed.mediaType,
     fileName: parsed.fileName,
     mimeType: parsed.mimeType,
@@ -296,9 +307,22 @@ function recordIncomingMessage(
   st.rawMessages.set(`${jid}::${id}`, msg);
 
   const list = st.messages.get(jid) || [];
-  if (!list.some((x) => x.id === id)) {
+  const existingIdx = list.findIndex((x) => x.id === id);
+  if (existingIdx === -1) {
     const next = [...list, item].sort((a, b) => a.timestamp - b.timestamp);
     st.messages.set(jid, next.slice(-150));
+  } else if (embeddedReactions.length > 0 || typeof msg.status === "number") {
+    const updated = [...list];
+    const prev = updated[existingIdx];
+    updated[existingIdx] = {
+      ...prev,
+      status: typeof msg.status === "number" ? msg.status : prev.status,
+      reactions:
+        embeddedReactions.length > 0
+          ? Array.from(new Set([...(prev.reactions || []), ...embeddedReactions]))
+          : prev.reactions,
+    };
+    st.messages.set(jid, updated);
   }
 
   const prevChat = st.chats.get(jid);

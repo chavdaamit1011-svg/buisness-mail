@@ -13,6 +13,7 @@ import {
 import { verifyImapCredentials } from "@/lib/services/imap.service";
 import {
   ensureSecurityTables,
+  getClientIp,
   recordLoginActivity,
   upsertDeviceSession,
 } from "@/lib/services/totp.service";
@@ -21,10 +22,7 @@ export async function POST(req: NextRequest) {
   try {
     const { email, password } = await req.json();
     const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-    const ipAddress =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      req.headers.get("x-real-ip") ||
-      "127.0.0.1";
+    const ipAddress = getClientIp(req);
     const userAgent = req.headers.get("user-agent") || "unknown";
 
     if (!cleanEmail || !password) {

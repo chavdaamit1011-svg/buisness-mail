@@ -1,4 +1,6 @@
 import crypto from "crypto";
+import os from "node:os";
+import { NextRequest } from "next/server";
 import { isDatabaseConfigured, query } from "../config/db";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -56,23 +58,51 @@ export function verifyTotpCode(secret: string, token: string): boolean {
   return false;
 }
 
+export function getClientIp(req: NextRequest): string {
+  const raw =
+    req.headers.get("cf-connecting-ip") ||
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip") ||
+    "";
+  const cleaned = raw.replace(/^::ffff:/i, "").trim();
+  if (cleaned && cleaned !== "::1" && cleaned !== "127.0.0.1" && cleaned !== "localhost") {
+    return cleaned;
+  }
+  const nets = os.networkInterfaces();
+  for (const ifaces of Object.values(nets)) {
+    if (!ifaces) continue;
+    for (const iface of ifaces) {
+      if (iface.family === "IPv4" && !iface.internal) {
+        return `${iface.address} (Local)`;
+      }
+    }
+  }
+  return "127.0.0.1 (Local)";
+}
+
 export function parseDeviceLabel(userAgent: string): string {
   const ua = userAgent || "";
   let browser = "Browser";
-  if (/Edg\//i.test(ua)) browser = "Edge";
-  else if (/OPR\//i.test(ua) || /Opera/i.test(ua)) browser = "Opera";
-  else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) browser = "Chrome";
-  else if (/Firefox\//i.test(ua)) browser = "Firefox";
+  const edg = ua.match(/Edg\/(\d+)/i);
+  const opr = ua.match(/OPR\/(\d+)/i);
+  const chr = ua.match(/Chrome\/(\d+)/i);
+  const ffx = ua.match(/Firefox\/(\d+)/i);
+  if (edg) browser = `Edge ${edg[1]}`;
+  else if (opr) browser = `Opera ${opr[1]}`;
+  else if (chr && !/Chromium/i.test(ua)) browser = `Chrome ${chr[1]}`;
+  else if (ffx) browser = `Firefox ${ffx[1]}`;
   else if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) browser = "Safari";
 
-  let os = "Unknown OS";
-  if (/Windows NT/i.test(ua)) os = "Windows";
-  else if (/iPhone|iPad/i.test(ua)) os = "iOS";
-  else if (/Android/i.test(ua)) os = "Android";
-  else if (/Mac OS X/i.test(ua)) os = "macOS";
-  else if (/Linux/i.test(ua)) os = "Linux";
+  let osName = "Unknown OS";
+  if (/Windows NT 10\.0/i.test(ua)) osName = "Windows 10/11";
+  else if (/Windows NT/i.test(ua)) osName = "Windows";
+  else if (/iPhone/i.test(ua)) osName = "iPhone (iOS)";
+  else if (/iPad/i.test(ua)) osName = "iPad (iPadOS)";
+  else if (/Android/i.test(ua)) osName = "Android";
+  else if (/Mac OS X/i.test(ua)) osName = "macOS";
+  else if (/Linux/i.test(ua)) osName = "Linux";
 
-  return `${browser} on ${os}`;
+  return `${browser} · ${osName}`;
 }
 
 export async function ensureSecurityTables() {

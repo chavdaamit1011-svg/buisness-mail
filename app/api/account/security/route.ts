@@ -8,6 +8,7 @@ import {
 } from "@/lib/services/auth.service";
 import {
   ensureSecurityTables,
+  getClientIp,
   parseDeviceLabel,
   recordLoginActivity,
   upsertDeviceSession,
@@ -66,41 +67,49 @@ export async function GET(req: NextRequest) {
   }
   const email = session.email.toLowerCase();
   const browserAccounts = collectBrowserAccounts(req);
-  const allEmails = Array.from(
-    new Set([email, ...browserAccounts.map((a) => a.email)])
-  );
-  const ipAddress =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "127.0.0.1";
+  const activeBrowserAccount =
+    browserAccounts.find((a) => a.email === email) || {
+      email,
+      sessionId: session.sid || `browser-${email}`,
+      provider:
+        session.provider ||
+        (email.endsWith("@gmail.com") ? "gmail-oauth" : "stalwart"),
+      isActiveAccount: true,
+    };
+  const ipAddress = getClientIp(req);
   const userAgent = req.headers.get("user-agent") || "unknown";
   const currentDeviceLabel = parseDeviceLabel(userAgent);
 
   if (!isDatabaseConfigured()) {
     return NextResponse.json({
       ok: true,
-      sessions: browserAccounts.map((a) => ({
-        sessionId: a.sessionId,
-        email: a.email,
-        deviceLabel: currentDeviceLabel,
-        ipAddress,
-        provider: a.provider,
-        gmailConnected:
-          a.provider === "gmail-oauth" || a.provider === "gmail-app",
-        isCurrentDevice: true,
-        isActiveAccount: a.isActiveAccount,
-        lastActiveAt: new Date().toISOString(),
-      })),
-      logs: browserAccounts.map((a, idx) => ({
-        id: idx + 1,
-        email: a.email,
-        deviceLabel: currentDeviceLabel,
-        ipAddress,
-        userAgent,
-        provider: a.provider,
-        status: "success",
-        createdAt: new Date().toISOString(),
-      })),
+      sessions: [
+        {
+          sessionId: activeBrowserAccount.sessionId,
+          email: activeBrowserAccount.email,
+          deviceLabel: currentDeviceLabel,
+          ipAddress,
+          provider: activeBrowserAccount.provider,
+          gmailConnected:
+            activeBrowserAccount.provider === "gmail-oauth" ||
+            activeBrowserAccount.provider === "gmail-app",
+          isCurrentDevice: true,
+          isActiveAccount: true,
+          lastActiveAt: new Date().toISOString(),
+        },
+      ],
+      logs: [
+        {
+          id: 1,
+          email: activeBrowserAccount.email,
+          deviceLabel: currentDeviceLabel,
+          ipAddress,
+          userAgent,
+          provider: activeBrowserAccount.provider,
+          status: "success",
+          createdAt: new Date().toISOString(),
+        },
+      ],
       aliases: [],
       disposables: [],
       delegates: [],
@@ -109,31 +118,27 @@ export async function GET(req: NextRequest) {
 
   await ensureSecurityTables();
 
-  // Backfill any currently signed-in browser accounts into user_sessions & logs if missing
-  for (const acc of browserAccounts) {
-    await upsertDeviceSession({
-      sessionId: acc.sessionId,
-      email: acc.email,
+  // Ensure the active account's current browser session & log exist with clean IP
+  await upsertDeviceSession({
+    sessionId: activeBrowserAccount.sessionId,
+    email: activeBrowserAccount.email,
+    ipAddress,
+    userAgent,
+    provider: activeBrowserAccount.provider,
+  });
+  const existingLog = await query<{ id: number }>(
+    `SELECT id FROM login_activity_logs WHERE LOWER(email) = $1 LIMIT 1`,
+    [email]
+  ).catch(() => null);
+  if (!existingLog?.rows[0]) {
+    await recordLoginActivity({
+      email,
       ipAddress,
       userAgent,
-      provider: acc.provider,
+      provider: activeBrowserAccount.provider,
+      status: "success",
     });
-    const existingLog = await query<{ id: number }>(
-      `SELECT id FROM login_activity_logs WHERE LOWER(email) = $1 LIMIT 1`,
-      [acc.email]
-    ).catch(() => null);
-    if (!existingLog?.rows[0]) {
-      await recordLoginActivity({
-        email: acc.email,
-        ipAddress,
-        userAgent,
-        provider: acc.provider,
-        status: "success",
-      });
-    }
   }
-
-  const currentSessionIds = new Set(browserAccounts.map((a) => a.sessionId));
 
   const [sessionsRes, logsRes, extrasRes] = await Promise.all([
     query<{
@@ -146,10 +151,10 @@ export async function GET(req: NextRequest) {
     }>(
       `SELECT session_id, email, device_label, ip_address, provider, last_active_at
        FROM user_sessions
-       WHERE LOWER(email) = ANY($1) AND revoked = FALSE
+       WHERE LOWER(email) = $1 AND revoked = FALSE
        ORDER BY last_active_at DESC
        LIMIT 30`,
-      [allEmails]
+      [email]
     ).catch(() => null),
     query<{
       id: number;
@@ -162,10 +167,10 @@ export async function GET(req: NextRequest) {
     }>(
       `SELECT id, email, ip_address, user_agent, provider, status, created_at
        FROM login_activity_logs
-       WHERE LOWER(email) = ANY($1)
+       WHERE LOWER(email) = $1
        ORDER BY created_at DESC
        LIMIT 30`,
-      [allEmails]
+      [email]
     ).catch(() => null),
     query<{
       aliases_json: unknown;
@@ -186,19 +191,25 @@ export async function GET(req: NextRequest) {
       sessionId: s.session_id,
       email: s.email,
       deviceLabel: s.device_label,
-      ipAddress: s.ip_address,
+      ipAddress:
+        s.ip_address === "::1" || s.ip_address === "127.0.0.1"
+          ? ipAddress
+          : s.ip_address,
       provider: s.provider,
       gmailConnected:
         s.provider === "gmail-oauth" || s.provider === "gmail-app",
-      isCurrentDevice: currentSessionIds.has(s.session_id),
-      isActiveAccount: s.email.toLowerCase() === email,
+      isCurrentDevice: s.session_id === activeBrowserAccount.sessionId,
+      isActiveAccount: true,
       lastActiveAt: s.last_active_at,
     })),
     logs: (logsRes?.rows || []).map((r) => ({
       id: r.id,
       email: r.email,
       deviceLabel: parseDeviceLabel(r.user_agent),
-      ipAddress: r.ip_address,
+      ipAddress:
+        r.ip_address === "::1" || r.ip_address === "127.0.0.1"
+          ? ipAddress
+          : r.ip_address,
       userAgent: r.user_agent,
       provider: r.provider,
       status: r.status,

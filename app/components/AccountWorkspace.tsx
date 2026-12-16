@@ -178,12 +178,6 @@ export default function AccountWorkspace() {
     type: "ok" | "err";
     text: string;
   } | null>(null);
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
-  const [totpSetup, setTotpSetup] = useState<{
-    secret: string;
-    otpauthUrl: string;
-  } | null>(null);
-  const [totpVerifyCode, setTotpVerifyCode] = useState("");
   const [loginLogs, setLoginLogs] = useState<
     {
       id: number;
@@ -205,7 +199,6 @@ export default function AccountWorkspace() {
     if (!res.ok) return;
     const data = await res.json();
     if (data?.ok) {
-      setTwoFactorEnabled(Boolean(data.twoFactorEnabled));
       setLoginLogs(Array.isArray(data.logs) ? data.logs : []);
       setAliases(Array.isArray(data.aliases) ? data.aliases : []);
       setDisposables(Array.isArray(data.disposables) ? data.disposables : []);
@@ -972,123 +965,6 @@ export default function AccountWorkspace() {
                       </div>
                     ))}
                   </div>
-                </div>
-
-                {/* Two-Factor Authentication (2FA) */}
-                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <ShieldCheck className="w-5 h-5 text-[#2a7de1]" />
-                      <div>
-                        <h3 className="text-sm font-semibold text-[#181c1a]">
-                          Two-Factor Authentication (2FA)
-                        </h3>
-                        <p className="text-xs text-[#5a655e]">
-                          Protect your account with an Authenticator app (TOTP 6-digit code).
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                        twoFactorEnabled
-                          ? "bg-[#046638]/10 text-[#046638]"
-                          : "bg-[#f2f3ef] text-[#5a655e]"
-                      }`}
-                    >
-                      {twoFactorEnabled ? "Enabled" : "Disabled"}
-                    </span>
-                  </div>
-
-                  {!twoFactorEnabled && !totpSetup && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const res = await fetch("/api/account/security", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ action: "setup_2fa" }),
-                        });
-                        const data = await res.json();
-                        if (data?.ok) {
-                          setTotpSetup({
-                            secret: data.secret,
-                            otpauthUrl: data.otpauthUrl,
-                          });
-                        }
-                      }}
-                      className="px-4 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer"
-                    >
-                      Enable 2FA Authenticator
-                    </button>
-                  )}
-
-                  {totpSetup && !twoFactorEnabled && (
-                    <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-3 text-xs">
-                      <p className="font-semibold text-[#181c1a]">
-                        Add this key to Google Authenticator or Authy:
-                      </p>
-                      <code className="block px-3 py-2 rounded-xl bg-white border border-[#e5e7e2] font-mono text-[#2a7de1] select-all break-all">
-                        {totpSetup.secret}
-                      </code>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={6}
-                          value={totpVerifyCode}
-                          onChange={(e) => setTotpVerifyCode(e.target.value)}
-                          placeholder="Enter 6-digit code"
-                          className="px-3 py-2 rounded-xl border border-[#e5e7e2] bg-white text-xs w-40"
-                        />
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const res = await fetch("/api/account/security", {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                action: "verify_enable_2fa",
-                                code: totpVerifyCode,
-                              }),
-                            });
-                            const data = await res.json();
-                            if (data?.ok) {
-                              setTwoFactorEnabled(true);
-                              setTotpSetup(null);
-                              setTotpVerifyCode("");
-                              setNotice({ type: "ok", text: "2FA enabled successfully." });
-                            } else {
-                              setNotice({
-                                type: "err",
-                                text: data?.error || "Invalid code.",
-                              });
-                            }
-                          }}
-                          className="px-4 py-2 rounded-full bg-[#046638] text-white font-medium cursor-pointer"
-                        >
-                          Verify &amp; Activate
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {twoFactorEnabled && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await fetch("/api/account/security", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ action: "disable_2fa" }),
-                        });
-                        setTwoFactorEnabled(false);
-                        setNotice({ type: "ok", text: "2FA disabled." });
-                      }}
-                      className="px-4 py-2 rounded-full bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium cursor-pointer"
-                    >
-                      Disable 2FA
-                    </button>
-                  )}
                 </div>
 
                 {/* Aliases, Disposable Emails & Delegation */}

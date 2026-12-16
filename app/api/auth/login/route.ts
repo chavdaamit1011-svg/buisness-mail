@@ -13,12 +13,11 @@ import { verifyImapCredentials } from "@/lib/services/imap.service";
 import {
   ensureSecurityTables,
   recordLoginActivity,
-  verifyTotpCode,
 } from "@/lib/services/totp.service";
 
 export async function POST(req: NextRequest) {
   try {
-    const { email, password, totpCode } = await req.json();
+    const { email, password } = await req.json();
     const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
     const ipAddress =
       req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
@@ -209,42 +208,11 @@ export async function POST(req: NextRequest) {
 
     if (isDatabaseConfigured()) {
       await ensureSecurityTables();
-      const tfaRes = await query<{ secret: string; enabled: boolean }>(
-        `SELECT secret, enabled FROM user_2fa WHERE LOWER(email) = $1 LIMIT 1`,
-        [cleanEmail]
-      ).catch(() => null);
-      const tfaRow = tfaRes?.rows[0];
-      if (tfaRow?.enabled) {
-        const code = typeof totpCode === "string" ? totpCode.trim() : "";
-        if (!code) {
-          return NextResponse.json(
-            {
-              ok: false,
-              requires2fa: true,
-              error: "Two-factor authentication code is required.",
-            },
-            { status: 401 }
-          );
-        }
-        if (!verifyTotpCode(tfaRow.secret, code)) {
-          await recordLoginActivity({
-            email: cleanEmail,
-            ipAddress,
-            userAgent,
-            provider: "2fa",
-            status: "failed",
-          });
-          return NextResponse.json(
-            { ok: false, requires2fa: true, error: "Invalid 6-digit 2FA code." },
-            { status: 401 }
-          );
-        }
-      }
       await recordLoginActivity({
         email: cleanEmail,
         ipAddress,
         userAgent,
-        provider: tfaRow?.enabled ? "password+2fa" : "password",
+        provider: "password",
         status: "success",
       });
     }

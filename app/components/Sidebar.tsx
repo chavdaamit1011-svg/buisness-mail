@@ -258,13 +258,17 @@ export default function Sidebar({
       <div className="flex flex-col gap-2 min-h-0 flex-1">
         {/* Compose Button */}
         <div className="pt-0.5 shrink-0">
-          <Tooltip content="Compose new business email (C)" side="right">
+          <Tooltip
+            content="Compose new business email (C)"
+            side="right"
+            className={collapsed ? "w-full flex justify-center" : ""}
+          >
             <motion.button
               {...hoverLiftProps}
               onClick={onCompose}
               className={`flex items-center justify-center gap-2.5 bg-[#2a7de1] hover:bg-[#1e64c2] text-white font-medium shadow-sm hover:shadow-md transition-colors cursor-pointer ${
                 collapsed
-                  ? "w-11 h-11 rounded-2xl mx-auto"
+                  ? "w-10 h-10 rounded-xl mx-auto"
                   : "h-10 px-4 rounded-2xl w-full sm:w-auto"
               }`}
             >
@@ -275,7 +279,11 @@ export default function Sidebar({
         </div>
 
         {/* Folders & Labels */}
-        <div className="flex flex-col gap-2.5 overflow-y-auto py-0.5 pl-0.5 pr-1 flex-1">
+        <div
+          className={`flex flex-col gap-2.5 overflow-y-auto py-0.5 flex-1 ${
+            collapsed ? "px-0" : "pl-0.5 pr-1"
+          }`}
+        >
           {/* Primary Folders + More/Less */}
           <nav className="flex flex-col gap-0.5">
             {PRIMARY_FOLDERS.filter((item) => !hiddenFolders.includes(item.id)).map((item) => {
@@ -324,12 +332,14 @@ export default function Sidebar({
                         onDropMessages([rawIds], { folder: item.id });
                       }
                     }}
-                    className={`relative flex items-center justify-between h-8 rounded-full transition-colors cursor-pointer ${
+                    className={`relative flex items-center rounded-full transition-colors cursor-pointer ${
                       dragOverTarget === `folder:${item.id}`
                         ? "ring-2 ring-[#2a7de1] bg-[#2a7de1]/15"
                         : ""
                     } ${
-                      collapsed ? "px-0 justify-center w-10 mx-auto" : "px-3.5 w-full"
+                      collapsed
+                        ? "p-0 justify-center w-10 h-10 mx-auto"
+                        : "justify-between h-8 px-3.5 w-full"
                     } ${
                       isActive
                         ? hasWallpaper && lightText
@@ -396,8 +406,10 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={() => setShowMore((v) => !v)}
-                className={`flex items-center gap-3 h-8 rounded-full transition-colors cursor-pointer ${
-                  collapsed ? "px-0 justify-center w-10 mx-auto" : "px-3.5 w-full"
+                className={`flex items-center gap-3 rounded-full transition-colors cursor-pointer ${
+                  collapsed
+                    ? "p-0 justify-center w-10 h-10 mx-auto"
+                    : "h-8 px-3.5 w-full"
                 } ${
                   hasWallpaper && lightText
                     ? "text-white/95 hover:bg-white/15"
@@ -469,14 +481,14 @@ export default function Sidebar({
                             onDropMessages([rawIds], { folder: item.id });
                           }
                         }}
-                        className={`relative flex items-center justify-between h-8 rounded-full transition-colors cursor-pointer ${
+                        className={`relative flex items-center rounded-full transition-colors cursor-pointer ${
                           dragOverTarget === `folder:${item.id}`
                             ? "ring-2 ring-[#2a7de1] bg-[#2a7de1]/15"
                             : ""
                         } ${
                           collapsed
-                            ? "px-0 justify-center w-10 mx-auto"
-                            : "px-3.5 w-full"
+                            ? "p-0 justify-center w-10 h-10 mx-auto"
+                            : "justify-between h-8 px-3.5 w-full"
                         } ${
                           isActive
                             ? "text-[#2a7de1] font-semibold"

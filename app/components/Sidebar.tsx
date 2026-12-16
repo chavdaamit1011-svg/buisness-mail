@@ -246,12 +246,12 @@ export default function Sidebar({
           onClick={onToggleCollapse}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="absolute -right-3 top-4 z-30 w-6 h-6 rounded-full bg-white border border-[#e5e7e2] shadow-md flex items-center justify-center text-[#5a655e] hover:text-[#181c1a] hover:shadow-lg transition-all cursor-pointer"
+          className="absolute -right-2.5 top-3.5 z-30 w-7 h-7 rounded-full bg-white/95 backdrop-blur-sm border border-[#2a7de1]/25 text-[#2a7de1] shadow-sm hover:bg-[#2a7de1] hover:text-white hover:border-[#2a7de1] hover:shadow-md flex items-center justify-center transition-all cursor-pointer"
         >
           {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5" />
+            <ChevronRight className="w-4 h-4" />
           ) : (
-            <ChevronLeft className="w-3.5 h-3.5" />
+            <ChevronLeft className="w-4 h-4" />
           )}
         </button>
       )}

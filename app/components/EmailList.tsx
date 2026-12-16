@@ -854,6 +854,7 @@ export default function EmailList({
             {onReplyEmail && (
               <button
                 type="button"
+                onMouseEnter={() => setContextSubmenu(null)}
                 onClick={() => {
                   onReplyEmail(contextMenu.email);
                   closeContextMenu();
@@ -867,6 +868,7 @@ export default function EmailList({
             {onForwardEmail && (
               <button
                 type="button"
+                onMouseEnter={() => setContextSubmenu(null)}
                 onClick={() => {
                   onForwardEmail(contextMenu.email);
                   closeContextMenu();
@@ -882,6 +884,7 @@ export default function EmailList({
 
             <button
               type="button"
+              onMouseEnter={() => setContextSubmenu(null)}
               onClick={() => {
                 onArchiveEmails(contextMenu.targetIds);
                 closeContextMenu();
@@ -893,6 +896,7 @@ export default function EmailList({
             </button>
             <button
               type="button"
+              onMouseEnter={() => setContextSubmenu(null)}
               onClick={() => {
                 onDeleteEmails(contextMenu.targetIds);
                 closeContextMenu();
@@ -904,6 +908,7 @@ export default function EmailList({
             </button>
             <button
               type="button"
+              onMouseEnter={() => setContextSubmenu(null)}
               onClick={() => {
                 onMarkRead(contextMenu.targetIds, !contextMenu.email.isRead);
                 closeContextMenu();
@@ -923,6 +928,7 @@ export default function EmailList({
             {onSweepSender && (
               <button
                 type="button"
+                onMouseEnter={() => setContextSubmenu(null)}
                 onClick={() => {
                   onSweepSender(contextMenu.email.senderEmail);
                   closeContextMenu();
@@ -934,9 +940,33 @@ export default function EmailList({
               </button>
             )}
 
+            {onTogglePin && (
+              <button
+                type="button"
+                onMouseEnter={() => setContextSubmenu(null)}
+                onClick={() => {
+                  onTogglePin(contextMenu.email.id);
+                  closeContextMenu();
+                }}
+                className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left"
+              >
+                <Pin
+                  className={`w-4 h-4 ${
+                    contextMenu.email.isPinned
+                      ? "fill-[#2a7de1] text-[#2a7de1]"
+                      : "text-[#5a655e]"
+                  }`}
+                />
+                <span>
+                  {contextMenu.email.isPinned ? "Unpin from top" : "Pin to top"}
+                </span>
+              </button>
+            )}
+
             {onToggleImportant && (
               <button
                 type="button"
+                onMouseEnter={() => setContextSubmenu(null)}
                 onClick={() => {
                   onToggleImportant(contextMenu.email.id);
                   closeContextMenu();
@@ -962,6 +992,7 @@ export default function EmailList({
               <div
                 className="relative"
                 onMouseEnter={() => setContextSubmenu("snooze")}
+                onMouseLeave={() => setContextSubmenu(null)}
               >
                 <button
                   type="button"
@@ -1062,6 +1093,7 @@ export default function EmailList({
                 setContextSubmenu("move");
                 setSubmenuSearch("");
               }}
+              onMouseLeave={() => setContextSubmenu(null)}
             >
               <button
                 type="button"
@@ -1177,6 +1209,7 @@ export default function EmailList({
                   setContextSubmenu("label");
                   setSubmenuSearch("");
                 }}
+                onMouseLeave={() => setContextSubmenu(null)}
               >
                 <button
                   type="button"
@@ -1274,6 +1307,7 @@ export default function EmailList({
                 <div className="my-1 border-t border-[#e5e7e2]" />
                 <button
                   type="button"
+                  onMouseEnter={() => setContextSubmenu(null)}
                   onClick={() => {
                     onFindFromSender(contextMenu.email.senderEmail);
                     closeContextMenu();

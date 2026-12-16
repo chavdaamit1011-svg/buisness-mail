@@ -469,6 +469,16 @@ export async function connectWhatsApp(
       markOnlineOnConnect: true,
       keepAliveIntervalMs: 25_000,
       connectTimeoutMs: 60_000,
+      getMessage: async (key) => {
+        const jid = key.remoteJid || "";
+        const id = key.id || "";
+        const direct = st.rawMessages.get(`${jid}::${id}`);
+        if (direct?.message) return direct.message;
+        for (const [k, v] of st.rawMessages.entries()) {
+          if (k.endsWith(`::${id}`) && v.message) return v.message;
+        }
+        return undefined;
+      },
     });
     st.socket = sock;
   } finally {

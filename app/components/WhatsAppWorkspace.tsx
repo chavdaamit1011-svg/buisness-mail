@@ -866,24 +866,6 @@ export default function WhatsAppWorkspace() {
                                 {(msg.status ?? 1) >= 2 ? "✓✓" : "✓"}
                               </span>
                             )}
-                            <div className="hidden group-hover:flex items-center gap-0.5 ml-1">
-                              <button
-                                type="button"
-                                title="Reply"
-                                onClick={() => setReplyingTo(msg)}
-                                className="p-0.5 rounded hover:bg-black/10 text-[#5a655e] cursor-pointer"
-                              >
-                                <Reply className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Forward"
-                                onClick={() => setForwardingMsg(msg)}
-                                className="p-0.5 rounded hover:bg-black/10 text-[#5a655e] cursor-pointer"
-                              >
-                                <Forward className="w-3 h-3" />
-                              </button>
-                            </div>
                           </div>
                         </div>
                       </div>

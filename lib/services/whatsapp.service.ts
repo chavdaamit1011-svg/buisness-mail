@@ -36,6 +36,7 @@ export interface WaMessageItem {
   fileName?: string;
   mimeType?: string;
   hasMedia?: boolean;
+  thumbnailDataUrl?: string;
   quotedText?: string;
 }
 
@@ -288,6 +289,20 @@ function recordIncomingMessage(
       )
     : [];
 
+  const rawThumb =
+    unwrapped?.imageMessage?.jpegThumbnail ||
+    unwrapped?.videoMessage?.jpegThumbnail;
+  let thumbnailDataUrl: string | undefined;
+  if (rawThumb) {
+    const b64 =
+      typeof rawThumb === "string"
+        ? rawThumb
+        : Buffer.from(rawThumb).toString("base64");
+    if (b64) {
+      thumbnailDataUrl = `data:image/jpeg;base64,${b64}`;
+    }
+  }
+
   const item: WaMessageItem = {
     id,
     jid,
@@ -301,6 +316,7 @@ function recordIncomingMessage(
     fileName: parsed.fileName,
     mimeType: parsed.mimeType,
     hasMedia: parsed.hasMedia,
+    thumbnailDataUrl,
     quotedText: parsed.quotedText,
   };
 
@@ -801,9 +817,8 @@ export async function downloadWhatsAppMedia(
 
   if (st.socket) {
     try {
-      const targetMsg = unwrapped ? { ...raw, message: unwrapped } : raw;
       const buf = (await downloadMediaMessage(
-        targetMsg,
+        raw,
         "buffer",
         {},
         {

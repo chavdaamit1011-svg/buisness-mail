@@ -45,6 +45,7 @@ interface WaMessageItem {
   fileName?: string;
   mimeType?: string;
   hasMedia?: boolean;
+  thumbnailDataUrl?: string;
   quotedText?: string;
 }
 
@@ -67,6 +68,7 @@ export default function WhatsAppWorkspace() {
   const [messageText, setMessageText] = useState("");
   const [replyingTo, setReplyingTo] = useState<WaMessageItem | null>(null);
   const [forwardingMsg, setForwardingMsg] = useState<WaMessageItem | null>(null);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [msgContextMenu, setMsgContextMenu] = useState<{
     msg: WaMessageItem;
     x: number;
@@ -702,16 +704,31 @@ export default function WhatsAppWorkspace() {
                             </div>
                           )}
 
-                          {msg.mediaType === "image" && mediaUrl && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={mediaUrl}
-                              alt="WhatsApp image"
-                              onError={(e) => {
-                                e.currentTarget.style.display = "none";
-                              }}
-                              className="max-w-[260px] max-h-[260px] rounded-xl mb-1.5 object-cover"
-                            />
+                          {msg.mediaType === "image" && (mediaUrl || msg.thumbnailDataUrl) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewImageUrl(mediaUrl || msg.thumbnailDataUrl || null)
+                              }
+                              className="block rounded-xl overflow-hidden mb-1.5 cursor-zoom-in focus:outline-none"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={mediaUrl || msg.thumbnailDataUrl}
+                                alt="WhatsApp image"
+                                onError={(e) => {
+                                  if (
+                                    msg.thumbnailDataUrl &&
+                                    e.currentTarget.src !== msg.thumbnailDataUrl
+                                  ) {
+                                    e.currentTarget.src = msg.thumbnailDataUrl;
+                                  } else {
+                                    e.currentTarget.style.display = "none";
+                                  }
+                                }}
+                                className="max-w-[260px] max-h-[260px] rounded-xl object-cover"
+                              />
+                            </button>
                           )}
 
                           {msg.mediaType === "video" && mediaUrl && (
@@ -905,6 +922,43 @@ export default function WhatsAppWorkspace() {
               </>
             )}
           </section>
+        </div>
+      )}
+
+      {/* Fullscreen Image Lightbox Preview */}
+      {previewImageUrl && (
+        <div
+          onClick={() => setPreviewImageUrl(null)}
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-4xl max-h-[90vh] flex flex-col items-center gap-3"
+          >
+            <div className="flex items-center gap-2 self-end">
+              <a
+                href={previewImageUrl}
+                download="whatsapp-image.jpg"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-medium"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setPreviewImageUrl(null)}
+                className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewImageUrl}
+              alt="WhatsApp full preview"
+              className="max-w-full max-h-[82vh] rounded-2xl object-contain shadow-2xl"
+            />
+          </div>
         </div>
       )}
 

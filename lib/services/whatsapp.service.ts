@@ -49,6 +49,7 @@ interface WaClientState {
   pushName: string | null;
   myAvatarUrl: string | null;
   lastError: string | null;
+  everConnected?: boolean;
   isConnecting?: boolean;
   socket: WASocket | null;
   chats: Map<string, WaChatItem>;
@@ -518,7 +519,7 @@ export async function connectWhatsApp(
       logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
       printQRInTerminal: false,
       browser: Browsers.ubuntu("Chrome"),
-      syncFullHistory: true,
+      syncFullHistory: false,
       markOnlineOnConnect: true,
       keepAliveIntervalMs: 25_000,
       connectTimeoutMs: 60_000,
@@ -581,6 +582,7 @@ export async function connectWhatsApp(
     }
     if (connection === "open") {
       st.status = "connected";
+      st.everConnected = true;
       st.qrDataUrl = null;
       st.pairingCode = null;
       st.lastError = null;
@@ -608,6 +610,7 @@ export async function connectWhatsApp(
       st.socket = null;
       if (loggedOut) {
         st.status = "disconnected";
+        st.everConnected = false;
         st.qrDataUrl = null;
         st.pairingCode = null;
         st.phoneNumber = null;
@@ -858,6 +861,7 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
     phoneNumber: st.phoneNumber,
     pushName: st.pushName,
     myAvatarUrl: st.myAvatarUrl,
+    everConnected: Boolean(st.everConnected),
     lastError: st.lastError,
     chats,
     messages: jid ? st.messages.get(jid) || [] : undefined,

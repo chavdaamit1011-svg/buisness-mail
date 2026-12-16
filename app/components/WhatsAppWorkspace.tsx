@@ -63,6 +63,7 @@ export default function WhatsAppWorkspace() {
   const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
   const [pushName, setPushName] = useState<string | null>(null);
   const [myAvatarUrl, setMyAvatarUrl] = useState<string | null>(null);
+  const [everConnected, setEverConnected] = useState(false);
   const [chats, setChats] = useState<WaChatItem[]>([]);
   const [activeJid, setActiveJid] = useState<string | null>(null);
   const [messages, setMessages] = useState<WaMessageItem[]>([]);
@@ -99,6 +100,7 @@ export default function WhatsAppWorkspace() {
     setPhoneNumber(data.phoneNumber || null);
     setPushName(data.pushName || null);
     setMyAvatarUrl(data.myAvatarUrl || null);
+    setEverConnected(Boolean(data.everConnected));
     if (Array.isArray(data.chats)) {
       setChats(data.chats);
     }
@@ -302,7 +304,8 @@ export default function WhatsAppWorkspace() {
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#25D366]/15 text-[#128C7E]">
               WhatsApp
             </span>
-            {(status === "connected" || (status === "connecting" && chats.length > 0)) && (
+            {(status === "connected" ||
+              (status === "connecting" && (chats.length > 0 || everConnected))) && (
               <div className="hidden sm:inline-flex items-center gap-2 text-xs text-[#5a655e]">
                 {myAvatarUrl && (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -368,7 +371,8 @@ export default function WhatsAppWorkspace() {
       )}
 
       {/* Main Content */}
-      {status !== "connected" && !(status === "connecting" && chats.length > 0) ? (
+      {status !== "connected" &&
+      !(status === "connecting" && (chats.length > 0 || everConnected)) ? (
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="w-full max-w-md bg-white rounded-3xl border border-[#e5e7e2] shadow-sm p-8 text-center space-y-5">
             <div className="w-12 h-12 rounded-2xl bg-[#25D366]/15 text-[#128C7E] flex items-center justify-center mx-auto">

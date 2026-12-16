@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import pino from "pino";
 import QRCode from "qrcode";
@@ -75,7 +76,17 @@ function getSafeUserKey(userEmail: string): string {
 }
 
 function getAuthDir(userEmail: string): string {
-  const dir = path.join(process.cwd(), ".wa-auth", getSafeUserKey(userEmail));
+  const safeKey = getSafeUserKey(userEmail);
+  const baseDir =
+    process.env.WA_AUTH_DIR || path.join(os.homedir(), ".onebox-wa-auth");
+  const dir = path.join(baseDir, safeKey);
+  if (!fs.existsSync(dir)) {
+    const legacyDir = path.join(process.cwd(), ".wa-auth", safeKey);
+    if (fs.existsSync(legacyDir)) {
+      fs.mkdirSync(baseDir, { recursive: true });
+      fs.cpSync(legacyDir, dir, { recursive: true });
+    }
+  }
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

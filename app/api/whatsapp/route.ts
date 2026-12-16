@@ -202,12 +202,12 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: false, error: "Unknown action" }, { status: 400 });
   } catch (err) {
+    console.error("[api/whatsapp POST]", err);
+    const errObj = err as { message?: string; output?: { payload?: { message?: string } } } | null;
     const msg =
       err instanceof Error
         ? err.message
-        : typeof err === "string"
-        ? err
-        : "WhatsApp connection error";
+        : errObj?.message || errObj?.output?.payload?.message || (typeof err === "string" ? err : "WhatsApp connection error");
     const status = msg.toLowerCase().includes("reconnect") ? 503 : 500;
     return NextResponse.json({ ok: false, error: msg }, { status });
   }

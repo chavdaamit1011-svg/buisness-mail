@@ -475,7 +475,8 @@ function recordIncomingMessage(
 
 export async function connectWhatsApp(
   userEmail: string,
-  pairingPhone?: string
+  pairingPhone?: string,
+  forceReconnect = false
 ): Promise<void> {
   const st = getOrCreateState(userEmail);
   const cleanPhone = pairingPhone ? pairingPhone.replace(/[^0-9]/g, "") : "";
@@ -483,7 +484,7 @@ export async function connectWhatsApp(
     throw new Error("Enter a valid phone number with country code (e.g. 919876543210).");
   }
 
-  if (cleanPhone && st.socket && st.status !== "connected") {
+  if ((cleanPhone || forceReconnect) && st.socket && st.status !== "connected") {
     try {
       st.socket.end(undefined);
     } catch {
@@ -491,6 +492,7 @@ export async function connectWhatsApp(
     }
     st.socket = null;
     st.status = "disconnected";
+    st.isConnecting = false;
   }
 
   if (st.isConnecting) return;
@@ -932,24 +934,45 @@ export async function markWhatsAppChatRead(userEmail: string, jid: string) {
   }
 }
 
+async function ensureConnectedSocket(userEmail: string): Promise<{
+  st: WaClientState;
+  sock: WASocket;
+}> {
+  const st = getOrCreateState(userEmail);
+  if (st.socket && st.status === "connected") {
+    return { st, sock: st.socket };
+  }
+  if (!hasSavedWhatsAppSession(userEmail)) {
+    throw new Error("WhatsApp is not linked. Please scan QR or enter pairing code.");
+  }
+  if (!st.socket && !st.isConnecting) {
+    await connectWhatsApp(userEmail);
+  }
+  for (let i = 0; i < 20; i++) {
+    if (st.socket && st.status === "connected") {
+      return { st, sock: st.socket };
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error("WhatsApp is reconnecting. Please try again in a moment.");
+}
+
 export async function sendWhatsAppText(
   userEmail: string,
   jid: string,
   text: string,
   quotedId?: string
 ) {
-  const st = getOrCreateState(userEmail);
-  if (!st.socket || st.status !== "connected") {
-    throw new Error("WhatsApp is not connected.");
-  }
+  const { st, sock } = await ensureConnectedSocket(userEmail);
   const quoted = quotedId ? st.rawMessages.get(`${jid}::${quotedId}`) : undefined;
-  const sent = await st.socket.sendMessage(
+  const sent = await sock.sendMessage(
     jid,
     { text },
     quoted ? { quoted } : undefined
   );
   if (sent) {
     recordIncomingMessage(st, sent);
+    scheduleSaveStore(userEmail, st);
   }
 }
 
@@ -963,14 +986,11 @@ export async function sendWhatsAppMedia(
     caption?: string;
   }
 ) {
-  const st = getOrCreateState(userEmail);
-  if (!st.socket || st.status !== "connected") {
-    throw new Error("WhatsApp is not connected.");
-  }
+  const { st, sock } = await ensureConnectedSocket(userEmail);
   const buf = Buffer.from(input.base64, "base64");
   const isImage = input.mimeType.startsWith("image/");
   const isVideo = input.mimeType.startsWith("video/");
-  const sent = await st.socket.sendMessage(
+  const sent = await sock.sendMessage(
     jid,
     isImage
       ? { image: buf, mimetype: input.mimeType, caption: input.caption || "" }
@@ -985,6 +1005,7 @@ export async function sendWhatsAppMedia(
   );
   if (sent) {
     recordIncomingMessage(st, sent);
+    scheduleSaveStore(userEmail, st);
   }
 }
 
@@ -994,17 +1015,15 @@ export async function forwardWhatsAppMessage(
   messageId: string,
   toJid: string
 ) {
-  const st = getOrCreateState(userEmail);
-  if (!st.socket || st.status !== "connected") {
-    throw new Error("WhatsApp is not connected.");
-  }
+  const { st, sock } = await ensureConnectedSocket(userEmail);
   const raw = st.rawMessages.get(`${fromJid}::${messageId}`);
   if (!raw) {
     throw new Error("Message not found to forward.");
   }
-  const sent = await st.socket.sendMessage(toJid, { forward: raw });
+  const sent = await sock.sendMessage(toJid, { forward: raw });
   if (sent) {
     recordIncomingMessage(st, sent);
+    scheduleSaveStore(userEmail, st);
   }
 }
 
@@ -1019,7 +1038,19 @@ export async function downloadWhatsAppMedia(
   if (cached) return cached;
 
   const raw = st.rawMessages.get(cacheKey);
-  if (!raw) return null;
+  if (!raw) {
+    // Fall back to persisted thumbnailDataUrl from store.json if available
+    const persisted = (st.messages.get(jid) || []).find((m) => m.id === messageId);
+    if (persisted?.thumbnailDataUrl?.startsWith("data:image/jpeg;base64,")) {
+      const b64 = persisted.thumbnailDataUrl.slice("data:image/jpeg;base64,".length);
+      return {
+        buffer: Buffer.from(b64, "base64"),
+        mimeType: "image/jpeg",
+        fileName: persisted.fileName || `whatsapp-${messageId}.jpg`,
+      };
+    }
+    return null;
+  }
   const parsed = extractMessageContent(raw);
   const unwrapped = unwrapInnerMessage(raw.message);
 

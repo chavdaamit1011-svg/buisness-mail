@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
     const action = String(body?.action || "");
 
     if (action === "connect") {
-      await connectWhatsApp(session.email);
+      await connectWhatsApp(session.email, undefined, Boolean(body?.force));
       return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
     }
 

@@ -114,12 +114,12 @@ export default function WhatsAppWorkspace() {
     return data.status as string;
   }, []);
 
-  const triggerConnect = useCallback(async () => {
+  const triggerConnect = useCallback(async (force = false) => {
     setError("");
     const res = await fetch("/api/whatsapp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "connect" }),
+      body: JSON.stringify({ action: "connect", force }),
     });
     const data = await res.json().catch(() => null);
     if (data?.ok) {
@@ -337,7 +337,7 @@ export default function WhatsAppWorkspace() {
                 {status === "connecting" && (
                   <button
                     type="button"
-                    onClick={() => void triggerConnect()}
+                    onClick={() => void triggerConnect(true)}
                     className="text-[10px] text-amber-600 hover:underline cursor-pointer"
                   >
                     (Reconnecting... Click to retry)

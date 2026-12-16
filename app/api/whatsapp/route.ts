@@ -6,6 +6,7 @@ import {
   downloadWhatsAppMedia,
   forwardWhatsAppMessage,
   getWhatsAppState,
+  hasSavedWhatsAppSession,
   sendWhatsAppMedia,
   sendWhatsAppText,
   startNewWhatsAppChat,
@@ -36,7 +37,11 @@ export async function GET(req: NextRequest) {
   }
 
   const jid = req.nextUrl.searchParams.get("jid");
-  const state = getWhatsAppState(session.email, jid);
+  let state = getWhatsAppState(session.email, jid);
+  if (state.status === "disconnected" && hasSavedWhatsAppSession(session.email)) {
+    await connectWhatsApp(session.email).catch(() => null);
+    state = getWhatsAppState(session.email, jid);
+  }
   return NextResponse.json({ ok: true, ...state });
 }
 

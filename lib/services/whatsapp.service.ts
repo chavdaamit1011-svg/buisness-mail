@@ -15,6 +15,7 @@ import makeWASocket, {
 export interface WaChatItem {
   jid: string;
   name: string;
+  avatarUrl?: string | null;
   unreadCount: number;
   lastMessageText: string;
   lastMessageAt: number;
@@ -41,9 +42,12 @@ interface WaClientState {
   pairingCode: string | null;
   phoneNumber: string | null;
   pushName: string | null;
+  myAvatarUrl: string | null;
   lastError: string | null;
   socket: WASocket | null;
   chats: Map<string, WaChatItem>;
+  contacts: Map<string, string>;
+  profilePics: Map<string, string | null>;
   messages: Map<string, WaMessageItem[]>;
   rawMessages: Map<string, WAMessage>;
 }
@@ -76,9 +80,12 @@ function getOrCreateState(userEmail: string): WaClientState {
       pairingCode: null,
       phoneNumber: null,
       pushName: null,
+      myAvatarUrl: null,
       lastError: null,
       socket: null,
       chats: new Map(),
+      contacts: new Map(),
+      profilePics: new Map(),
       messages: new Map(),
       rawMessages: new Map(),
     };
@@ -252,8 +259,28 @@ export async function connectWhatsApp(
     logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
     printQRInTerminal: false,
     browser: Browsers.ubuntu("Chrome"),
-    syncFullHistory: false,
+    syncFullHistory: true,
+    markOnlineOnConnect: true,
+    keepAliveIntervalMs: 25_000,
+    connectTimeoutMs: 60_000,
   });
+
+  const fetchAvatar = async (jid: string) => {
+    if (!jid || st.profilePics.has(jid)) return;
+    st.profilePics.set(jid, null);
+    try {
+      const url = await sock.profilePictureUrl(jid, "image");
+      if (url) {
+        st.profilePics.set(jid, url);
+        const existing = st.chats.get(jid);
+        if (existing) {
+          st.chats.set(jid, { ...existing, avatarUrl: url });
+        }
+      }
+    } catch {
+      // privacy settings or no avatar
+    }
+  };
 
   st.socket = sock;
   let pairingRequested = false;
@@ -285,8 +312,21 @@ export async function connectWhatsApp(
       st.qrDataUrl = null;
       st.pairingCode = null;
       st.lastError = null;
-      st.phoneNumber = sock.user?.id?.split(":")[0] || null;
+      const rawId = sock.user?.id || "";
+      st.phoneNumber = rawId.split(":")[0] || null;
       st.pushName = sock.user?.name || null;
+      if (st.phoneNumber) {
+        const myJid = `${st.phoneNumber}@s.whatsapp.net`;
+        sock
+          .profilePictureUrl(myJid, "image")
+          .then((u) => {
+            if (u) st.myAvatarUrl = u;
+          })
+          .catch(() => null);
+      }
+      // Fetch avatars for top 20 chats
+      const topJids = Array.from(st.chats.keys()).slice(0, 20);
+      topJids.forEach((j) => void fetchAvatar(j));
     } else if (connection === "close") {
       const code = (
         lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
@@ -300,32 +340,57 @@ export async function connectWhatsApp(
         st.pairingCode = null;
         st.phoneNumber = null;
         st.pushName = null;
+        st.myAvatarUrl = null;
         fs.rmSync(authDir, { recursive: true, force: true });
       } else if (restartRequired || !st.pairingCode) {
-        st.status = "disconnected";
-        // Reconnect preserving creds (required after 515 pairing handshake)
+        // Keep status as 'connecting' on transient drops so UI doesn't flash back to QR
+        st.status = "connecting";
         setTimeout(() => {
           void connectWhatsApp(userEmail);
-        }, 1000);
+        }, 1200);
       } else {
         st.status = "disconnected";
       }
     }
   });
 
-  sock.ev.on("messaging-history.set", ({ chats, messages }) => {
+  const applyContactNames = (
+    list: Array<{ id?: string; name?: string | null; notify?: string | null; verifiedName?: string | null }>
+  ) => {
+    for (const c of list) {
+      if (!c.id) continue;
+      const bestName = c.name || c.verifiedName || c.notify || "";
+      if (!bestName) continue;
+      st.contacts.set(c.id, bestName);
+      const existing = st.chats.get(c.id);
+      if (existing) {
+        st.chats.set(c.id, { ...existing, name: bestName });
+      }
+    }
+  };
+
+  sock.ev.on("contacts.upsert", applyContactNames);
+  sock.ev.on("contacts.update", applyContactNames);
+
+  sock.ev.on("messaging-history.set", ({ chats, contacts, messages }) => {
+    if (Array.isArray(contacts)) {
+      applyContactNames(contacts);
+    }
     for (const c of chats) {
       if (!c.id || c.id === "status@broadcast") continue;
       const prev = st.chats.get(c.id);
       const ts = Number(c.conversationTimestamp || 0) * 1000;
+      const contactName = st.contacts.get(c.id);
       st.chats.set(c.id, {
         jid: c.id,
-        name: c.name || prev?.name || c.id.split("@")[0],
+        name: contactName || c.name || prev?.name || c.id.split("@")[0],
+        avatarUrl: st.profilePics.get(c.id) ?? prev?.avatarUrl ?? null,
         unreadCount: c.unreadCount || prev?.unreadCount || 0,
         lastMessageText: prev?.lastMessageText || "",
         lastMessageAt: Math.max(prev?.lastMessageAt || 0, ts),
         isGroup: c.id.endsWith("@g.us"),
       });
+      void fetchAvatar(c.id);
     }
     for (const m of messages) {
       recordIncomingMessage(st, m);
@@ -337,22 +402,34 @@ export async function connectWhatsApp(
       if (!c.id || c.id === "status@broadcast") continue;
       const prev = st.chats.get(c.id);
       const ts = Number(c.conversationTimestamp || 0) * 1000;
+      const contactName = st.contacts.get(c.id);
       st.chats.set(c.id, {
         jid: c.id,
-        name: c.name || prev?.name || c.id.split("@")[0],
+        name: contactName || c.name || prev?.name || c.id.split("@")[0],
+        avatarUrl: st.profilePics.get(c.id) ?? prev?.avatarUrl ?? null,
         unreadCount: c.unreadCount ?? prev?.unreadCount ?? 0,
         lastMessageText: prev?.lastMessageText || "",
         lastMessageAt: Math.max(prev?.lastMessageAt || 0, ts),
         isGroup: c.id.endsWith("@g.us"),
       });
+      void fetchAvatar(c.id);
     }
   });
 
   sock.ev.on("messages.upsert", ({ messages }) => {
     for (const m of messages) {
       recordIncomingMessage(st, m);
+      const jid = m.key?.remoteJid;
+      if (jid && jid !== "status@broadcast") {
+        void fetchAvatar(jid);
+      }
     }
   });
+}
+
+export function hasSavedWhatsAppSession(userEmail: string): boolean {
+  const credsPath = path.join(getAuthDir(userEmail), "creds.json");
+  return fs.existsSync(credsPath);
 }
 
 export async function disconnectWhatsApp(
@@ -387,15 +464,20 @@ export async function disconnectWhatsApp(
 
 export function getWhatsAppState(userEmail: string, jid?: string | null) {
   const st = getOrCreateState(userEmail);
-  const chats = Array.from(st.chats.values()).sort(
-    (a, b) => b.lastMessageAt - a.lastMessageAt
-  );
+  const chats = Array.from(st.chats.values())
+    .map((c) => ({
+      ...c,
+      name: st.contacts.get(c.jid) || c.name,
+      avatarUrl: st.profilePics.get(c.jid) ?? c.avatarUrl ?? null,
+    }))
+    .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
   return {
     status: st.status,
     qrDataUrl: st.qrDataUrl,
     pairingCode: st.pairingCode,
     phoneNumber: st.phoneNumber,
     pushName: st.pushName,
+    myAvatarUrl: st.myAvatarUrl,
     lastError: st.lastError,
     chats,
     messages: jid ? st.messages.get(jid) || [] : undefined,

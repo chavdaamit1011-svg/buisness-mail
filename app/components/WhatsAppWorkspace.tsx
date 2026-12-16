@@ -24,6 +24,7 @@ import BrandLogo from "./ui/BrandLogo";
 interface WaChatItem {
   jid: string;
   name: string;
+  avatarUrl?: string | null;
   unreadCount: number;
   lastMessageText: string;
   lastMessageAt: number;
@@ -55,6 +56,7 @@ export default function WhatsAppWorkspace() {
   const [requestingCode, setRequestingCode] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
   const [pushName, setPushName] = useState<string | null>(null);
+  const [myAvatarUrl, setMyAvatarUrl] = useState<string | null>(null);
   const [chats, setChats] = useState<WaChatItem[]>([]);
   const [activeJid, setActiveJid] = useState<string | null>(null);
   const [messages, setMessages] = useState<WaMessageItem[]>([]);
@@ -84,6 +86,7 @@ export default function WhatsAppWorkspace() {
     if (data.lastError) setError(data.lastError);
     setPhoneNumber(data.phoneNumber || null);
     setPushName(data.pushName || null);
+    setMyAvatarUrl(data.myAvatarUrl || null);
     if (Array.isArray(data.chats)) {
       setChats(data.chats);
     }
@@ -110,14 +113,14 @@ export default function WhatsAppWorkspace() {
 
   useEffect(() => {
     const t = setTimeout(() => {
-      void fetchState(activeJid);
+      void fetchState(null);
       if (!autoConnectCalledRef.current) {
         autoConnectCalledRef.current = true;
         void triggerConnect();
       }
     }, 0);
     return () => clearTimeout(t);
-  }, [fetchState, triggerConnect, activeJid]);
+  }, [fetchState, triggerConnect]);
 
   useEffect(() => {
     const intervalMs = status === "connected" ? 3000 : 1800;
@@ -272,10 +275,21 @@ export default function WhatsAppWorkspace() {
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#25D366]/15 text-[#128C7E]">
               WhatsApp
             </span>
-            {status === "connected" && (
-              <span className="hidden sm:inline text-xs text-[#5a655e]">
-                {pushName || phoneNumber || "Connected"}
-              </span>
+            {(status === "connected" || (status === "connecting" && chats.length > 0)) && (
+              <div className="hidden sm:inline-flex items-center gap-2 text-xs text-[#5a655e]">
+                {myAvatarUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={myAvatarUrl}
+                    alt="Profile"
+                    className="w-6 h-6 rounded-full object-cover border border-[#e5e7e2]"
+                  />
+                )}
+                <span>{pushName || phoneNumber || "Connected"}</span>
+                {status === "connecting" && (
+                  <span className="text-[10px] text-amber-600">(Reconnecting...)</span>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -321,7 +335,7 @@ export default function WhatsAppWorkspace() {
       )}
 
       {/* Main Content */}
-      {status !== "connected" ? (
+      {status !== "connected" && !(status === "connecting" && chats.length > 0) ? (
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="w-full max-w-md bg-white rounded-3xl border border-[#e5e7e2] shadow-sm p-8 text-center space-y-5">
             <div className="w-12 h-12 rounded-2xl bg-[#25D366]/15 text-[#128C7E] flex items-center justify-center mx-auto">
@@ -538,9 +552,18 @@ export default function WhatsAppWorkspace() {
                         isActive ? "bg-[#25D366]/10" : "hover:bg-[#f8f8f6]"
                       }`}
                     >
-                      <div className="w-10 h-10 rounded-full bg-[#128C7E] text-white flex items-center justify-center text-xs font-semibold shrink-0">
-                        {chat.name.slice(0, 2).toUpperCase()}
-                      </div>
+                      {chat.avatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={chat.avatarUrl}
+                          alt={chat.name}
+                          className="w-10 h-10 rounded-full object-cover shrink-0 border border-[#e5e7e2]"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-[#128C7E] text-white flex items-center justify-center text-xs font-semibold shrink-0">
+                          {chat.name.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-[#181c1a] truncate">
@@ -597,7 +620,19 @@ export default function WhatsAppWorkspace() {
               </div>
             ) : (
               <>
-                <div className="px-5 py-3 border-b border-[#f2f3ef] flex items-center justify-between">
+                <div className="px-5 py-3 border-b border-[#f2f3ef] flex items-center gap-3">
+                  {activeChat.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={activeChat.avatarUrl}
+                      alt={activeChat.name}
+                      className="w-9 h-9 rounded-full object-cover shrink-0 border border-[#e5e7e2]"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-[#128C7E] text-white flex items-center justify-center text-xs font-semibold shrink-0">
+                      {activeChat.name.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
                   <div>
                     <h3 className="text-sm font-semibold text-[#181c1a]">
                       {activeChat.name}
@@ -642,6 +677,22 @@ export default function WhatsAppWorkspace() {
                               src={mediaUrl}
                               alt="WhatsApp attachment"
                               className="max-w-[260px] max-h-[260px] rounded-xl mb-1.5 object-cover"
+                            />
+                          )}
+
+                          {msg.mediaType === "video" && mediaUrl && (
+                            <video
+                              controls
+                              src={mediaUrl}
+                              className="max-w-[280px] max-h-[260px] rounded-xl mb-1.5 bg-black"
+                            />
+                          )}
+
+                          {msg.mediaType === "audio" && mediaUrl && (
+                            <audio
+                              controls
+                              src={mediaUrl}
+                              className="max-w-[250px] mb-1.5"
                             />
                           )}
 

@@ -18,31 +18,38 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
-  const downloadJid = req.nextUrl.searchParams.get("downloadJid");
-  const messageId = req.nextUrl.searchParams.get("messageId");
-  if (downloadJid && messageId) {
-    const media = await downloadWhatsAppMedia(session.email, downloadJid, messageId).catch(
-      () => null
-    );
-    if (!media) {
-      return NextResponse.json({ ok: false, error: "Media not found" }, { status: 404 });
+  try {
+    const downloadJid = req.nextUrl.searchParams.get("downloadJid");
+    const messageId = req.nextUrl.searchParams.get("messageId");
+    if (downloadJid && messageId) {
+      const media = await downloadWhatsAppMedia(session.email, downloadJid, messageId).catch(
+        () => null
+      );
+      if (!media) {
+        return NextResponse.json({ ok: false, error: "Media not found" }, { status: 404 });
+      }
+      return new NextResponse(new Uint8Array(media.buffer), {
+        headers: {
+          "Content-Type": media.mimeType,
+          "Content-Disposition": `inline; filename="${encodeURIComponent(media.fileName)}"`,
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
     }
-    return new NextResponse(new Uint8Array(media.buffer), {
-      headers: {
-        "Content-Type": media.mimeType,
-        "Content-Disposition": `inline; filename="${encodeURIComponent(media.fileName)}"`,
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
-  }
 
-  const jid = req.nextUrl.searchParams.get("jid");
-  let state = getWhatsAppState(session.email, jid);
-  if (state.status === "disconnected" && hasSavedWhatsAppSession(session.email)) {
-    await connectWhatsApp(session.email).catch(() => null);
-    state = getWhatsAppState(session.email, jid);
+    const jid = req.nextUrl.searchParams.get("jid");
+    let state = getWhatsAppState(session.email, jid);
+    if (state.status === "disconnected" && hasSavedWhatsAppSession(session.email)) {
+      await connectWhatsApp(session.email).catch(() => null);
+      state = getWhatsAppState(session.email, jid);
+    }
+    return NextResponse.json({ ok: true, ...state });
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "WhatsApp error" },
+      { status: 500 }
+    );
   }
-  return NextResponse.json({ ok: true, ...state });
 }
 
 export async function POST(req: NextRequest) {

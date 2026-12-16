@@ -90,6 +90,13 @@ function getOrCreateState(userEmail: string): WaClientState {
       rawMessages: new Map(),
     };
     clientsMap.set(key, st);
+  } else {
+    if (!st.chats) st.chats = new Map();
+    if (!st.contacts) st.contacts = new Map();
+    if (!st.profilePics) st.profilePics = new Map();
+    if (!st.messages) st.messages = new Map();
+    if (!st.rawMessages) st.rawMessages = new Map();
+    if (st.myAvatarUrl === undefined) st.myAvatarUrl = null;
   }
   return st;
 }
@@ -467,8 +474,8 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
   const chats = Array.from(st.chats.values())
     .map((c) => ({
       ...c,
-      name: st.contacts.get(c.jid) || c.name,
-      avatarUrl: st.profilePics.get(c.jid) ?? c.avatarUrl ?? null,
+      name: st.contacts?.get(c.jid) || c.name,
+      avatarUrl: st.profilePics?.get(c.jid) ?? c.avatarUrl ?? null,
     }))
     .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
   return {

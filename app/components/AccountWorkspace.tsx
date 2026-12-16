@@ -178,9 +178,24 @@ export default function AccountWorkspace() {
     type: "ok" | "err";
     text: string;
   } | null>(null);
+  const [deviceSessions, setDeviceSessions] = useState<
+    {
+      sessionId: string;
+      email: string;
+      deviceLabel: string;
+      ipAddress: string;
+      provider: string;
+      gmailConnected: boolean;
+      isCurrentDevice: boolean;
+      isActiveAccount: boolean;
+      lastActiveAt: string;
+    }[]
+  >([]);
   const [loginLogs, setLoginLogs] = useState<
     {
       id: number;
+      email?: string;
+      deviceLabel?: string;
       ipAddress: string;
       userAgent: string;
       provider: string;
@@ -199,6 +214,7 @@ export default function AccountWorkspace() {
     if (!res.ok) return;
     const data = await res.json();
     if (data?.ok) {
+      setDeviceSessions(Array.isArray(data.sessions) ? data.sessions : []);
       setLoginLogs(Array.isArray(data.logs) ? data.logs : []);
       setAliases(Array.isArray(data.aliases) ? data.aliases : []);
       setDisposables(Array.isArray(data.disposables) ? data.disposables : []);
@@ -1153,6 +1169,99 @@ export default function AccountWorkspace() {
                   </div>
                 </div>
 
+                {/* Active Devices, Gmail Connections & Session Revoke */}
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
+                      <ShieldCheck className="w-4 h-4 text-[#046638]" />
+                      <span>Active Devices &amp; Connected Accounts ({deviceSessions.length})</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadSecurityData()}
+                      className="text-[11px] text-[#2a7de1] hover:underline cursor-pointer"
+                    >
+                      Refresh
+                    </button>
+                  </div>
+                  {deviceSessions.length === 0 ? (
+                    <p className="text-xs text-[#5a655e]">
+                      No active device sessions found.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#f2f3ef] text-xs">
+                      {deviceSessions.map((sess) => (
+                        <div
+                          key={sess.sessionId}
+                          className="py-3 flex flex-wrap items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-[#181c1a]">
+                                {sess.email}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                  sess.gmailConnected
+                                    ? "bg-[#2a7de1]/10 text-[#2a7de1]"
+                                    : "bg-[#046638]/10 text-[#046638]"
+                                }`}
+                              >
+                                {sess.provider === "gmail-oauth"
+                                  ? "Gmail Connected (Google OAuth)"
+                                  : sess.provider === "gmail-app"
+                                  ? "Gmail Connected (App Password)"
+                                  : "OneBox Mail (IMAP/SMTP)"}
+                              </span>
+                              {sess.isCurrentDevice && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#f2f3ef] text-[#181c1a]">
+                                  This device
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-[#5a655e]">
+                              {sess.deviceLabel} · IP {sess.ipAddress} · Last active{" "}
+                              {new Date(sess.lastActiveAt).toLocaleString()}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await fetch("/api/account/security", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  action: "revoke_session",
+                                  sessionId: sess.sessionId,
+                                  email: sess.email,
+                                }),
+                              });
+                              const data = await res.json().catch(() => null);
+                              if (data?.ok) {
+                                setDeviceSessions((prev) =>
+                                  prev.filter((x) => x.sessionId !== sess.sessionId)
+                                );
+                                setNotice({
+                                  type: "ok",
+                                  text: `Revoked session for ${sess.email} (${sess.deviceLabel}).`,
+                                });
+                                if (data.revokedSelf) {
+                                  router.push("/login");
+                                } else {
+                                  void loadAccount();
+                                }
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-medium cursor-pointer shrink-0"
+                          >
+                            Revoke session
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 {/* Login Activity Logs */}
                 <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-3">
                   <div className="flex items-center justify-between">
@@ -1178,10 +1287,11 @@ export default function AccountWorkspace() {
                         <div key={log.id} className="py-2.5 flex items-center justify-between gap-3">
                           <div className="min-w-0">
                             <p className="font-medium text-[#181c1a] truncate">
-                              {log.ipAddress} · {log.provider}
+                              {log.email ? `${log.email} · ` : ""}
+                              {log.deviceLabel || log.ipAddress} · {log.provider}
                             </p>
                             <p className="text-[11px] text-[#5a655e] truncate">
-                              {log.userAgent}
+                              IP {log.ipAddress} · {log.userAgent}
                             </p>
                           </div>
                           <div className="text-right shrink-0">

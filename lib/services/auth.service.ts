@@ -12,6 +12,7 @@ export interface AuthTokenPayload {
   userId: number;
   email: string;
   role: UserRole;
+  sid?: string;
   provider?: MailAccountProvider;
   encryptedPass?: string;
   encryptedRefreshToken?: string;
@@ -143,6 +144,7 @@ export interface SessionInfo {
   email: string;
   password: string;
   role: UserRole;
+  sid?: string;
   provider: MailAccountProvider;
   refreshToken?: string;
   accessToken?: string;
@@ -177,6 +179,7 @@ export function getSessionFromRequest(
       email: decoded.email,
       password,
       role: effectiveRole,
+      sid: decoded.sid,
       provider: decoded.provider || "stalwart",
       refreshToken,
       accessToken,

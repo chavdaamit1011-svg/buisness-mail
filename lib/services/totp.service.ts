@@ -56,6 +56,25 @@ export function verifyTotpCode(secret: string, token: string): boolean {
   return false;
 }
 
+export function parseDeviceLabel(userAgent: string): string {
+  const ua = userAgent || "";
+  let browser = "Browser";
+  if (/Edg\//i.test(ua)) browser = "Edge";
+  else if (/OPR\//i.test(ua) || /Opera/i.test(ua)) browser = "Opera";
+  else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) browser = "Chrome";
+  else if (/Firefox\//i.test(ua)) browser = "Firefox";
+  else if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) browser = "Safari";
+
+  let os = "Unknown OS";
+  if (/Windows NT/i.test(ua)) os = "Windows";
+  else if (/iPhone|iPad/i.test(ua)) os = "iOS";
+  else if (/Android/i.test(ua)) os = "Android";
+  else if (/Mac OS X/i.test(ua)) os = "macOS";
+  else if (/Linux/i.test(ua)) os = "Linux";
+
+  return `${browser} on ${os}`;
+}
+
 export async function ensureSecurityTables() {
   if (!isDatabaseConfigured()) return;
   await query(`
@@ -66,6 +85,17 @@ export async function ensureSecurityTables() {
       user_agent TEXT NOT NULL DEFAULT 'unknown',
       provider TEXT NOT NULL DEFAULT 'password',
       status TEXT NOT NULL DEFAULT 'success',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      session_id TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      device_label TEXT NOT NULL DEFAULT 'Browser',
+      ip_address TEXT NOT NULL DEFAULT 'unknown',
+      provider TEXT NOT NULL DEFAULT 'stalwart',
+      user_agent TEXT NOT NULL DEFAULT 'unknown',
+      revoked BOOLEAN NOT NULL DEFAULT FALSE,
+      last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE TABLE IF NOT EXISTS user_2fa (
@@ -82,6 +112,46 @@ export async function ensureSecurityTables() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `).catch(() => null);
+}
+
+export async function upsertDeviceSession(input: {
+  sessionId: string;
+  email: string;
+  ipAddress: string;
+  userAgent: string;
+  provider: string;
+}) {
+  if (!isDatabaseConfigured()) return;
+  await ensureSecurityTables();
+  const deviceLabel = parseDeviceLabel(input.userAgent);
+  await query(
+    `INSERT INTO user_sessions (session_id, email, device_label, ip_address, provider, user_agent, revoked, last_active_at)
+     VALUES ($1, $2, $3, $4, $5, $6, FALSE, NOW())
+     ON CONFLICT (session_id) DO UPDATE
+     SET device_label = EXCLUDED.device_label,
+         ip_address = EXCLUDED.ip_address,
+         provider = EXCLUDED.provider,
+         user_agent = EXCLUDED.user_agent,
+         last_active_at = NOW()`,
+    [
+      input.sessionId,
+      input.email.toLowerCase(),
+      deviceLabel,
+      input.ipAddress.slice(0, 120),
+      input.provider,
+      input.userAgent.slice(0, 300),
+    ]
+  ).catch(() => null);
+}
+
+export async function isSessionRevoked(sessionId: string): Promise<boolean> {
+  if (!isDatabaseConfigured() || !sessionId) return false;
+  await ensureSecurityTables();
+  const res = await query<{ revoked: boolean }>(
+    `SELECT revoked FROM user_sessions WHERE session_id = $1 LIMIT 1`,
+    [sessionId]
+  ).catch(() => null);
+  return Boolean(res?.rows[0]?.revoked);
 }
 
 export async function recordLoginActivity(input: {

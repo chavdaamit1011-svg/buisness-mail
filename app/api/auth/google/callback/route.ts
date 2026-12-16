@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured } from "@/lib/config/db";
 import {
@@ -12,7 +13,10 @@ import {
   saveGoogleOAuthTokens,
 } from "@/lib/services/google-oauth.service";
 import { verifyImapCredentials } from "@/lib/services/imap.service";
-import { recordLoginActivity } from "@/lib/services/totp.service";
+import {
+  recordLoginActivity,
+  upsertDeviceSession,
+} from "@/lib/services/totp.service";
 
 export async function GET(req: NextRequest) {
   const origin = getPublicOrigin(req);
@@ -105,10 +109,12 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    const sid = crypto.randomUUID();
     const jwtToken = signAuthToken({
       userId: 0,
       email,
       role: "user",
+      sid,
       provider: "gmail-oauth",
       // Only embed encrypted tokens in cookie when DB is not configured
       ...(!isDatabaseConfigured()
@@ -122,16 +128,28 @@ export async function GET(req: NextRequest) {
         : {}),
     });
 
-    await recordLoginActivity({
-      email,
-      ipAddress:
-        req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-        req.headers.get("x-real-ip") ||
-        "127.0.0.1",
-      userAgent: req.headers.get("user-agent") || "unknown",
-      provider: "google-oauth",
-      status: "success",
-    });
+    const ipAddress =
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      req.headers.get("x-real-ip") ||
+      "127.0.0.1";
+    const userAgent = req.headers.get("user-agent") || "unknown";
+
+    await Promise.all([
+      recordLoginActivity({
+        email,
+        ipAddress,
+        userAgent,
+        provider: "google-oauth",
+        status: "success",
+      }),
+      upsertDeviceSession({
+        sessionId: sid,
+        email,
+        ipAddress,
+        userAgent,
+        provider: "gmail-oauth",
+      }),
+    ]);
 
     const res = NextResponse.redirect(new URL("/inbox", origin));
     res.cookies.delete("onebox_google_state");

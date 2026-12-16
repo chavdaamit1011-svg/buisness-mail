@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import {
@@ -13,6 +14,7 @@ import { verifyImapCredentials } from "@/lib/services/imap.service";
 import {
   ensureSecurityTables,
   recordLoginActivity,
+  upsertDeviceSession,
 } from "@/lib/services/totp.service";
 
 export async function POST(req: NextRequest) {
@@ -56,10 +58,29 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const sid = crypto.randomUUID();
+      await Promise.all([
+        recordLoginActivity({
+          email: cleanEmail,
+          ipAddress,
+          userAgent,
+          provider: "gmail-app",
+          status: "success",
+        }),
+        upsertDeviceSession({
+          sessionId: sid,
+          email: cleanEmail,
+          ipAddress,
+          userAgent,
+          provider: "gmail-app",
+        }),
+      ]);
+
       const token = signAuthToken({
         userId: 0,
         email: cleanEmail,
         role: "user",
+        sid,
         provider: "gmail-app",
         encryptedPass: encryptMailSecret(appPassword),
       });
@@ -206,21 +227,32 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const sid = crypto.randomUUID();
     if (isDatabaseConfigured()) {
       await ensureSecurityTables();
-      await recordLoginActivity({
-        email: cleanEmail,
-        ipAddress,
-        userAgent,
-        provider: "password",
-        status: "success",
-      });
+      await Promise.all([
+        recordLoginActivity({
+          email: cleanEmail,
+          ipAddress,
+          userAgent,
+          provider: "stalwart",
+          status: "success",
+        }),
+        upsertDeviceSession({
+          sessionId: sid,
+          email: cleanEmail,
+          ipAddress,
+          userAgent,
+          provider: "stalwart",
+        }),
+      ]);
     }
 
     const token = signAuthToken({
       userId,
       email: cleanEmail,
       role,
+      sid,
       encryptedPass: encryptMailSecret(String(password)),
     });
 

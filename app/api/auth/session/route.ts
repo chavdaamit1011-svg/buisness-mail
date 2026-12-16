@@ -6,11 +6,49 @@ import {
   signAccountTokensCookie,
   verifyAuthToken,
 } from "@/lib/services/auth.service";
+import { isSessionRevoked } from "@/lib/services/totp.service";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session) {
     return NextResponse.json({ ok: true, authenticated: false, user: null });
+  }
+
+  const revoked = session.sid ? await isSessionRevoked(session.sid) : false;
+  if (revoked) {
+    const tokens = readAccountTokensCookie(req);
+    delete tokens[session.email.toLowerCase()];
+    const remaining = Object.keys(tokens);
+    if (remaining.length > 0 && tokens[remaining[0]]) {
+      const nextRes = NextResponse.json({
+        ok: true,
+        authenticated: true,
+        switchedTo: remaining[0],
+        user: { email: remaining[0], role: "user" },
+      });
+      nextRes.cookies.set("smpt_token", tokens[remaining[0]], {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+      nextRes.cookies.set("onebox_accounts", signAccountTokensCookie(tokens), {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+      return nextRes;
+    }
+    const res = NextResponse.json({
+      ok: true,
+      authenticated: false,
+      revoked: true,
+      user: null,
+    });
+    res.cookies.delete("smpt_token");
+    res.cookies.delete("onebox_accounts");
+    return res;
   }
 
   if (isDatabaseConfigured() && session.provider === "stalwart") {

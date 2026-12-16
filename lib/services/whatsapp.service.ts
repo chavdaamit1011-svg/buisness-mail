@@ -357,7 +357,8 @@ function applyReactionToMessage(
 
 function recordIncomingMessage(
   st: WaClientState,
-  msg: WAMessage
+  msg: WAMessage,
+  incrementUnread = false
 ) {
   const jid = msg.key?.remoteJid;
   const id = msg.key?.id;
@@ -450,6 +451,8 @@ function recordIncomingMessage(
   }
 
   const prevChat = st.chats.get(jid);
+  const shouldIncrementUnread =
+    incrementUnread && !msg.key?.fromMe && existingIdx === -1;
   st.chats.set(jid, {
     jid,
     name:
@@ -458,10 +461,15 @@ function recordIncomingMessage(
         : !msg.key?.fromMe && msg.pushName
         ? msg.pushName
         : prevChat?.name || jid.split("@")[0],
-    unreadCount: prevChat?.unreadCount || 0,
-    lastMessageText: parsed.text,
+    avatarUrl: prevChat?.avatarUrl ?? st.profilePics?.get(jid) ?? null,
+    unreadCount: shouldIncrementUnread
+      ? (prevChat?.unreadCount || 0) + 1
+      : prevChat?.unreadCount || 0,
+    lastMessageText: parsed.text || (parsed.mediaType ? parsed.mediaType : prevChat?.lastMessageText || ""),
     lastMessageAt: Math.max(prevChat?.lastMessageAt || 0, tsMs),
     isGroup: jid.endsWith("@g.us"),
+    isPinned: prevChat?.isPinned,
+    isArchived: prevChat?.isArchived,
   });
 }
 
@@ -713,9 +721,27 @@ export async function connectWhatsApp(
     }
   });
 
-  sock.ev.on("messages.upsert", ({ messages }) => {
+  sock.ev.on("chats.update", (updates) => {
+    for (const c of updates) {
+      if (!c.id || !isAllowedChatJid(c.id)) continue;
+      const prev = st.chats.get(c.id);
+      if (!prev) continue;
+      st.chats.set(c.id, {
+        ...prev,
+        unreadCount:
+          typeof c.unreadCount === "number" ? c.unreadCount : prev.unreadCount,
+        isPinned:
+          c.pinned !== undefined ? Boolean(c.pinned) : prev.isPinned,
+        isArchived:
+          c.archived !== undefined ? Boolean(c.archived) : prev.isArchived,
+      });
+    }
+    scheduleSaveStore(userEmail, st);
+  });
+
+  sock.ev.on("messages.upsert", ({ messages, type }) => {
     for (const m of messages) {
-      recordIncomingMessage(st, m);
+      recordIncomingMessage(st, m, type === "notify");
       const jid = m.key?.remoteJid;
       if (jid && jid !== "status@broadcast") {
         void fetchAvatar(jid);
@@ -857,6 +883,10 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
       if (pinDiff !== 0) return pinDiff;
       return b.lastMessageAt - a.lastMessageAt;
     });
+  const totalUnread = chats.reduce(
+    (sum, c) => sum + (!c.isArchived ? c.unreadCount || 0 : 0),
+    0
+  );
   return {
     status: st.status,
     qrDataUrl: st.qrDataUrl,
@@ -866,9 +896,40 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
     myAvatarUrl: st.myAvatarUrl,
     everConnected: Boolean(st.everConnected),
     lastError: st.lastError,
+    totalUnread,
     chats,
     messages: jid ? st.messages.get(jid) || [] : undefined,
   };
+}
+
+export function getWhatsAppUnreadSummary(userEmail: string) {
+  const st = getOrCreateState(userEmail);
+  let totalUnread = 0;
+  for (const c of st.chats.values()) {
+    if (isAllowedChatJid(c.jid) && !c.isArchived) {
+      totalUnread += c.unreadCount || 0;
+    }
+  }
+  return { status: st.status, totalUnread };
+}
+
+export async function markWhatsAppChatRead(userEmail: string, jid: string) {
+  const st = getOrCreateState(userEmail);
+  const existing = st.chats.get(jid);
+  if (existing && existing.unreadCount > 0) {
+    st.chats.set(jid, { ...existing, unreadCount: 0 });
+    scheduleSaveStore(userEmail, st);
+  }
+  if (st.socket && st.status === "connected") {
+    const msgs = st.messages.get(jid) || [];
+    const lastIncoming = [...msgs].reverse().find((m) => !m.fromMe);
+    if (lastIncoming) {
+      const raw = st.rawMessages.get(`${jid}::${lastIncoming.id}`);
+      if (raw?.key) {
+        await st.socket.readMessages([raw.key]).catch(() => null);
+      }
+    }
+  }
 }
 
 export async function sendWhatsAppText(

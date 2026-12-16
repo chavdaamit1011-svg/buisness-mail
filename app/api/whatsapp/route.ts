@@ -6,7 +6,9 @@ import {
   downloadWhatsAppMedia,
   forwardWhatsAppMessage,
   getWhatsAppState,
+  getWhatsAppUnreadSummary,
   hasSavedWhatsAppSession,
+  markWhatsAppChatRead,
   sendWhatsAppMedia,
   sendWhatsAppReaction,
   sendWhatsAppText,
@@ -40,7 +42,17 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    if (req.nextUrl.searchParams.get("summary") === "1") {
+      return NextResponse.json({
+        ok: true,
+        ...getWhatsAppUnreadSummary(session.email),
+      });
+    }
+
     const jid = req.nextUrl.searchParams.get("jid");
+    if (jid) {
+      await markWhatsAppChatRead(session.email, jid);
+    }
     let state = getWhatsAppState(session.email, jid);
     if (state.status === "disconnected" && hasSavedWhatsAppSession(session.email)) {
       await connectWhatsApp(session.email).catch(() => null);

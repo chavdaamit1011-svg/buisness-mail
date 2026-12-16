@@ -71,7 +71,7 @@ export default function WhatsAppWorkspace() {
   const [activeJid, setActiveJid] = useState<string | null>(null);
   const [messages, setMessages] = useState<WaMessageItem[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [chatTab, setChatTab] = useState<"all" | "archived">("all");
+  const [chatTab, setChatTab] = useState<"all" | "unread" | "archived">("all");
   const [messageText, setMessageText] = useState("");
   const [replyingTo, setReplyingTo] = useState<WaMessageItem | null>(null);
   const [forwardingMsg, setForwardingMsg] = useState<WaMessageItem | null>(null);
@@ -172,10 +172,16 @@ export default function WhatsAppWorkspace() {
     [chats]
   );
 
+  const unreadChatCount = useMemo(
+    () => chats.filter((c) => !c.isArchived && (c.unreadCount || 0) > 0).length,
+    [chats]
+  );
+
   const filteredChats = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return chats.filter((c) => {
       if (chatTab === "archived" && !c.isArchived) return false;
+      if (chatTab === "unread" && (c.isArchived || !(c.unreadCount > 0))) return false;
       if (chatTab === "all" && c.isArchived) return false;
       if (!q) return true;
       return (
@@ -593,6 +599,17 @@ export default function WhatsAppWorkspace() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setChatTab("unread")}
+                  className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${
+                    chatTab === "unread"
+                      ? "bg-[#25D366]/15 text-[#128C7E]"
+                      : "bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a]"
+                  }`}
+                >
+                  Unread{unreadChatCount > 0 ? ` ${unreadChatCount}` : ""}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setChatTab("archived")}
                   className={`inline-flex items-center gap-1 px-3 py-1 rounded-full transition-colors cursor-pointer ${
                     chatTab === "archived"
@@ -664,11 +681,22 @@ export default function WhatsAppWorkspace() {
                           </span>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {chat.lastMessageAt > 0 && (
-                              <span className="text-[10px] text-[#5a655e]">
+                              <span
+                                className={`text-[10px] ${
+                                  chat.unreadCount > 0
+                                    ? "text-[#1fa855] font-semibold"
+                                    : "text-[#5a655e]"
+                                }`}
+                              >
                                 {new Date(chat.lastMessageAt).toLocaleTimeString([], {
                                   hour: "2-digit",
                                   minute: "2-digit",
                                 })}
+                              </span>
+                            )}
+                            {chat.unreadCount > 0 && (
+                              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold flex items-center justify-center">
+                                {chat.unreadCount > 99 ? "99+" : chat.unreadCount}
                               </span>
                             )}
                             <button

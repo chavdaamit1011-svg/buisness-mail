@@ -1,3 +1,4 @@
+import type { NextRequest } from "next/server";
 import { isDatabaseConfigured, query } from "../config/db";
 import {
   decryptMailSecret,
@@ -121,6 +122,34 @@ export async function updateStoredGoogleProfileMeta(params: {
       [cleanEmail, params.displayName]
     );
   }
+}
+
+export function getPublicOrigin(req: NextRequest): string {
+  const proto =
+    req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
+    req.nextUrl.protocol.replace(":", "") ||
+    "https";
+  const host = (
+    req.headers.get("x-forwarded-host") ||
+    req.headers.get("host") ||
+    ""
+  )
+    .split(",")[0]
+    ?.trim();
+  if (host && !/^[0-9a-f]{12}(?::\d+)?$/i.test(host)) {
+    return `${proto}://${host}`;
+  }
+  if (process.env.NEXT_PUBLIC_APP_URL?.trim()) {
+    return process.env.NEXT_PUBLIC_APP_URL.trim().replace(/\/+$/, "");
+  }
+  if (process.env.GOOGLE_REDIRECT_URI?.trim()) {
+    try {
+      return new URL(process.env.GOOGLE_REDIRECT_URI.trim()).origin;
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  return req.nextUrl.origin;
 }
 
 export function isGoogleOAuthConfigured(): boolean {

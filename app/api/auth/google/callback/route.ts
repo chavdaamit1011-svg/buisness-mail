@@ -8,12 +8,13 @@ import {
 } from "@/lib/services/auth.service";
 import {
   getGoogleOAuthConfig,
+  getPublicOrigin,
   saveGoogleOAuthTokens,
 } from "@/lib/services/google-oauth.service";
 import { verifyImapCredentials } from "@/lib/services/imap.service";
 
 export async function GET(req: NextRequest) {
-  const origin = req.nextUrl.origin;
+  const origin = getPublicOrigin(req);
   const code = req.nextUrl.searchParams.get("code") || "";
   const state = req.nextUrl.searchParams.get("state") || "";
   const oauthError = req.nextUrl.searchParams.get("error") || "";

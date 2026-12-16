@@ -2,11 +2,12 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getGoogleOAuthConfig,
+  getPublicOrigin,
   isGoogleOAuthConfigured,
 } from "@/lib/services/google-oauth.service";
 
 export async function GET(req: NextRequest) {
-  const origin = req.nextUrl.origin;
+  const origin = getPublicOrigin(req);
 
   if (req.nextUrl.searchParams.get("check") === "1") {
     return NextResponse.json({

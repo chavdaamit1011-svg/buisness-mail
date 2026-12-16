@@ -24,6 +24,7 @@ import BrandLogo from "./ui/BrandLogo";
 interface WaChatItem {
   jid: string;
   name: string;
+  phone?: string;
   avatarUrl?: string | null;
   unreadCount: number;
   lastMessageText: string;
@@ -638,13 +639,13 @@ export default function WhatsAppWorkspace() {
                       {activeChat.name}
                     </h3>
                     <p className="text-[11px] text-[#5a655e]">
-                      {activeChat.jid.split("@")[0]}
+                      {activeChat.phone || activeChat.jid.split("@")[0]}
                     </p>
                   </div>
                 </div>
 
                 {/* Messages */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#f8f8f6]">
+                <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#efeae2]">
                   {messages.map((msg) => {
                     const mediaUrl = msg.hasMedia
                       ? `/api/whatsapp?downloadJid=${encodeURIComponent(
@@ -675,7 +676,10 @@ export default function WhatsAppWorkspace() {
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={mediaUrl}
-                              alt="WhatsApp attachment"
+                              alt="WhatsApp image"
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                              }}
                               className="max-w-[260px] max-h-[260px] rounded-xl mb-1.5 object-cover"
                             />
                           )}

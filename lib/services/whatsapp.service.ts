@@ -15,6 +15,7 @@ import makeWASocket, {
 export interface WaChatItem {
   jid: string;
   name: string;
+  phone?: string;
   avatarUrl?: string | null;
   unreadCount: number;
   lastMessageText: string;
@@ -47,9 +48,11 @@ interface WaClientState {
   socket: WASocket | null;
   chats: Map<string, WaChatItem>;
   contacts: Map<string, string>;
+  lidToPn: Map<string, string>;
   profilePics: Map<string, string | null>;
   messages: Map<string, WaMessageItem[]>;
   rawMessages: Map<string, WAMessage>;
+  mediaCache: Map<string, { buffer: Buffer; mimeType: string; fileName: string }>;
 }
 
 const globalForWa = globalThis as unknown as {
@@ -85,20 +88,53 @@ function getOrCreateState(userEmail: string): WaClientState {
       socket: null,
       chats: new Map(),
       contacts: new Map(),
+      lidToPn: new Map(),
       profilePics: new Map(),
       messages: new Map(),
       rawMessages: new Map(),
+      mediaCache: new Map(),
     };
     clientsMap.set(key, st);
   } else {
     if (!st.chats) st.chats = new Map();
     if (!st.contacts) st.contacts = new Map();
+    if (!st.lidToPn) st.lidToPn = new Map();
     if (!st.profilePics) st.profilePics = new Map();
     if (!st.messages) st.messages = new Map();
     if (!st.rawMessages) st.rawMessages = new Map();
+    if (!st.mediaCache) st.mediaCache = new Map();
     if (st.myAvatarUrl === undefined) st.myAvatarUrl = null;
   }
   return st;
+}
+
+function formatPhoneFromJid(jid: string, lidToPn?: Map<string, string>): string {
+  if (!jid) return "";
+  if (jid.endsWith("@g.us")) return "Group";
+  const resolved = jid.endsWith("@lid") ? lidToPn?.get(jid) || "" : jid;
+  if (!resolved || resolved.endsWith("@lid")) {
+    return "WhatsApp Contact";
+  }
+  const digits = resolved.split("@")[0].split(":")[0];
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  }
+  return digits ? `+${digits}` : jid;
+}
+
+function unwrapInnerMessage(m: WAMessage["message"]): WAMessage["message"] {
+  let curr = m;
+  for (let i = 0; i < 4 && curr; i++) {
+    if (curr.ephemeralMessage?.message) curr = curr.ephemeralMessage.message;
+    else if (curr.viewOnceMessage?.message) curr = curr.viewOnceMessage.message;
+    else if (curr.viewOnceMessageV2?.message) curr = curr.viewOnceMessageV2.message;
+    else if (curr.documentWithCaptionMessage?.message)
+      curr = curr.documentWithCaptionMessage.message;
+    else if (curr.editedMessage?.message?.protocolMessage?.editedMessage)
+      curr = curr.editedMessage.message.protocolMessage.editedMessage;
+    else break;
+  }
+  return curr;
 }
 
 function extractMessageContent(msg: WAMessage): {
@@ -108,9 +144,13 @@ function extractMessageContent(msg: WAMessage): {
   mimeType?: string;
   hasMedia: boolean;
   quotedText?: string;
+  skip?: boolean;
 } {
-  const m = msg.message;
-  if (!m) return { text: "", hasMedia: false };
+  const m = unwrapInnerMessage(msg.message);
+  if (!m) return { text: "", hasMedia: false, skip: true };
+  if (m.protocolMessage && !m.protocolMessage.editedMessage) {
+    return { text: "", hasMedia: false, skip: true };
+  }
 
   const contextInfo =
     m.extendedTextMessage?.contextInfo ||
@@ -131,7 +171,7 @@ function extractMessageContent(msg: WAMessage): {
   }
   if (m.imageMessage) {
     return {
-      text: m.imageMessage.caption || "Photo",
+      text: m.imageMessage.caption || "",
       mediaType: "image",
       mimeType: m.imageMessage.mimetype || "image/jpeg",
       hasMedia: true,
@@ -140,9 +180,9 @@ function extractMessageContent(msg: WAMessage): {
   }
   if (m.documentMessage) {
     return {
-      text: m.documentMessage.caption || m.documentMessage.fileName || "Document",
+      text: m.documentMessage.caption || "",
       mediaType: "document",
-      fileName: m.documentMessage.fileName || "file",
+      fileName: m.documentMessage.fileName || "Document",
       mimeType: m.documentMessage.mimetype || "application/octet-stream",
       hasMedia: true,
       quotedText,
@@ -150,7 +190,7 @@ function extractMessageContent(msg: WAMessage): {
   }
   if (m.videoMessage) {
     return {
-      text: m.videoMessage.caption || "Video",
+      text: m.videoMessage.caption || "",
       mediaType: "video",
       mimeType: m.videoMessage.mimetype || "video/mp4",
       hasMedia: true,
@@ -159,14 +199,36 @@ function extractMessageContent(msg: WAMessage): {
   }
   if (m.audioMessage) {
     return {
-      text: "Voice / Audio message",
+      text: "",
       mediaType: "audio",
       mimeType: m.audioMessage.mimetype || "audio/ogg",
       hasMedia: true,
       quotedText,
     };
   }
-  return { text: "[Message]", hasMedia: false, quotedText };
+  if (m.stickerMessage) {
+    return {
+      text: "",
+      mediaType: "image",
+      mimeType: m.stickerMessage.mimetype || "image/webp",
+      hasMedia: true,
+      quotedText,
+    };
+  }
+  if (m.reactionMessage?.text) {
+    return {
+      text: `Reacted ${m.reactionMessage.text}`,
+      hasMedia: false,
+      skip: true,
+    };
+  }
+  if (m.contactMessage?.displayName) {
+    return { text: `Contact: ${m.contactMessage.displayName}`, hasMedia: false };
+  }
+  if (m.locationMessage) {
+    return { text: "Shared a location", hasMedia: false };
+  }
+  return { text: "", hasMedia: false, skip: true };
 }
 
 function recordIncomingMessage(
@@ -178,8 +240,15 @@ function recordIncomingMessage(
   if (!jid || !id || jid === "status@broadcast") return;
 
   const parsed = extractMessageContent(msg);
+  if (parsed.skip) return;
   const tsSec = Number(msg.messageTimestamp || Math.floor(Date.now() / 1000));
   const tsMs = tsSec > 1e12 ? tsSec : tsSec * 1000;
+
+  const senderPn = (msg.key as { senderPn?: string; remoteJidAlt?: string } | undefined)?.senderPn ||
+    (msg.key as { remoteJidAlt?: string } | undefined)?.remoteJidAlt;
+  if (jid.endsWith("@lid") && senderPn && senderPn.endsWith("@s.whatsapp.net")) {
+    st.lidToPn.set(jid, senderPn);
+  }
 
   const item: WaMessageItem = {
     id,
@@ -362,16 +431,32 @@ export async function connectWhatsApp(
   });
 
   const applyContactNames = (
-    list: Array<{ id?: string; name?: string | null; notify?: string | null; verifiedName?: string | null }>
+    list: Array<{
+      id?: string;
+      lid?: string | null;
+      phoneNumber?: string | null;
+      name?: string | null;
+      notify?: string | null;
+      verifiedName?: string | null;
+    }>
   ) => {
     for (const c of list) {
-      if (!c.id) continue;
       const bestName = c.name || c.verifiedName || c.notify || "";
-      if (!bestName) continue;
-      st.contacts.set(c.id, bestName);
-      const existing = st.chats.get(c.id);
-      if (existing) {
-        st.chats.set(c.id, { ...existing, name: bestName });
+      if (c.lid && c.id && c.id.endsWith("@s.whatsapp.net")) {
+        st.lidToPn.set(c.lid, c.id);
+      }
+      if (c.lid && c.phoneNumber) {
+        st.lidToPn.set(c.lid, c.phoneNumber);
+      }
+      if (bestName && c.id) {
+        st.contacts.set(c.id, bestName);
+        const existing = st.chats.get(c.id);
+        if (existing) st.chats.set(c.id, { ...existing, name: bestName });
+      }
+      if (bestName && c.lid) {
+        st.contacts.set(c.lid, bestName);
+        const existingLid = st.chats.get(c.lid);
+        if (existingLid) st.chats.set(c.lid, { ...existingLid, name: bestName });
       }
     }
   };
@@ -472,11 +557,21 @@ export async function disconnectWhatsApp(
 export function getWhatsAppState(userEmail: string, jid?: string | null) {
   const st = getOrCreateState(userEmail);
   const chats = Array.from(st.chats.values())
-    .map((c) => ({
-      ...c,
-      name: st.contacts?.get(c.jid) || c.name,
-      avatarUrl: st.profilePics?.get(c.jid) ?? c.avatarUrl ?? null,
-    }))
+    .map((c) => {
+      const pnJid = c.jid.endsWith("@lid") ? st.lidToPn?.get(c.jid) : c.jid;
+      const mappedName =
+        st.contacts?.get(c.jid) ||
+        (pnJid ? st.contacts?.get(pnJid) : undefined) ||
+        c.name;
+      const isRawDigits = /^\d{10,18}$/.test(mappedName || "");
+      const phoneLabel = formatPhoneFromJid(c.jid, st.lidToPn);
+      return {
+        ...c,
+        name: !mappedName || isRawDigits ? phoneLabel : mappedName,
+        phone: c.isGroup ? "Group" : phoneLabel,
+        avatarUrl: st.profilePics?.get(c.jid) ?? c.avatarUrl ?? null,
+      };
+    })
     .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
   return {
     status: st.status,
@@ -573,23 +668,56 @@ export async function downloadWhatsAppMedia(
   messageId: string
 ): Promise<{ buffer: Buffer; mimeType: string; fileName: string } | null> {
   const st = getOrCreateState(userEmail);
-  const raw = st.rawMessages.get(`${jid}::${messageId}`);
-  if (!raw || !st.socket) return null;
-  const buf = (await downloadMediaMessage(
-    raw,
-    "buffer",
-    {},
-    {
-      logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
-      reuploadRequest: st.socket.updateMediaMessage,
-    }
-  )) as Buffer;
+  const cacheKey = `${jid}::${messageId}`;
+  const cached = st.mediaCache?.get(cacheKey);
+  if (cached) return cached;
+
+  const raw = st.rawMessages.get(cacheKey);
+  if (!raw) return null;
   const parsed = extractMessageContent(raw);
-  return {
-    buffer: buf,
-    mimeType: parsed.mimeType || "application/octet-stream",
-    fileName: parsed.fileName || `whatsapp-${messageId}`,
-  };
+  const unwrapped = unwrapInnerMessage(raw.message);
+
+  if (st.socket) {
+    try {
+      const targetMsg = unwrapped ? { ...raw, message: unwrapped } : raw;
+      const buf = (await downloadMediaMessage(
+        targetMsg,
+        "buffer",
+        {},
+        {
+          logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
+          reuploadRequest: st.socket.updateMediaMessage,
+        }
+      )) as Buffer;
+      if (buf && buf.length > 0) {
+        const result = {
+          buffer: buf,
+          mimeType: parsed.mimeType || "application/octet-stream",
+          fileName: parsed.fileName || `whatsapp-${messageId}`,
+        };
+        st.mediaCache?.set(cacheKey, result);
+        return result;
+      }
+    } catch {
+      // Fall back to embedded jpegThumbnail if CDN media key expired
+    }
+  }
+
+  const thumb =
+    unwrapped?.imageMessage?.jpegThumbnail ||
+    unwrapped?.videoMessage?.jpegThumbnail ||
+    unwrapped?.documentMessage?.jpegThumbnail;
+  if (thumb && thumb.length > 0) {
+    const result = {
+      buffer: Buffer.from(thumb),
+      mimeType: "image/jpeg",
+      fileName: parsed.fileName || `whatsapp-${messageId}.jpg`,
+    };
+    st.mediaCache?.set(cacheKey, result);
+    return result;
+  }
+
+  return null;
 }
 
 export function startNewWhatsAppChat(userEmail: string, phoneInput: string): WaChatItem {

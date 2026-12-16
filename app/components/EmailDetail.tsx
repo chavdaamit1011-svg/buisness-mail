@@ -32,8 +32,15 @@ import {
   Ban,
   Tag,
   Check,
+  Printer,
+  FileCode,
+  Eye,
+  Languages,
+  Pin,
+  VolumeX,
+  Sparkles,
 } from "lucide-react";
-import { BusinessLabel, EmailMessage } from "../types/mail";
+import { BusinessLabel, EmailAttachment, EmailMessage } from "../types/mail";
 import { OutgoingAttachment } from "./ComposeModal";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
@@ -64,6 +71,9 @@ interface EmailDetailProps {
   ) => Promise<void> | void;
   onFilterSender?: (senderEmail: string) => void;
   onDownloadAttachment: (fileName: string) => void;
+  onTogglePin?: (id: string) => void;
+  onToggleMute?: (id: string) => void;
+  blockExternalImages?: boolean;
   isSplitPane: boolean;
 }
 
@@ -174,7 +184,39 @@ function ensureDomPurifyLinkHook() {
   domPurifyHookReady = true;
 }
 
-function EmailHtmlFrame({ html }: { html: string }) {
+function detectPhishingWarnings(msg: EmailMessage): string[] {
+  const warnings: string[] = [];
+  const raw = `${msg.bodyHtml || ""} ${msg.body || ""}`;
+  if (/https?:\/\/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/i.test(raw)) {
+    warnings.push("Contains direct IP-address link");
+  }
+  if (/https?:\/\/[^\s"']*xn--/i.test(raw)) {
+    warnings.push("Contains punycode (lookalike) domain");
+  }
+  if (
+    msg.securityStatus &&
+    (msg.securityStatus.spf === "FAIL" || msg.securityStatus.dmarc === "NONE")
+  ) {
+    if (msg.securityStatus.spf === "FAIL") {
+      warnings.push("Sender failed SPF authentication");
+    }
+  }
+  const dangerousAtt = (msg.attachments || []).find((a) =>
+    /\.(exe|bat|cmd|scr|vbs|js|msi|ps1)$/i.test(a.name)
+  );
+  if (dangerousAtt) {
+    warnings.push(`Potentially unsafe attachment: ${dangerousAtt.name}`);
+  }
+  return warnings;
+}
+
+function EmailHtmlFrame({
+  html,
+  blockImages = false,
+}: {
+  html: string;
+  blockImages?: boolean;
+}) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState(260);
 
@@ -199,7 +241,9 @@ function EmailHtmlFrame({ html }: { html: string }) {
     });
   }, [html]);
 
-  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:; font-src https: http: data:;" />`;
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${
+    blockImages ? "data:" : "https: http: data:"
+  }; font-src https: http: data:;" />`;
   // Keep the email's own document styles authoritative. In particular, marketing
   // mail commonly uses fixed-width nested tables for alignment; forcing every
   // table to max-width:100% changes the layout before the browser can render it.
@@ -290,6 +334,9 @@ export default function EmailDetail({
   onReportMessage,
   onFilterSender,
   onDownloadAttachment,
+  onTogglePin,
+  onToggleMute,
+  blockExternalImages = false,
   isSplitPane,
 }: EmailDetailProps) {
   const messages = useMemo(
@@ -305,6 +352,15 @@ export default function EmailDetail({
   const [emojiMenuForId, setEmojiMenuForId] = useState<string | null>(null);
   const [moreMenuForId, setMoreMenuForId] = useState<string | null>(null);
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
+  const [allowImagesMap, setAllowImagesMap] = useState<Record<string, boolean>>({});
+  const [previewAtt, setPreviewAtt] = useState<EmailAttachment | null>(null);
+  const [rawModal, setRawModal] = useState<{
+    loading: boolean;
+    headers?: string;
+    raw?: string;
+    error?: string;
+    downloadUrl?: string;
+  } | null>(null);
   const [reactionsByMsg, setReactionsByMsg] = useState<Record<string, Record<string, number>>>({});
 
   // Inline Reply / Forward composer state
@@ -544,6 +600,108 @@ export default function EmailDetail({
               className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
             >
               <Mail className="w-4 h-4" />
+            </motion.button>
+          </Tooltip>
+          {onTogglePin && (
+            <Tooltip content={latestMsg.isPinned ? "Unpin" : "Pin to top"} side="bottom">
+              <motion.button
+                {...hoverScaleProps}
+                onClick={() => onTogglePin(latestMsg.id)}
+                className={`p-2 rounded-full hover:bg-[#f2f3ef] cursor-pointer ${
+                  latestMsg.isPinned ? "text-[#2a7de1] bg-[#2a7de1]/10" : "text-[#5a655e]"
+                }`}
+              >
+                <Pin className="w-4 h-4" />
+              </motion.button>
+            </Tooltip>
+          )}
+          {onToggleMute && (
+            <Tooltip content={latestMsg.isMuted ? "Unmute thread" : "Mute conversation"} side="bottom">
+              <motion.button
+                {...hoverScaleProps}
+                onClick={() => onToggleMute(latestMsg.id)}
+                className={`p-2 rounded-full hover:bg-[#f2f3ef] cursor-pointer ${
+                  latestMsg.isMuted ? "text-[#4a007e] bg-[#4a007e]/10" : "text-[#5a655e]"
+                }`}
+              >
+                <VolumeX className="w-4 h-4" />
+              </motion.button>
+            </Tooltip>
+          )}
+          <Tooltip content="Print email" side="bottom">
+            <motion.button
+              {...hoverScaleProps}
+              onClick={() => {
+                const win = window.open("", "_blank", "width=840,height=700");
+                if (!win) return;
+                win.document.write(
+                  `<html><head><title>${latestMsg.subject}</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#181c1a;}h2{margin:0 0 8px;} .meta{color:#5a655e;font-size:13px;margin-bottom:18px;border-bottom:1px solid #e5e7e2;padding-bottom:12px;}</style></head><body><h2>${latestMsg.subject}</h2><div class="meta"><strong>From:</strong> ${latestMsg.senderName} &lt;${latestMsg.senderEmail}&gt;<br/><strong>To:</strong> ${latestMsg.recipientEmail}<br/><strong>Date:</strong> ${latestMsg.timestamp}</div>${latestMsg.bodyHtml || `<pre style="white-space:pre-wrap;font-family:inherit;">${latestMsg.body}</pre>`}</body></html>`
+                );
+                win.document.close();
+                win.focus();
+                setTimeout(() => win.print(), 300);
+              }}
+              className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+            </motion.button>
+          </Tooltip>
+          {latestMsg.id.startsWith("imap-") && (
+            <Tooltip content="Show original / Raw headers & .eml" side="bottom">
+              <motion.button
+                {...hoverScaleProps}
+                onClick={async () => {
+                  const uidMatch = latestMsg.id.match(/-(\d+)$/);
+                  if (!uidMatch) return;
+                  const uid = uidMatch[1];
+                  const folder = latestMsg.folder || "inbox";
+                  const acc = latestMsg.accountEmail
+                    ? `&account=${encodeURIComponent(latestMsg.accountEmail)}`
+                    : "";
+                  const dlUrl = `/api/mail/raw?folder=${encodeURIComponent(folder)}&uid=${uid}${acc}&download=1`;
+                  setRawModal({ loading: true, downloadUrl: dlUrl });
+                  try {
+                    const r = await fetch(
+                      `/api/mail/raw?folder=${encodeURIComponent(folder)}&uid=${uid}${acc}`
+                    );
+                    const d = await r.json();
+                    if (!r.ok || !d?.ok) {
+                      throw new Error(d?.error || "Could not load original");
+                    }
+                    setRawModal({
+                      loading: false,
+                      headers: d.headers,
+                      raw: d.raw,
+                      downloadUrl: dlUrl,
+                    });
+                  } catch (e) {
+                    setRawModal({
+                      loading: false,
+                      error: e instanceof Error ? e.message : "Failed",
+                      downloadUrl: dlUrl,
+                    });
+                  }
+                }}
+                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+              >
+                <FileCode className="w-4 h-4" />
+              </motion.button>
+            </Tooltip>
+          )}
+          <Tooltip content="Translate message" side="bottom">
+            <motion.button
+              {...hoverScaleProps}
+              onClick={() => {
+                const snippet = (latestMsg.body || "").slice(0, 1500);
+                window.open(
+                  `https://translate.google.com/?sl=auto&tl=en&text=${encodeURIComponent(snippet)}`,
+                  "_blank",
+                  "noopener,noreferrer"
+                );
+              }}
+              className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+            >
+              <Languages className="w-4 h-4" />
             </motion.button>
           </Tooltip>
           {onToggleMessageLabel && labels.length > 0 && (
@@ -971,14 +1129,80 @@ export default function EmailDetail({
                   </div>
                 </div>
 
-                {/* Clean Message Body */}
-                <div className="pt-4 text-[14px] leading-relaxed text-[#181c1a]">
-                  {msg.bodyHtml ? (
-                    <EmailHtmlFrame html={msg.bodyHtml} />
-                  ) : (
-                    <LinkifiedText text={main} />
-                  )}
-                </div>
+                {/* Phishing, Image Blocking & Unsubscribe Banners */}
+                {(() => {
+                  const warnings = detectPhishingWarnings(msg);
+                  const hasRemoteImgs = Boolean(
+                    msg.bodyHtml && /<img[^>]+src=["']https?:/i.test(msg.bodyHtml)
+                  );
+                  const imagesBlocked =
+                    blockExternalImages && hasRemoteImgs && !allowImagesMap[msg.id];
+                  return (
+                    <>
+                      {warnings.length > 0 && (
+                        <div className="mt-3 px-3.5 py-2.5 rounded-xl bg-[#b42318]/10 border border-[#b42318]/30 text-xs text-[#b42318] flex items-start gap-2">
+                          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                          <div>
+                            <p className="font-semibold">
+                              Security Warning — Be careful with this message
+                            </p>
+                            <p className="text-[11px] mt-0.5">
+                              {warnings.join(" • ")}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                      {imagesBlocked && (
+                        <div className="mt-3 px-3.5 py-2 rounded-xl bg-[#f8f8f6] border border-[#e5e7e2] text-xs text-[#5a655e] flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            External images are hidden to protect your privacy.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAllowImagesMap((p) => ({ ...p, [msg.id]: true }))
+                            }
+                            className="font-semibold text-[#2a7de1] hover:underline cursor-pointer"
+                          >
+                            Display images below
+                          </button>
+                        </div>
+                      )}
+                      {msg.unsubscribeUrl && (
+                        <div className="mt-2 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (msg.unsubscribeUrl?.startsWith("http")) {
+                                window.open(
+                                  msg.unsubscribeUrl,
+                                  "_blank",
+                                  "noopener,noreferrer"
+                                );
+                              } else if (msg.unsubscribeUrl) {
+                                window.location.assign(msg.unsubscribeUrl);
+                              }
+                            }}
+                            className="text-[11px] font-medium text-[#2a7de1] hover:underline cursor-pointer"
+                          >
+                            Unsubscribe
+                          </button>
+                        </div>
+                      )}
+                      {/* Clean Message Body */}
+                      <div className="pt-4 text-[14px] leading-relaxed text-[#181c1a]">
+                        {msg.bodyHtml ? (
+                          <EmailHtmlFrame
+                            html={msg.bodyHtml}
+                            blockImages={imagesBlocked}
+                          />
+                        ) : (
+                          <LinkifiedText text={main} />
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {/* Emoji Reaction Badges */}
                 {reactionsByMsg[msg.id] &&
@@ -1037,25 +1261,43 @@ export default function EmailDetail({
                       <span>{msg.attachments.length} Attachment(s)</span>
                     </div>
                     <div className="flex flex-wrap gap-3">
-                      {msg.attachments.map((att) =>
-                        att.downloadUrl ? (
-                          <a
+                      {msg.attachments.map((att) => {
+                        const isPreviewable =
+                          Boolean(att.downloadUrl) &&
+                          /^(PDF|PNG|JPG|JPEG|WEBP|GIF)$/i.test(att.type);
+                        return att.downloadUrl ? (
+                          <div
                             key={att.id}
-                            href={att.downloadUrl}
-                            download={att.name}
-                            className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] hover:border-[#2a7de1]/40 transition-colors text-left cursor-pointer"
+                            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] hover:border-[#2a7de1]/40 transition-colors"
                           >
                             <div className="w-8 h-8 rounded-lg bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center text-[10px] font-bold uppercase shrink-0">
                               {att.type}
                             </div>
                             <div className="min-w-0">
-                              <p className="text-xs font-medium text-[#181c1a] truncate max-w-[200px]">
+                              <p className="text-xs font-medium text-[#181c1a] truncate max-w-[180px]">
                                 {att.name}
                               </p>
                               <p className="text-[11px] text-[#5a655e]">{att.size}</p>
                             </div>
-                            <Download className="w-4 h-4 text-[#046638] ml-2 shrink-0" />
-                          </a>
+                            {isPreviewable && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewAtt(att)}
+                                title="Preview attachment"
+                                className="p-1.5 rounded-lg hover:bg-white text-[#2a7de1] cursor-pointer"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                            )}
+                            <a
+                              href={att.downloadUrl}
+                              download={att.name}
+                              title="Download attachment"
+                              className="p-1.5 rounded-lg hover:bg-white text-[#046638]"
+                            >
+                              <Download className="w-4 h-4" />
+                            </a>
+                          </div>
                         ) : (
                           <motion.button
                             key={att.id}
@@ -1074,8 +1316,8 @@ export default function EmailDetail({
                             </div>
                             <Download className="w-4 h-4 text-[#046638] ml-2" />
                           </motion.button>
-                        )
-                      )}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1084,25 +1326,51 @@ export default function EmailDetail({
           })}
         </div>
 
-        {/* Reply / Forward Actions OR Gmail-Style Inline Composer */}
+        {/* Reply / Forward Actions + Smart Reply Chips */}
         {!composeMode ? (
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <motion.button
-              {...hoverScaleProps}
-              onClick={() => openInlineComposer("reply")}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-[#2a7de1]/30 bg-[#2a7de1]/5 text-sm font-medium text-[#2a7de1] hover:bg-[#2a7de1] hover:text-white transition-colors cursor-pointer"
-            >
-              <Reply className="w-4 h-4" />
-              <span>Reply</span>
-            </motion.button>
-            <motion.button
-              {...hoverScaleProps}
-              onClick={() => openInlineComposer("forward")}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-[#4a007e]/30 bg-[#4a007e]/5 text-sm font-medium text-[#4a007e] hover:bg-[#4a007e] hover:text-white transition-colors cursor-pointer"
-            >
-              <Forward className="w-4 h-4" />
-              <span>Forward</span>
-            </motion.button>
+          <div className="space-y-2.5 pt-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 text-[#2a7de1]" />
+              {[
+                "Got it, thank you!",
+                "I'll review this and get back to you shortly.",
+                "Sounds good, please proceed.",
+              ].map((quick) => (
+                <button
+                  key={quick}
+                  type="button"
+                  onClick={() => {
+                    openInlineComposer("reply");
+                    setTimeout(() => {
+                      if (editorRef.current) {
+                        editorRef.current.innerText = quick;
+                      }
+                    }, 50);
+                  }}
+                  className="px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] hover:border-[#2a7de1]/40 hover:bg-[#2a7de1]/5 text-xs text-[#181c1a] cursor-pointer transition-colors"
+                >
+                  {quick}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <motion.button
+                {...hoverScaleProps}
+                onClick={() => openInlineComposer("reply")}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-[#2a7de1]/30 bg-[#2a7de1]/5 text-sm font-medium text-[#2a7de1] hover:bg-[#2a7de1] hover:text-white transition-colors cursor-pointer"
+              >
+                <Reply className="w-4 h-4" />
+                <span>Reply</span>
+              </motion.button>
+              <motion.button
+                {...hoverScaleProps}
+                onClick={() => openInlineComposer("forward")}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-[#4a007e]/30 bg-[#4a007e]/5 text-sm font-medium text-[#4a007e] hover:bg-[#4a007e] hover:text-white transition-colors cursor-pointer"
+              >
+                <Forward className="w-4 h-4" />
+                <span>Forward</span>
+              </motion.button>
+            </div>
           </div>
         ) : (
           <motion.form
@@ -1320,6 +1588,116 @@ export default function EmailDetail({
           </motion.form>
         )}
       </div>
+
+      {/* Attachment Preview Modal */}
+      {previewAtt && previewAtt.downloadUrl && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewAtt(null)}
+        >
+          <div
+            className="bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-[#e5e7e2] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#181c1a] truncate">
+                  {previewAtt.name}
+                </p>
+                <p className="text-xs text-[#5a655e]">
+                  {previewAtt.type} · {previewAtt.size}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewAtt.downloadUrl}
+                  download={previewAtt.name}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] text-white text-xs font-medium hover:bg-[#1e64c2]"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewAtt(null)}
+                  className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 bg-[#f8f8f6] overflow-auto flex items-center justify-center p-4 min-h-[360px]">
+              {/^PDF$/i.test(previewAtt.type) ? (
+                <iframe
+                  title={previewAtt.name}
+                  src={previewAtt.downloadUrl}
+                  className="w-full h-[70vh] rounded-xl border border-[#e5e7e2] bg-white"
+                />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={previewAtt.downloadUrl}
+                  alt={previewAtt.name}
+                  className="max-w-full max-h-[70vh] rounded-xl object-contain shadow-sm"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Show Original / Raw Headers & .eml Export Modal */}
+      {rawModal && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setRawModal(null)}
+        >
+          <div
+            className="bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-[#e5e7e2] flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-[#181c1a]">
+                  Original Message Headers &amp; Source
+                </p>
+                <p className="text-xs text-[#5a655e]">
+                  Raw RFC 5322 headers and MIME source
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {rawModal.downloadUrl && (
+                  <a
+                    href={rawModal.downloadUrl}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#046638] text-white text-xs font-medium hover:bg-[#03522d]"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download .eml</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setRawModal(null)}
+                  className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto p-4 bg-[#f8f8f6]">
+              {rawModal.loading ? (
+                <p className="text-xs text-[#5a655e]">Loading raw source...</p>
+              ) : rawModal.error ? (
+                <p className="text-xs text-[#b42318]">{rawModal.error}</p>
+              ) : (
+                <pre className="text-[11px] leading-relaxed font-mono text-[#181c1a] whitespace-pre-wrap break-all bg-white p-4 rounded-2xl border border-[#e5e7e2]">
+                  {rawModal.raw || rawModal.headers}
+                </pre>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </motion.div>
   );
 }

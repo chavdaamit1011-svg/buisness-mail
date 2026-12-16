@@ -54,6 +54,10 @@ interface SidebarProps {
   loggedInEmail?: string | null;
   smtpConfig: SmtpConfig;
   onOpenSmtpSettings: () => void;
+  onDropMessages?: (
+    messageIds: string[],
+    target: { folder?: FolderId; labelId?: string }
+  ) => void;
 }
 
 const PRIMARY_FOLDERS: {
@@ -110,9 +114,11 @@ export default function Sidebar({
   hasWallpaper = false,
   lightText = false,
   loggedInEmail = null,
+  onDropMessages,
 }: SidebarProps) {
   const router = useRouter();
   const [menuLabelId, setMenuLabelId] = useState<string | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
   const [showMore, setShowMore] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const [colorSubmenuFor, setColorSubmenuFor] = useState<string | null>(null);
@@ -270,7 +276,40 @@ export default function Sidebar({
                     whileTap={{ scale: 0.98 }}
                     transition={{ duration: 0.14 }}
                     onClick={() => onSelectFolder(item.id)}
+                    onDragOver={(e) => {
+                      if (!onDropMessages) return;
+                      e.preventDefault();
+                      setDragOverTarget(`folder:${item.id}`);
+                    }}
+                    onDragLeave={() => {
+                      setDragOverTarget((prev) =>
+                        prev === `folder:${item.id}` ? null : prev
+                      );
+                    }}
+                    onDrop={(e) => {
+                      if (!onDropMessages) return;
+                      e.preventDefault();
+                      setDragOverTarget(null);
+                      const rawIds =
+                        e.dataTransfer.getData("application/onebox-mail-ids") ||
+                        e.dataTransfer.getData("text/onebox-mail-id");
+                      if (!rawIds) return;
+                      try {
+                        const parsed = rawIds.startsWith("[")
+                          ? (JSON.parse(rawIds) as string[])
+                          : [rawIds];
+                        if (parsed.length > 0) {
+                          onDropMessages(parsed, { folder: item.id });
+                        }
+                      } catch {
+                        onDropMessages([rawIds], { folder: item.id });
+                      }
+                    }}
                     className={`relative flex items-center justify-between h-8 rounded-full transition-colors cursor-pointer ${
+                      dragOverTarget === `folder:${item.id}`
+                        ? "ring-2 ring-[#2a7de1] bg-[#2a7de1]/15"
+                        : ""
+                    } ${
                       collapsed ? "px-0 justify-center w-10 mx-auto" : "px-3.5 w-full"
                     } ${
                       isActive
@@ -382,7 +421,40 @@ export default function Sidebar({
                         whileTap={{ scale: 0.98 }}
                         transition={{ duration: 0.14 }}
                         onClick={() => onSelectFolder(item.id)}
+                        onDragOver={(e) => {
+                          if (!onDropMessages) return;
+                          e.preventDefault();
+                          setDragOverTarget(`folder:${item.id}`);
+                        }}
+                        onDragLeave={() => {
+                          setDragOverTarget((prev) =>
+                            prev === `folder:${item.id}` ? null : prev
+                          );
+                        }}
+                        onDrop={(e) => {
+                          if (!onDropMessages) return;
+                          e.preventDefault();
+                          setDragOverTarget(null);
+                          const rawIds =
+                            e.dataTransfer.getData("application/onebox-mail-ids") ||
+                            e.dataTransfer.getData("text/onebox-mail-id");
+                          if (!rawIds) return;
+                          try {
+                            const parsed = rawIds.startsWith("[")
+                              ? (JSON.parse(rawIds) as string[])
+                              : [rawIds];
+                            if (parsed.length > 0) {
+                              onDropMessages(parsed, { folder: item.id });
+                            }
+                          } catch {
+                            onDropMessages([rawIds], { folder: item.id });
+                          }
+                        }}
                         className={`relative flex items-center justify-between h-8 rounded-full transition-colors cursor-pointer ${
+                          dragOverTarget === `folder:${item.id}`
+                            ? "ring-2 ring-[#2a7de1] bg-[#2a7de1]/15"
+                            : ""
+                        } ${
                           collapsed
                             ? "px-0 justify-center w-10 mx-auto"
                             : "px-3.5 w-full"
@@ -487,7 +559,40 @@ export default function Sidebar({
                       <div key={lbl.id} className="relative group">
                         <div
                           onClick={() => onSelectLabel(lbl.id)}
+                          onDragOver={(e) => {
+                            if (!onDropMessages) return;
+                            e.preventDefault();
+                            setDragOverTarget(`label:${lbl.id}`);
+                          }}
+                          onDragLeave={() => {
+                            setDragOverTarget((prev) =>
+                              prev === `label:${lbl.id}` ? null : prev
+                            );
+                          }}
+                          onDrop={(e) => {
+                            if (!onDropMessages) return;
+                            e.preventDefault();
+                            setDragOverTarget(null);
+                            const rawIds =
+                              e.dataTransfer.getData("application/onebox-mail-ids") ||
+                              e.dataTransfer.getData("text/onebox-mail-id");
+                            if (!rawIds) return;
+                            try {
+                              const parsed = rawIds.startsWith("[")
+                                ? (JSON.parse(rawIds) as string[])
+                                : [rawIds];
+                              if (parsed.length > 0) {
+                                onDropMessages(parsed, { labelId: lbl.id });
+                              }
+                            } catch {
+                              onDropMessages([rawIds], { labelId: lbl.id });
+                            }
+                          }}
                           className={`relative flex items-center justify-between h-8 rounded-full text-[13px] transition-colors cursor-pointer ${
+                            dragOverTarget === `label:${lbl.id}`
+                              ? "ring-2 ring-[#2a7de1] bg-[#2a7de1]/15"
+                              : ""
+                          } ${
                             depth > 0 ? "pl-7 pr-2" : "pl-3.5 pr-2"
                           } ${
                             isSelected

@@ -31,6 +31,7 @@ export interface FetchedMailItem {
   snippet: string;
   body: string;
   bodyHtml?: string;
+  unsubscribeUrl?: string;
   attachments?: FetchedAttachmentMeta[];
 }
 
@@ -365,10 +366,23 @@ export async function fetchImapInboxPage(
 
         let body = "";
         let bodyHtml: string | undefined;
+        let unsubscribeUrl: string | undefined;
         const attachmentsMeta: FetchedAttachmentMeta[] = [];
         if (msg.source) {
           try {
             const parsed = await simpleParser(msg.source);
+            const rawUnsub = parsed.headers?.get("list-unsubscribe");
+            if (rawUnsub) {
+              const unsubStr =
+                typeof rawUnsub === "string"
+                  ? rawUnsub
+                  : Array.isArray(rawUnsub)
+                  ? rawUnsub.join(",")
+                  : String((rawUnsub as { text?: string })?.text || "");
+              const httpMatch = unsubStr.match(/<(https?:\/\/[^>]+)>/i);
+              const mailMatch = unsubStr.match(/<(mailto:[^>]+)>/i);
+              unsubscribeUrl = httpMatch?.[1] || mailMatch?.[1] || undefined;
+            }
             const rawHtml =
               typeof parsed.html === "string" && parsed.html.trim()
                 ? parsed.html
@@ -454,6 +468,7 @@ export async function fetchImapInboxPage(
           snippet,
           body: body || "(Empty message body)",
           ...(bodyHtml ? { bodyHtml } : {}),
+          ...(unsubscribeUrl ? { unsubscribeUrl } : {}),
           ...(attachmentsMeta.length > 0 ? { attachments: attachmentsMeta } : {}),
         };
 
@@ -823,6 +838,40 @@ export async function fetchImapStorageBreakdown(
     folders,
     items: items.slice(0, 500),
   };
+}
+
+export async function fetchImapRawMessage(params: {
+  creds: ImapCredentials;
+  folder: string;
+  uid: number;
+}): Promise<{ raw: string; headers: string; subject: string } | null> {
+  const client = createImapClient(params.creds);
+  await client.connect();
+  let lock;
+  try {
+    const resolved =
+      (await resolveFolderPath(client, params.folder)) || "INBOX";
+    lock = await client.getMailboxLock(resolved, { readOnly: true });
+    for await (const msg of client.fetch(
+      String(params.uid),
+      { source: true, envelope: true },
+      { uid: true }
+    )) {
+      if (!msg.source) return null;
+      const raw = msg.source.toString("utf8");
+      const splitIdx = raw.search(/\r?\n\r?\n/);
+      const headers = splitIdx > 0 ? raw.slice(0, splitIdx) : raw;
+      return {
+        raw: raw.slice(0, 250_000),
+        headers: headers.slice(0, 40_000),
+        subject: msg.envelope?.subject || "email",
+      };
+    }
+    return null;
+  } finally {
+    lock?.release();
+    await client.logout().catch(() => {});
+  }
 }
 
 export async function downloadImapAttachmentByIndex(params: {

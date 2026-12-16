@@ -10,11 +10,21 @@ import {
   verifyPassword,
 } from "@/lib/services/auth.service";
 import { verifyImapCredentials } from "@/lib/services/imap.service";
+import {
+  ensureSecurityTables,
+  recordLoginActivity,
+  verifyTotpCode,
+} from "@/lib/services/totp.service";
 
 export async function POST(req: NextRequest) {
   try {
-    const { email, password } = await req.json();
+    const { email, password, totpCode } = await req.json();
     const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    const ipAddress =
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      req.headers.get("x-real-ip") ||
+      "127.0.0.1";
+    const userAgent = req.headers.get("user-agent") || "unknown";
 
     if (!cleanEmail || !password) {
       return NextResponse.json(
@@ -184,10 +194,59 @@ export async function POST(req: NextRequest) {
         }
       }
     } else if (!imapVerified) {
+      await recordLoginActivity({
+        email: cleanEmail,
+        ipAddress,
+        userAgent,
+        provider: "password",
+        status: "failed",
+      });
       return NextResponse.json(
         { ok: false, error: "Invalid email or password." },
         { status: 401 }
       );
+    }
+
+    if (isDatabaseConfigured()) {
+      await ensureSecurityTables();
+      const tfaRes = await query<{ secret: string; enabled: boolean }>(
+        `SELECT secret, enabled FROM user_2fa WHERE LOWER(email) = $1 LIMIT 1`,
+        [cleanEmail]
+      ).catch(() => null);
+      const tfaRow = tfaRes?.rows[0];
+      if (tfaRow?.enabled) {
+        const code = typeof totpCode === "string" ? totpCode.trim() : "";
+        if (!code) {
+          return NextResponse.json(
+            {
+              ok: false,
+              requires2fa: true,
+              error: "Two-factor authentication code is required.",
+            },
+            { status: 401 }
+          );
+        }
+        if (!verifyTotpCode(tfaRow.secret, code)) {
+          await recordLoginActivity({
+            email: cleanEmail,
+            ipAddress,
+            userAgent,
+            provider: "2fa",
+            status: "failed",
+          });
+          return NextResponse.json(
+            { ok: false, requires2fa: true, error: "Invalid 6-digit 2FA code." },
+            { status: 401 }
+          );
+        }
+      }
+      await recordLoginActivity({
+        email: cleanEmail,
+        ipAddress,
+        userAgent,
+        provider: tfaRow?.enabled ? "password+2fa" : "password",
+        status: "success",
+      });
     }
 
     const token = signAuthToken({

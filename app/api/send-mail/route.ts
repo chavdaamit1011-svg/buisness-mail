@@ -13,9 +13,12 @@ export async function POST(req: NextRequest) {
       from,
       to,
       cc,
+      bcc,
       subject,
       text,
       html,
+      confidentialExpiresAt,
+      requestReadReceipt,
       attachments,
       smtpHost,
       smtpPort,
@@ -110,9 +113,15 @@ export async function POST(req: NextRequest) {
       from: resolvedFrom,
       to,
       cc,
+      bcc: typeof bcc === "string" ? bcc : undefined,
       subject,
       text: typeof text === "string" ? text : "",
       html: typeof html === "string" ? html : undefined,
+      confidentialExpiresAt:
+        typeof confidentialExpiresAt === "string"
+          ? confidentialExpiresAt
+          : undefined,
+      requestReadReceipt: Boolean(requestReadReceipt),
       attachments: Array.isArray(attachments) ? attachments : undefined,
       smtpHost: resolvedHost,
       smtpPort: resolvedPort,

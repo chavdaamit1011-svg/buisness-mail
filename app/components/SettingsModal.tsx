@@ -21,12 +21,56 @@ import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import CustomSelect from "./ui/CustomSelect";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
 
+export interface SignatureItem {
+  id: string;
+  name: string;
+  content: string;
+  isDefaultNew?: boolean;
+  isDefaultReply?: boolean;
+}
+
+export interface CannedResponseItem {
+  id: string;
+  title: string;
+  body: string;
+}
+
+export interface MailRuleItem {
+  id: string;
+  name: string;
+  field: "from" | "subject" | "body";
+  contains: string;
+  action: "label" | "star" | "mark_read" | "archive" | "trash";
+  labelId?: string;
+  enabled: boolean;
+}
+
 export interface WorkspacePreferences {
   language: string;
   pageSize: number;
   themeId: string;
   wallpaperUrl: string;
   wallpaperTextTone?: "auto" | "light" | "dark";
+  undoSendSeconds?: number;
+  autoAdvance?: boolean;
+  density?: "comfortable" | "cozy" | "compact";
+  blockExternalImages?: boolean;
+  darkMode?: boolean;
+  signatures?: SignatureItem[];
+  cannedResponses?: CannedResponseItem[];
+  vacationResponder?: {
+    enabled: boolean;
+    subject: string;
+    message: string;
+    startDate?: string;
+    endDate?: string;
+  };
+  autoForwarding?: {
+    enabled: boolean;
+    forwardTo: string;
+    keepCopy: boolean;
+  };
+  mailRules?: MailRuleItem[];
 }
 
 export interface BlockedAddressItem {
@@ -191,6 +235,16 @@ export default function SettingsModal({
   const [pref, setPref] = useState<WorkspacePreferences>(preferences);
   const [smtpForm, setSmtpForm] = useState<SmtpConfig>(smtpConfig);
   const [blockInput, setBlockInput] = useState("");
+  const [sigName, setSigName] = useState("");
+  const [sigContent, setSigContent] = useState("");
+  const [tplTitle, setTplTitle] = useState("");
+  const [tplBody, setTplBody] = useState("");
+  const [ruleContains, setRuleContains] = useState("");
+  const [ruleField, setRuleField] = useState<"from" | "subject" | "body">("subject");
+  const [ruleAction, setRuleAction] = useState<
+    "label" | "star" | "mark_read" | "archive" | "trash"
+  >("star");
+  const [ruleLabelId, setRuleLabelId] = useState("");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -376,6 +430,441 @@ export default function SettingsModal({
                     ]}
                     className="w-full"
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pb-4 border-b border-[#f2f3ef]">
+                <div>
+                  <p className="text-xs font-semibold text-[#181c1a]">
+                    Undo Send
+                  </p>
+                  <p className="text-[11px] text-[#5a655e]">
+                    Cancellation window after clicking Send
+                  </p>
+                </div>
+                <div className="sm:col-span-2 max-w-xs">
+                  <CustomSelect<string>
+                    value={String(pref.undoSendSeconds ?? 5)}
+                    onChange={(val) =>
+                      setPref((p) => ({ ...p, undoSendSeconds: Number(val) }))
+                    }
+                    options={[
+                      { value: "0", label: "Off (Send immediately)" },
+                      { value: "5", label: "5 seconds" },
+                      { value: "10", label: "10 seconds" },
+                      { value: "20", label: "20 seconds" },
+                      { value: "30", label: "30 seconds" },
+                    ]}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pb-4 border-b border-[#f2f3ef]">
+                <div>
+                  <p className="text-xs font-semibold text-[#181c1a]">
+                    List Density
+                  </p>
+                  <p className="text-[11px] text-[#5a655e]">
+                    Row spacing in inbox list
+                  </p>
+                </div>
+                <div className="sm:col-span-2 max-w-xs">
+                  <CustomSelect<"comfortable" | "cozy" | "compact">
+                    value={pref.density || "comfortable"}
+                    onChange={(val) => setPref((p) => ({ ...p, density: val }))}
+                    options={[
+                      { value: "comfortable", label: "Comfortable" },
+                      { value: "cozy", label: "Cozy" },
+                      { value: "compact", label: "Compact" },
+                    ]}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pb-4 border-b border-[#f2f3ef]">
+                <div>
+                  <p className="text-xs font-semibold text-[#181c1a]">
+                    Productivity &amp; Privacy
+                  </p>
+                  <p className="text-[11px] text-[#5a655e]">
+                    Auto-Advance, External Images &amp; Dark Mode
+                  </p>
+                </div>
+                <div className="sm:col-span-2 space-y-2 text-xs text-[#181c1a]">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pref.autoAdvance !== false}
+                      onChange={(e) =>
+                        setPref((p) => ({ ...p, autoAdvance: e.target.checked }))
+                      }
+                      className="accent-[#2a7de1]"
+                    />
+                    <span>Auto-Advance to next email after Archive/Delete</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(pref.blockExternalImages)}
+                      onChange={(e) =>
+                        setPref((p) => ({
+                          ...p,
+                          blockExternalImages: e.target.checked,
+                        }))
+                      }
+                      className="accent-[#2a7de1]"
+                    />
+                    <span>Ask before displaying external images (block tracking pixels)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(pref.darkMode)}
+                      onChange={(e) =>
+                        setPref((p) => ({ ...p, darkMode: e.target.checked }))
+                      }
+                      className="accent-[#2a7de1]"
+                    />
+                    <span>Enable Dark Mode workspace</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Signatures */}
+              <div className="space-y-3 pb-4 border-b border-[#f2f3ef]">
+                <div>
+                  <p className="text-xs font-semibold text-[#181c1a]">
+                    Email Signatures
+                  </p>
+                  <p className="text-[11px] text-[#5a655e]">
+                    Add multiple signatures for new emails &amp; replies
+                  </p>
+                </div>
+                {(pref.signatures || []).map((sig) => (
+                  <div
+                    key={sig.id}
+                    className="p-3 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] flex items-start justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#181c1a]">
+                        {sig.name}{" "}
+                        {sig.isDefaultNew && (
+                          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-[#2a7de1]/10 text-[#2a7de1]">
+                            Default
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[11px] text-[#5a655e] whitespace-pre-line mt-1">
+                        {sig.content}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPref((p) => ({
+                          ...p,
+                          signatures: (p.signatures || []).filter(
+                            (s) => s.id !== sig.id
+                          ),
+                        }))
+                      }
+                      className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={sigName}
+                    onChange={(e) => setSigName(e.target.value)}
+                    placeholder="Signature name (e.g. Work)"
+                    className="px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                  />
+                  <input
+                    type="text"
+                    value={sigContent}
+                    onChange={(e) => setSigContent(e.target.value)}
+                    placeholder="Best regards, Amit — OneBox"
+                    className="sm:col-span-2 px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!sigName.trim() || !sigContent.trim()) return;
+                    const nextSig: SignatureItem = {
+                      id: `sig-${Date.now()}`,
+                      name: sigName.trim(),
+                      content: sigContent.trim(),
+                      isDefaultNew: (pref.signatures || []).length === 0,
+                      isDefaultReply: true,
+                    };
+                    setPref((p) => ({
+                      ...p,
+                      signatures: [...(p.signatures || []), nextSig],
+                    }));
+                    setSigName("");
+                    setSigContent("");
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add signature
+                </button>
+              </div>
+
+              {/* Canned Responses / Templates */}
+              <div className="space-y-3 pb-4 border-b border-[#f2f3ef]">
+                <div>
+                  <p className="text-xs font-semibold text-[#181c1a]">
+                    Canned Responses &amp; Templates
+                  </p>
+                  <p className="text-[11px] text-[#5a655e]">
+                    Save reusable replies to insert in 1 click inside Compose
+                  </p>
+                </div>
+                {(pref.cannedResponses || []).map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="p-3 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] flex items-start justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#181c1a]">{tpl.title}</p>
+                      <p className="text-[11px] text-[#5a655e] truncate">
+                        {tpl.body}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPref((p) => ({
+                          ...p,
+                          cannedResponses: (p.cannedResponses || []).filter(
+                            (t) => t.id !== tpl.id
+                          ),
+                        }))
+                      }
+                      className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={tplTitle}
+                    onChange={(e) => setTplTitle(e.target.value)}
+                    placeholder="Template title"
+                    className="px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                  />
+                  <input
+                    type="text"
+                    value={tplBody}
+                    onChange={(e) => setTplBody(e.target.value)}
+                    placeholder="Template message body..."
+                    className="sm:col-span-2 px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!tplTitle.trim() || !tplBody.trim()) return;
+                    setPref((p) => ({
+                      ...p,
+                      cannedResponses: [
+                        ...(p.cannedResponses || []),
+                        {
+                          id: `tpl-${Date.now()}`,
+                          title: tplTitle.trim(),
+                          body: tplBody.trim(),
+                        },
+                      ],
+                    }));
+                    setTplTitle("");
+                    setTplBody("");
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add template
+                </button>
+              </div>
+
+              {/* Vacation Responder & Auto-Forwarding */}
+              <div className="space-y-3 pb-4 border-b border-[#f2f3ef]">
+                <p className="text-xs font-semibold text-[#181c1a]">
+                  Vacation Auto-Responder &amp; Auto-Forwarding
+                </p>
+                <label className="flex items-center gap-2 text-xs text-[#181c1a] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(pref.vacationResponder?.enabled)}
+                    onChange={(e) =>
+                      setPref((p) => ({
+                        ...p,
+                        vacationResponder: {
+                          subject: p.vacationResponder?.subject || "Out of Office",
+                          message: p.vacationResponder?.message || "",
+                          enabled: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="accent-[#2a7de1]"
+                  />
+                  <span>Enable Vacation Auto-Responder</span>
+                </label>
+                {pref.vacationResponder?.enabled && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={pref.vacationResponder?.subject || ""}
+                      onChange={(e) =>
+                        setPref((p) => ({
+                          ...p,
+                          vacationResponder: {
+                            enabled: true,
+                            subject: e.target.value,
+                            message: p.vacationResponder?.message || "",
+                          },
+                        }))
+                      }
+                      placeholder="Auto-reply subject"
+                      className="px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                    />
+                    <input
+                      type="text"
+                      value={pref.vacationResponder?.message || ""}
+                      onChange={(e) =>
+                        setPref((p) => ({
+                          ...p,
+                          vacationResponder: {
+                            enabled: true,
+                            subject: p.vacationResponder?.subject || "Out of Office",
+                            message: e.target.value,
+                          },
+                        }))
+                      }
+                      placeholder="I am currently away and will reply soon."
+                      className="px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                    />
+                  </div>
+                )}
+
+                <label className="flex items-center gap-2 text-xs text-[#181c1a] cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(pref.autoForwarding?.enabled)}
+                    onChange={(e) =>
+                      setPref((p) => ({
+                        ...p,
+                        autoForwarding: {
+                          forwardTo: p.autoForwarding?.forwardTo || "",
+                          keepCopy: p.autoForwarding?.keepCopy ?? true,
+                          enabled: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="accent-[#2a7de1]"
+                  />
+                  <span>Auto-forward incoming emails</span>
+                </label>
+                {pref.autoForwarding?.enabled && (
+                  <input
+                    type="email"
+                    value={pref.autoForwarding?.forwardTo || ""}
+                    onChange={(e) =>
+                      setPref((p) => ({
+                        ...p,
+                        autoForwarding: {
+                          enabled: true,
+                          keepCopy: p.autoForwarding?.keepCopy ?? true,
+                          forwardTo: e.target.value,
+                        },
+                      }))
+                    }
+                    placeholder="Forward to email address..."
+                    className="w-full max-w-sm px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                  />
+                )}
+              </div>
+
+              {/* Desktop Notifications & .mbox Export Backup */}
+              <div className="space-y-3 pb-4 border-b border-[#f2f3ef]">
+                <p className="text-xs font-semibold text-[#181c1a]">
+                  Notifications &amp; Mailbox Backup
+                </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (typeof Notification === "undefined") return;
+                      const perm = await Notification.requestPermission();
+                      if (perm === "granted") {
+                        new Notification("OneBox Notifications Enabled", {
+                          body: "You will now receive desktop alerts for new emails.",
+                        });
+                      }
+                    }}
+                    className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer"
+                  >
+                    Enable Desktop Notifications
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await fetch(
+                        "/api/mail/inbox?folder=all&page=1&pageSize=200",
+                        { cache: "no-store" }
+                      );
+                      const data = await res.json().catch(() => null);
+                      const msgs = Array.isArray(data?.messages)
+                        ? data.messages
+                        : [];
+                      const mboxLines = msgs.map(
+                        (m: {
+                          senderEmail?: string;
+                          senderName?: string;
+                          recipientEmail?: string;
+                          subject?: string;
+                          timestamp?: string;
+                          body?: string;
+                        }) => {
+                          const fromAddr = m.senderEmail || "unknown@localhost";
+                          const dateStr = m.timestamp || new Date().toUTCString();
+                          return [
+                            `From ${fromAddr} ${dateStr}`,
+                            `From: ${m.senderName || ""} <${fromAddr}>`,
+                            `To: ${m.recipientEmail || ""}`,
+                            `Subject: ${m.subject || "(No subject)"}`,
+                            `Date: ${dateStr}`,
+                            "",
+                            (m.body || "").replace(/^From /gm, ">From "),
+                            "",
+                          ].join("\n");
+                        }
+                      );
+                      const blob = new Blob([mboxLines.join("\n")], {
+                        type: "application/mbox",
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `onebox-backup-${new Date()
+                        .toISOString()
+                        .slice(0, 10)}.mbox`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer"
+                  >
+                    Export Mailbox Backup (.mbox)
+                  </button>
                 </div>
               </div>
 
@@ -611,6 +1100,139 @@ export default function SettingsModal({
                       </button>
                     </div>
                   ))
+                )}
+              </div>
+
+              {/* Automated Mail Rules */}
+              <div className="pt-4 border-t border-[#e5e7e2] space-y-3">
+                <div>
+                  <p className="text-xs font-semibold text-[#181c1a]">
+                    Inbox Filters &amp; Automated Rules
+                  </p>
+                  <p className="text-[11px] text-[#5a655e]">
+                    Automatically star, mark read, label, or archive incoming emails
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <select
+                    value={ruleField}
+                    onChange={(e) =>
+                      setRuleField(e.target.value as "from" | "subject" | "body")
+                    }
+                    className="px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                  >
+                    <option value="subject">Subject contains</option>
+                    <option value="from">From contains</option>
+                    <option value="body">Body contains</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={ruleContains}
+                    onChange={(e) => setRuleContains(e.target.value)}
+                    placeholder="Keyword (e.g. Invoice)"
+                    className="px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                  />
+                  <select
+                    value={ruleAction}
+                    onChange={(e) =>
+                      setRuleAction(
+                        e.target.value as
+                          | "label"
+                          | "star"
+                          | "mark_read"
+                          | "archive"
+                          | "trash"
+                      )
+                    }
+                    className="px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                  >
+                    <option value="star">Star email</option>
+                    <option value="mark_read">Mark as read</option>
+                    <option value="archive">Archive automatically</option>
+                    <option value="trash">Move to Trash</option>
+                    {labels.length > 0 && (
+                      <option value="label">Apply Label</option>
+                    )}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!ruleContains.trim()) return;
+                      const nextRule: MailRuleItem = {
+                        id: `rule-${Date.now()}`,
+                        name: `${ruleField}: ${ruleContains.trim()}`,
+                        field: ruleField,
+                        contains: ruleContains.trim(),
+                        action: ruleAction,
+                        labelId:
+                          ruleAction === "label"
+                            ? ruleLabelId || labels[0]?.id
+                            : undefined,
+                        enabled: true,
+                      };
+                      const nextPref = {
+                        ...pref,
+                        mailRules: [...(pref.mailRules || []), nextRule],
+                      };
+                      setPref(nextPref);
+                      setRuleContains("");
+                      await onSavePreferences(nextPref);
+                      setMsg("Filter rule saved.");
+                    }}
+                    className="px-4 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Add Rule
+                  </button>
+                </div>
+
+                {ruleAction === "label" && labels.length > 0 && (
+                  <select
+                    value={ruleLabelId || labels[0]?.id || ""}
+                    onChange={(e) => setRuleLabelId(e.target.value)}
+                    className="px-3 py-1.5 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                  >
+                    {labels.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        Label: {l.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {(pref.mailRules || []).length > 0 && (
+                  <div className="border border-[#e5e7e2] rounded-2xl divide-y divide-[#f2f3ef]">
+                    {(pref.mailRules || []).map((r) => (
+                      <div
+                        key={r.id}
+                        className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-[#181c1a]">
+                          If <strong>{r.field}</strong> contains{" "}
+                          <code className="px-1.5 py-0.5 rounded bg-[#f2f3ef]">
+                            {r.contains}
+                          </code>{" "}
+                          → <strong>{r.action}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextPref = {
+                              ...pref,
+                              mailRules: (pref.mailRules || []).filter(
+                                (item) => item.id !== r.id
+                              ),
+                            };
+                            setPref(nextPref);
+                            await onSavePreferences(nextPref);
+                          }}
+                          className="text-[#4a007e] hover:underline text-[11px] cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             </div>

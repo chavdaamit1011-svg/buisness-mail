@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   X,
@@ -17,8 +17,13 @@ import {
   List,
   ChevronDown,
   CalendarClock,
+  FileSignature,
+  FileText,
+  ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
+import { CannedResponseItem, SignatureItem } from "./SettingsModal";
 import { hoverScaleProps, modalVariants, springTransition } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
 
@@ -34,15 +39,20 @@ interface ComposeModalProps {
   initialSubject?: string;
   initialBody?: string;
   smtpConfig: SmtpConfig;
+  signatures?: SignatureItem[];
+  cannedResponses?: CannedResponseItem[];
   onClose: () => void;
   onSend: (payload: {
     from: string;
     to: string;
     cc: string;
+    bcc?: string;
     subject: string;
     body: string;
     html: string;
     attachments: OutgoingAttachment[];
+    confidentialExpiresAt?: string;
+    requestReadReceipt?: boolean;
   }) => Promise<void>;
   onSaveDraft: (payload: {
     from: string;
@@ -68,6 +78,8 @@ export default function ComposeModal({
   initialSubject = "",
   initialBody = "",
   smtpConfig,
+  signatures = [],
+  cannedResponses = [],
   onClose,
   onSend,
   onSaveDraft,
@@ -76,32 +88,52 @@ export default function ComposeModal({
   const [from, setFrom] = useState(smtpConfig.username || "");
   const [to, setTo] = useState(initialTo);
   const [cc, setCc] = useState("");
+  const [bcc, setBcc] = useState("");
   const [showCc, setShowCc] = useState(false);
+  const [showBcc, setShowBcc] = useState(false);
   const [subject, setSubject] = useState(initialSubject);
   const [attachments, setAttachments] = useState<OutgoingAttachment[]>([]);
   const [minimized, setMinimized] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [sending, setSending] = useState(false);
   const [scheduleMenuOpen, setScheduleMenuOpen] = useState(false);
+  const [sigMenuOpen, setSigMenuOpen] = useState(false);
+  const [tplMenuOpen, setTplMenuOpen] = useState(false);
+  const [confidentialMode, setConfidentialMode] = useState(false);
+  const [readReceipt, setReadReceipt] = useState(false);
+  const [mailMergeMode, setMailMergeMode] = useState(false);
+  const [mailMergeList, setMailMergeList] = useState("");
+  const [draftSavedLabel, setDraftSavedLabel] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [customScheduleAt, setCustomScheduleAt] = useState("");
   const [error, setError] = useState("");
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const applyFormat = (cmd: string) => {
-    editorRef.current?.focus();
-    document.execCommand(cmd, false);
-  };
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const bodyText = editorRef.current?.innerText?.trim() || "";
+      if (!to.trim() && !subject.trim() && !bodyText) return;
+      onSaveDraft({
+        from: from.trim(),
+        to: to.trim(),
+        subject: subject.trim() || "(No subject)",
+        body: bodyText,
+      });
+      setDraftSavedLabel("Draft saved");
+    }, 3500);
+    return () => clearInterval(timer);
+  }, [from, to, subject, onSaveDraft]);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+  const attachFilesList = async (files: File[]) => {
     if (files.length === 0) return;
-
     const existingSize = attachments.reduce((sum, a) => sum + a.sizeBytes, 0);
     const addedSize = files.reduce((sum, f) => sum + f.size, 0);
     if (existingSize + addedSize > MAX_TOTAL_BYTES) {
-      setError("Total attachment size cannot exceed 25 MB.");
+      setError(
+        "Total attachment size exceeds 25 MB. Share a cloud drive link instead for files larger than 25 MB."
+      );
       return;
     }
 
@@ -127,13 +159,32 @@ export default function ComposeModal({
     );
 
     setAttachments((prev) => [...prev, ...encoded]);
+  };
+
+  const applyFormat = (cmd: string) => {
+    editorRef.current?.focus();
+    document.execCommand(cmd, false);
+  };
+
+  const insertTextIntoEditor = (textToInsert: string) => {
+    if (!editorRef.current) return;
+    editorRef.current.focus();
+    const current = editorRef.current.innerText.trim();
+    editorRef.current.innerText = current
+      ? `${current}\n\n${textToInsert}`
+      : textToInsert;
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    await attachFilesList(files);
     e.target.value = "";
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (!to.trim() || !to.includes("@")) {
+    if (!mailMergeMode && (!to.trim() || !to.includes("@"))) {
       setError("Please enter a valid recipient email address.");
       return;
     }
@@ -147,14 +198,56 @@ export default function ComposeModal({
 
     setSending(true);
     try {
+      if (mailMergeMode) {
+        const rows = mailMergeList
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .map((line) => {
+            const [emailPart, ...nameParts] = line.split(",");
+            return {
+              email: (emailPart || "").trim(),
+              name: nameParts.join(",").trim() || (emailPart || "").split("@")[0],
+            };
+          })
+          .filter((r) => r.email.includes("@"));
+        if (rows.length === 0) {
+          throw new Error("Add at least one valid email line (e.g. user@domain.com, Name).");
+        }
+        for (const r of rows) {
+          await onSend({
+            from: from.trim(),
+            to: r.email,
+            cc: cc.trim(),
+            bcc: bcc.trim() || undefined,
+            subject: subject.trim().replace(/\{\{name\}\}/gi, r.name),
+            body: text.replace(/\{\{name\}\}/gi, r.name),
+            html: html.replace(/\{\{name\}\}/gi, r.name),
+            attachments,
+            ...(readReceipt ? { requestReadReceipt: true } : {}),
+          });
+        }
+        onClose();
+        return;
+      }
+
       await onSend({
         from: from.trim(),
         to: to.trim(),
         cc: cc.trim(),
+        bcc: bcc.trim() || undefined,
         subject: subject.trim(),
         body: text,
         html,
         attachments,
+        ...(confidentialMode
+          ? {
+              confidentialExpiresAt: new Date(
+                Date.now() + 7 * 24 * 60 * 60 * 1000
+              ).toISOString(),
+            }
+          : {}),
+        ...(readReceipt ? { requestReadReceipt: true } : {}),
       });
       onClose();
     } catch (err) {
@@ -261,16 +354,59 @@ export default function ComposeModal({
               className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
               autoFocus
             />
-            {!showCc && (
+            <div className="flex items-center gap-1.5">
+              {!showCc && (
+                <button
+                  type="button"
+                  onClick={() => setShowCc(true)}
+                  className="text-xs text-[#5f6368] hover:text-[#1f1f1f] cursor-pointer"
+                >
+                  Cc
+                </button>
+              )}
+              {!showBcc && (
+                <button
+                  type="button"
+                  onClick={() => setShowBcc(true)}
+                  className="text-xs text-[#5f6368] hover:text-[#1f1f1f] cursor-pointer"
+                >
+                  Bcc
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setShowCc(true)}
-                className="text-xs text-[#5f6368] hover:text-[#1f1f1f] cursor-pointer"
+                onClick={() => setMailMergeMode((v) => !v)}
+                className={`text-xs px-1.5 py-0.5 rounded cursor-pointer ${
+                  mailMergeMode
+                    ? "bg-[#2a7de1]/15 text-[#2a7de1] font-semibold"
+                    : "text-[#5f6368] hover:text-[#1f1f1f]"
+                }`}
               >
-                Cc
+                Merge
               </button>
-            )}
+              {draftSavedLabel && (
+                <span className="text-[10px] text-[#046638] font-medium ml-1">
+                  {draftSavedLabel}
+                </span>
+              )}
+            </div>
           </div>
+
+          {/* Mail Merge Recipients */}
+          {mailMergeMode && (
+            <div className="px-4 py-2 border-b border-[#f1f3f4] bg-[#f8f8f6] space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-[#2a7de1] font-semibold">
+                <span>Mail Merge (one per line: email, Name — use {"{{name}}"} in subject/body)</span>
+              </div>
+              <textarea
+                rows={2}
+                value={mailMergeList}
+                onChange={(e) => setMailMergeList(e.target.value)}
+                placeholder={"alice@company.com, Alice\nbob@company.com, Bob"}
+                className="w-full px-2.5 py-1.5 text-xs text-[#181c1a] rounded-lg border border-[#e5e7e2] bg-white focus:outline-none"
+              />
+            </div>
+          )}
 
           {/* Cc */}
           {showCc && (
@@ -281,6 +417,20 @@ export default function ComposeModal({
                 value={cc}
                 onChange={(e) => setCc(e.target.value)}
                 placeholder="cc@company.com"
+                className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
+              />
+            </div>
+          )}
+
+          {/* Bcc */}
+          {showBcc && (
+            <div className="px-4 py-2 border-b border-[#f1f3f4] flex items-center gap-2 text-sm">
+              <span className="text-xs text-[#5f6368] w-10 shrink-0">Bcc</span>
+              <input
+                type="text"
+                value={bcc}
+                onChange={(e) => setBcc(e.target.value)}
+                placeholder="bcc@company.com"
                 className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
               />
             </div>
@@ -303,15 +453,63 @@ export default function ComposeModal({
             </div>
           )}
 
-          {/* Rich Text Editor */}
+          {/* Rich Text Editor with Drag & Drop File Upload */}
           <div
-            ref={editorRef}
-            contentEditable
-            suppressContentEditableWarning
-            data-placeholder="Write your business message..."
-            className="flex-1 p-4 text-[13px] leading-relaxed text-[#1f1f1f] focus:outline-none overflow-y-auto whitespace-pre-wrap"
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              const dropped = Array.from(e.dataTransfer.files || []);
+              void attachFilesList(dropped);
+            }}
+            className={`flex-1 flex flex-col min-h-0 relative ${
+              dragOver ? "ring-2 ring-inset ring-[#2a7de1] bg-[#2a7de1]/5" : ""
+            }`}
           >
-            {initialBody}
+            {confidentialMode && (
+              <div className="px-4 py-1.5 bg-[#4a007e]/8 border-b border-[#4a007e]/20 text-[11px] text-[#4a007e] flex items-center justify-between">
+                <span>
+                  Confidential mode enabled — expires in 7 days (no forward/copy notice).
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setConfidentialMode(false)}
+                  className="underline cursor-pointer"
+                >
+                  Turn off
+                </button>
+              </div>
+            )}
+            <div
+              ref={editorRef}
+              contentEditable
+              suppressContentEditableWarning
+              data-placeholder="Write your business message..."
+              className="flex-1 p-4 text-[13px] leading-relaxed text-[#1f1f1f] focus:outline-none overflow-y-auto whitespace-pre-wrap"
+            >
+              {initialBody}
+            </div>
+            <div className="px-4 py-1 border-t border-[#f1f3f4] flex flex-wrap items-center gap-1.5 bg-[#fafaf9]">
+              <Sparkles className="w-3 h-3 text-[#2a7de1]" />
+              {[
+                "Please find the attached document.",
+                "Thank you for your quick response!",
+                "Let me know if you need any further details.",
+              ].map((phrase) => (
+                <button
+                  key={phrase}
+                  type="button"
+                  onClick={() => insertTextIntoEditor(phrase)}
+                  className="px-2 py-0.5 rounded-full bg-white border border-[#e5e7e2] hover:border-[#2a7de1]/40 text-[10px] text-[#5a655e] hover:text-[#2a7de1] cursor-pointer"
+                >
+                  + {phrase}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Attachments Preview Chips */}
@@ -533,6 +731,116 @@ export default function ComposeModal({
                   className="p-1.5 rounded hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
                 >
                   <Paperclip className="w-4 h-4" />
+                </button>
+              </Tooltip>
+
+              <Tooltip content="Insert signature" side="top">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTplMenuOpen(false);
+                      setSigMenuOpen((v) => !v);
+                    }}
+                    className="p-1.5 rounded hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                  >
+                    <FileSignature className="w-4 h-4" />
+                  </button>
+                  {sigMenuOpen && (
+                    <div className="absolute bottom-9 left-0 z-50 w-52 bg-white rounded-2xl shadow-xl border border-[#e5e7e2] p-1.5 text-xs">
+                      <p className="px-2.5 py-1 text-[10px] font-semibold text-[#5a655e] uppercase">
+                        Signatures
+                      </p>
+                      {signatures.length === 0 ? (
+                        <p className="px-2.5 py-1.5 text-[11px] text-[#5a655e]">
+                          Add signatures in Settings
+                        </p>
+                      ) : (
+                        signatures.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              insertTextIntoEditor(`--\n${s.content}`);
+                              setSigMenuOpen(false);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer truncate"
+                          >
+                            {s.name}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              </Tooltip>
+
+              <Tooltip content="Insert template" side="top">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSigMenuOpen(false);
+                      setTplMenuOpen((v) => !v);
+                    }}
+                    className="p-1.5 rounded hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4" />
+                  </button>
+                  {tplMenuOpen && (
+                    <div className="absolute bottom-9 left-0 z-50 w-56 bg-white rounded-2xl shadow-xl border border-[#e5e7e2] p-1.5 text-xs">
+                      <p className="px-2.5 py-1 text-[10px] font-semibold text-[#5a655e] uppercase">
+                        Templates
+                      </p>
+                      {cannedResponses.length === 0 ? (
+                        <p className="px-2.5 py-1.5 text-[11px] text-[#5a655e]">
+                          Save templates in Settings
+                        </p>
+                      ) : (
+                        cannedResponses.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              insertTextIntoEditor(t.body);
+                              setTplMenuOpen(false);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer truncate"
+                          >
+                            {t.title}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              </Tooltip>
+
+              <Tooltip content="Toggle Confidential mode" side="top">
+                <button
+                  type="button"
+                  onClick={() => setConfidentialMode((v) => !v)}
+                  className={`p-1.5 rounded cursor-pointer ${
+                    confidentialMode
+                      ? "bg-[#4a007e]/15 text-[#4a007e]"
+                      : "hover:bg-[#f2f3ef] text-[#5a655e]"
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                </button>
+              </Tooltip>
+
+              <Tooltip content="Request read receipt" side="top">
+                <button
+                  type="button"
+                  onClick={() => setReadReceipt((v) => !v)}
+                  className={`px-2 py-1 rounded text-[10px] font-medium cursor-pointer ${
+                    readReceipt
+                      ? "bg-[#046638]/15 text-[#046638]"
+                      : "hover:bg-[#f2f3ef] text-[#5a655e]"
+                  }`}
+                >
+                  Receipt
                 </button>
               </Tooltip>
 

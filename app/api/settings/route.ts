@@ -2,12 +2,56 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import { getSessionFromRequest } from "@/lib/services/auth.service";
 
+export interface SignatureItem {
+  id: string;
+  name: string;
+  content: string;
+  isDefaultNew?: boolean;
+  isDefaultReply?: boolean;
+}
+
+export interface CannedResponseItem {
+  id: string;
+  title: string;
+  body: string;
+}
+
+export interface MailRuleItem {
+  id: string;
+  name: string;
+  field: "from" | "subject" | "body";
+  contains: string;
+  action: "label" | "star" | "mark_read" | "archive" | "trash";
+  labelId?: string;
+  enabled: boolean;
+}
+
 export interface UserSettingsData {
   language: string;
   pageSize: number;
   themeId: string;
   wallpaperUrl: string;
   wallpaperTextTone?: "auto" | "light" | "dark";
+  undoSendSeconds?: number;
+  autoAdvance?: boolean;
+  density?: "comfortable" | "cozy" | "compact";
+  blockExternalImages?: boolean;
+  darkMode?: boolean;
+  signatures?: SignatureItem[];
+  cannedResponses?: CannedResponseItem[];
+  vacationResponder?: {
+    enabled: boolean;
+    subject: string;
+    message: string;
+    startDate?: string;
+    endDate?: string;
+  };
+  autoForwarding?: {
+    enabled: boolean;
+    forwardTo: string;
+    keepCopy: boolean;
+  };
+  mailRules?: MailRuleItem[];
 }
 
 const DEFAULT_SETTINGS: UserSettingsData = {
@@ -16,6 +60,16 @@ const DEFAULT_SETTINGS: UserSettingsData = {
   themeId: "classic",
   wallpaperUrl: "",
   wallpaperTextTone: "auto",
+  undoSendSeconds: 5,
+  autoAdvance: true,
+  density: "comfortable",
+  blockExternalImages: false,
+  darkMode: false,
+  signatures: [],
+  cannedResponses: [],
+  vacationResponder: { enabled: false, subject: "Out of Office", message: "" },
+  autoForwarding: { enabled: false, forwardTo: "", keepCopy: true },
+  mailRules: [],
 };
 
 async function ensureSettingsTables() {
@@ -32,6 +86,9 @@ async function ensureSettingsTables() {
   `);
   await query(
     `ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS wallpaper_text_tone VARCHAR(16) NOT NULL DEFAULT 'auto'`
+  ).catch(() => null);
+  await query(
+    `ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS extra_json JSONB NOT NULL DEFAULT '{}'::jsonb`
   ).catch(() => null);
   await query(`
     CREATE TABLE IF NOT EXISTS user_reports (
@@ -73,8 +130,9 @@ export async function GET(req: NextRequest) {
         theme_id: string;
         wallpaper_url: string;
         wallpaper_text_tone: string | null;
+        extra_json: Partial<UserSettingsData> | null;
       }>(
-        `SELECT language, page_size, theme_id, wallpaper_url, wallpaper_text_tone
+        `SELECT language, page_size, theme_id, wallpaper_url, wallpaper_text_tone, extra_json
          FROM user_preferences
          WHERE LOWER(user_email) = $1
          LIMIT 1`,
@@ -94,8 +152,11 @@ export async function GET(req: NextRequest) {
     const toneRaw = row?.wallpaper_text_tone;
     const wallpaperTextTone: "auto" | "light" | "dark" =
       toneRaw === "light" || toneRaw === "dark" ? toneRaw : "auto";
+    const extra = row?.extra_json && typeof row.extra_json === "object" ? row.extra_json : {};
     const settings: UserSettingsData = row
       ? {
+          ...DEFAULT_SETTINGS,
+          ...extra,
           language: row.language || "en-US",
           pageSize: Number(row.page_size || 50),
           themeId: row.theme_id || "classic",
@@ -153,22 +214,64 @@ export async function PATCH(req: NextRequest) {
         ? body.wallpaperTextTone
         : "auto";
 
+    const extraJson = {
+      undoSendSeconds: [0, 5, 10, 20, 30].includes(Number(body?.undoSendSeconds))
+        ? Number(body.undoSendSeconds)
+        : 5,
+      autoAdvance: typeof body?.autoAdvance === "boolean" ? body.autoAdvance : true,
+      density:
+        body?.density === "compact" || body?.density === "cozy"
+          ? body.density
+          : "comfortable",
+      blockExternalImages: Boolean(body?.blockExternalImages),
+      darkMode: Boolean(body?.darkMode),
+      signatures: Array.isArray(body?.signatures) ? body.signatures.slice(0, 20) : [],
+      cannedResponses: Array.isArray(body?.cannedResponses)
+        ? body.cannedResponses.slice(0, 30)
+        : [],
+      vacationResponder:
+        body?.vacationResponder && typeof body.vacationResponder === "object"
+          ? body.vacationResponder
+          : DEFAULT_SETTINGS.vacationResponder,
+      autoForwarding:
+        body?.autoForwarding && typeof body.autoForwarding === "object"
+          ? body.autoForwarding
+          : DEFAULT_SETTINGS.autoForwarding,
+      mailRules: Array.isArray(body?.mailRules) ? body.mailRules.slice(0, 50) : [],
+    };
+
     await query(
-      `INSERT INTO user_preferences (user_email, language, page_size, theme_id, wallpaper_url, wallpaper_text_tone, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+      `INSERT INTO user_preferences (user_email, language, page_size, theme_id, wallpaper_url, wallpaper_text_tone, extra_json, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NOW())
        ON CONFLICT (user_email) DO UPDATE SET
          language = EXCLUDED.language,
          page_size = EXCLUDED.page_size,
          theme_id = EXCLUDED.theme_id,
          wallpaper_url = EXCLUDED.wallpaper_url,
          wallpaper_text_tone = EXCLUDED.wallpaper_text_tone,
+         extra_json = EXCLUDED.extra_json,
          updated_at = NOW()`,
-      [session.email.toLowerCase(), language, pageSize, themeId, wallpaperUrl, wallpaperTextTone]
+      [
+        session.email.toLowerCase(),
+        language,
+        pageSize,
+        themeId,
+        wallpaperUrl,
+        wallpaperTextTone,
+        JSON.stringify(extraJson),
+      ]
     );
 
     return NextResponse.json({
       ok: true,
-      settings: { language, pageSize, themeId, wallpaperUrl, wallpaperTextTone },
+      settings: {
+        language,
+        pageSize,
+        themeId,
+        wallpaperUrl,
+        wallpaperTextTone,
+        ...extraJson,
+      },
     });
   } catch (err) {
     return NextResponse.json(

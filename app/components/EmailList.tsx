@@ -30,6 +30,8 @@ import {
   AlertOctagon,
   Clock,
   Bookmark,
+  Pin,
+  Sparkles,
 } from "lucide-react";
 import { BusinessLabel, CategoryTab, EmailMessage, FolderId } from "../types/mail";
 import { hoverScaleProps, springTransition } from "../../lib/motion";
@@ -81,6 +83,9 @@ interface EmailListProps {
   onUnsnoozeEmails?: (ids: string[]) => void;
   onToggleImportant?: (id: string) => void;
   onCancelSchedule?: (id: string) => void;
+  onTogglePin?: (id: string) => void;
+  onSweepSender?: (senderEmail: string) => void;
+  density?: "comfortable" | "cozy" | "compact";
   onRefresh: () => void;
   onCompose?: () => void;
   isLoading?: boolean;
@@ -131,6 +136,9 @@ export default function EmailList({
   onUnsnoozeEmails,
   onToggleImportant,
   onCancelSchedule,
+  onTogglePin,
+  onSweepSender,
+  density = "comfortable",
   onRefresh,
   onCompose,
   isLoading = false,
@@ -143,6 +151,7 @@ export default function EmailList({
   totalCount,
   onPageChange,
 }: EmailListProps) {
+  const [nowMs] = useState(() => Date.now());
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
   const labelMenuRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -565,13 +574,37 @@ export default function EmailList({
           emails.map((email) => {
             const isSelected = selectedIds.includes(email.id);
             const isActive = activeEmailId === email.id;
+            const rowPad =
+              density === "compact"
+                ? "py-1.5"
+                : density === "cozy"
+                ? "py-2"
+                : "py-3";
+            const isNudge =
+              !email.isRead &&
+              Boolean(email.dateMs) &&
+              nowMs - (email.dateMs || 0) > 3 * 24 * 60 * 60 * 1000 &&
+              activeFolder === "inbox";
+            const starFillClass =
+              email.starColor === "gold"
+                ? "fill-[#d97706] text-[#d97706]"
+                : email.starColor === "blue"
+                ? "fill-[#2a7de1] text-[#2a7de1]"
+                : email.starColor === "green"
+                ? "fill-[#046638] text-[#046638]"
+                : "fill-[#4a007e] text-[#4a007e]";
 
             return (
               <div
                 key={email.id}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("text/onebox-mail-id", email.id);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
                 onClick={() => onOpenEmail(email.id)}
                 onContextMenu={(e) => handleRowContextMenu(e, email)}
-                className={`group flex items-center gap-2.5 sm:gap-3.5 px-3.5 py-3 rounded-2xl border cursor-pointer transition-[background-color,border-color,box-shadow] duration-150 ease-out relative ${
+                className={`group flex items-center gap-2.5 sm:gap-3.5 px-3.5 ${rowPad} rounded-2xl border cursor-pointer transition-[background-color,border-color,box-shadow] duration-150 ease-out relative ${
                   isActive
                     ? "bg-[#2a7de1]/7 border-[#2a7de1]/30 shadow-[0_4px_16px_rgba(0,50,152,0.08)]"
                     : isSelected
@@ -606,12 +639,15 @@ export default function EmailList({
                       <Star
                         className={`w-4 h-4 transition-colors ${
                           email.isStarred
-                            ? "fill-[#4a007e] text-[#4a007e]"
+                            ? starFillClass
                             : "text-[#5a655e]/55"
                         }`}
                       />
                     </motion.button>
                   </Tooltip>
+                  {email.isPinned && (
+                    <Pin className="w-3.5 h-3.5 text-[#2a7de1] shrink-0" />
+                  )}
                 </div>
 
                 {/* Sender + Company */}
@@ -626,6 +662,12 @@ export default function EmailList({
                     >
                       {email.senderName}
                     </span>
+                    {isNudge && (
+                      <span className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-[#d97706]/10 text-[#d97706] shrink-0">
+                        <Sparkles className="w-2.5 h-2.5" />
+                        Follow up
+                      </span>
+                    )}
                     {email.threadCount && email.threadCount > 1 && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] font-semibold">
                         {email.threadCount}
@@ -735,6 +777,19 @@ export default function EmailList({
                               className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
                             >
                               <Clock className="w-3.5 h-3.5" />
+                            </motion.button>
+                          </Tooltip>
+                        )}
+                        {onTogglePin && (
+                          <Tooltip content={email.isPinned ? "Unpin" : "Pin"} side="top">
+                            <motion.button
+                              {...hoverScaleProps}
+                              onClick={() => onTogglePin(email.id)}
+                              className={`p-1.5 rounded-lg hover:bg-[#f2f3ef] cursor-pointer ${
+                                email.isPinned ? "text-[#2a7de1]" : "text-[#5a655e]"
+                              }`}
+                            >
+                              <Pin className="w-3.5 h-3.5" />
                             </motion.button>
                           </Tooltip>
                         )}
@@ -864,6 +919,20 @@ export default function EmailList({
                 {contextMenu.email.isRead ? "Mark as unread" : "Mark as read"}
               </span>
             </button>
+
+            {onSweepSender && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSweepSender(contextMenu.email.senderEmail);
+                  closeContextMenu();
+                }}
+                className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] cursor-pointer text-left text-[#2a7de1]"
+              >
+                <Archive className="w-4 h-4" />
+                <span>Sweep all from sender</span>
+              </button>
+            )}
 
             {onToggleImportant && (
               <button

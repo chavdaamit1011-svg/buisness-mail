@@ -14,9 +14,12 @@ export interface SendMailInput {
   from: string;
   to: string;
   cc?: string;
+  bcc?: string;
   subject: string;
   text: string;
   html?: string;
+  confidentialExpiresAt?: string;
+  requestReadReceipt?: boolean;
   attachments?: MailAttachmentInput[];
   smtpHost?: string;
   smtpPort?: number;
@@ -49,13 +52,36 @@ export async function sendMailViaSmtp(input: SendMailInput) {
     contentType: att.contentType || undefined,
   }));
 
+  const extraHeaders: Record<string, string> = {};
+  if (input.confidentialExpiresAt) {
+    extraHeaders["X-OneBox-Confidential-Expires"] = input.confidentialExpiresAt;
+  }
+  if (input.requestReadReceipt && input.from) {
+    extraHeaders["Disposition-Notification-To"] = input.from;
+    extraHeaders["Return-Receipt-To"] = input.from;
+  }
+
+  const confidentialFooter = input.confidentialExpiresAt
+    ? `<div style="margin-top:16px;padding:10px 12px;border-radius:8px;background:#f3e8ff;color:#4a007e;font-size:12px;"><strong>Confidential Mode:</strong> Expires on ${new Date(
+        input.confidentialExpiresAt
+      ).toLocaleDateString()}. Forwarding, copying, printing, and downloading are discouraged.</div>`
+    : "";
+
   const mailOptions = {
     from: input.from,
     to: input.to,
     cc: input.cc || undefined,
+    bcc: input.bcc || undefined,
     subject: input.subject,
-    text: input.text,
-    html: input.html || undefined,
+    text: input.confidentialExpiresAt
+      ? `${input.text}\n\n[Confidential Mode: Expires ${new Date(
+          input.confidentialExpiresAt
+        ).toLocaleDateString()}]`
+      : input.text,
+    html: input.html
+      ? `${input.html}${confidentialFooter}`
+      : confidentialFooter || undefined,
+    headers: Object.keys(extraHeaders).length > 0 ? extraHeaders : undefined,
     attachments: formattedAttachments,
   };
 

@@ -268,6 +268,69 @@ export default function MailWorkspace({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const syncingRef = useRef(false);
+  const undoSendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [undoAction, setUndoAction] = useState<{ label: string; onUndo: () => void } | null>(null);
+  const [isOffline, setIsOffline] = useState(
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      return JSON.parse(localStorage.getItem("onebox_pinned_ids") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const [mutedIds, setMutedIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      return JSON.parse(localStorage.getItem("onebox_muted_ids") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const [starColors] = useState<Record<string, "gold" | "blue" | "green" | "purple">>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      return JSON.parse(localStorage.getItem("onebox_star_colors") || "{}");
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOffline(false);
+      // Flush queued outbox emails when back online
+      try {
+        const raw = localStorage.getItem("onebox_outbox_queue");
+        if (!raw) return;
+        const queued = JSON.parse(raw) as Array<Record<string, unknown>>;
+        if (!Array.isArray(queued) || queued.length === 0) return;
+        localStorage.removeItem("onebox_outbox_queue");
+        Promise.all(
+          queued.map((item) =>
+            fetch("/api/send-mail", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(item),
+            })
+          )
+        ).then(() => {
+          setToast(`Sent ${queued.length} queued Outbox email(s)`);
+        });
+      } catch {
+        // ignore
+      }
+    };
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
   const loadRequestIdRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
 
@@ -774,8 +837,50 @@ export default function MailWorkspace({
   }, [emails, serverUnreadCounts]);
 
   const filteredEmails = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const rawQ = searchQuery.trim();
+    const tokens = rawQ ? rawQ.split(/\s+/) : [];
+    const operators: {
+      from?: string;
+      to?: string;
+      subject?: string;
+      hasAttachment?: boolean;
+      isUnread?: boolean;
+      isStarred?: boolean;
+      beforeMs?: number;
+      afterMs?: number;
+      freeText: string[];
+    } = { freeText: [] };
+
+    for (const tok of tokens) {
+      const lower = tok.toLowerCase();
+      if (lower.startsWith("from:")) operators.from = lower.slice(5);
+      else if (lower.startsWith("to:")) operators.to = lower.slice(3);
+      else if (lower.startsWith("subject:")) operators.subject = lower.slice(8);
+      else if (lower === "has:attachment") operators.hasAttachment = true;
+      else if (lower === "is:unread") operators.isUnread = true;
+      else if (lower === "is:starred") operators.isStarred = true;
+      else if (lower.startsWith("before:")) {
+        const ms = Date.parse(lower.slice(7));
+        if (!Number.isNaN(ms)) operators.beforeMs = ms;
+      } else if (lower.startsWith("after:")) {
+        const ms = Date.parse(lower.slice(6));
+        if (!Number.isNaN(ms)) operators.afterMs = ms;
+      } else {
+        operators.freeText.push(lower);
+      }
+    }
+
+    const q = operators.freeText.join(" ");
+    const pinnedSet = new Set(pinnedIds);
+    const mutedSet = new Set(mutedIds);
+
     const matched = emails.filter((m) => {
+      if (
+        (activeFolder === "inbox" || activeFolder === "all-inboxes") &&
+        mutedSet.has(m.id)
+      ) {
+        return false;
+      }
       if (activeLabel) {
         if (!m.labels.includes(activeLabel) || m.folder === "trash") return false;
       } else if (activeFolder === "starred") {
@@ -788,15 +893,32 @@ export default function MailWorkspace({
         if (m.folder !== "all-inboxes" && m.folder !== "archive") return false;
       } else {
         if (m.folder !== activeFolder) return false;
-        if (activeFolder === "inbox" && !q && m.category !== activeCategory) {
+        if (activeFolder === "inbox" && !rawQ && m.category !== activeCategory) {
           return false;
         }
       }
 
-      if (onlyUnread && m.isRead) return false;
-      if (onlyAttachments && (!m.attachments || m.attachments.length === 0)) {
+      if ((onlyUnread || operators.isUnread) && m.isRead) return false;
+      if (operators.isStarred && !m.isStarred) return false;
+      if (
+        (onlyAttachments || operators.hasAttachment) &&
+        (!m.attachments || m.attachments.length === 0)
+      ) {
         return false;
       }
+      if (operators.from) {
+        const sender = `${m.senderName} ${m.senderEmail}`.toLowerCase();
+        if (!sender.includes(operators.from)) return false;
+      }
+      if (operators.to) {
+        const rec = (m.recipientEmail || "").toLowerCase();
+        if (!rec.includes(operators.to)) return false;
+      }
+      if (operators.subject && !m.subject.toLowerCase().includes(operators.subject)) {
+        return false;
+      }
+      if (operators.beforeMs && (m.dateMs ?? 0) > operators.beforeMs) return false;
+      if (operators.afterMs && (m.dateMs ?? 0) < operators.afterMs) return false;
 
       if (q) {
         const hay = `${m.senderName} ${m.senderEmail} ${m.senderCompany || ""} ${m.subject} ${m.snippet} ${m.body}`.toLowerCase();
@@ -831,9 +953,13 @@ export default function MailWorkspace({
       seenThreads.add(key);
       threaded.push({
         ...m,
+        isPinned: pinnedSet.has(m.id) || Boolean(m.isPinned),
+        isMuted: mutedSet.has(m.id) || Boolean(m.isMuted),
+        starColor: starColors[m.id] || m.starColor,
         threadCount: threadCounts.get(key) || 1,
       });
     }
+    threaded.sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)));
     return threaded.slice(0, preferences.pageSize || 50);
   }, [
     emails,
@@ -845,6 +971,9 @@ export default function MailWorkspace({
     onlyAttachments,
     blockedAddresses,
     preferences.pageSize,
+    pinnedIds,
+    mutedIds,
+    starColors,
   ]);
 
   const activeEmail = useMemo(
@@ -927,6 +1056,19 @@ export default function MailWorkspace({
     }
   };
 
+  const resolveAutoAdvance = (removedIds: string[]) => {
+    if (!activeEmailId || !removedIds.includes(activeEmailId)) return;
+    if (preferences.autoAdvance) {
+      const idx = filteredEmails.findIndex((m) => m.id === activeEmailId);
+      const next =
+        filteredEmails.slice(idx + 1).find((m) => !removedIds.includes(m.id)) ||
+        filteredEmails.slice(0, Math.max(0, idx)).reverse().find((m) => !removedIds.includes(m.id));
+      setActiveEmailId(next ? next.id : null);
+    } else {
+      setActiveEmailId(null);
+    }
+  };
+
   const handleDeleteEmails = (ids: string[]) => {
     setEmails((prev) =>
       prev.map((m) =>
@@ -934,9 +1076,7 @@ export default function MailWorkspace({
       )
     );
     setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
-    if (activeEmailId && ids.includes(activeEmailId)) {
-      setActiveEmailId(null);
-    }
+    resolveAutoAdvance(ids);
     void runImapAction(activeFolder, ids, "trash");
     showToast(`Moved ${ids.length} conversation(s) to Trash`);
   };
@@ -946,11 +1086,70 @@ export default function MailWorkspace({
       prev.map((m) => (ids.includes(m.id) ? { ...m, folder: "archive" } : m))
     );
     setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
-    if (activeFolder !== "all-inboxes" && activeEmailId && ids.includes(activeEmailId)) {
-      setActiveEmailId(null);
+    if (activeFolder !== "all-inboxes") {
+      resolveAutoAdvance(ids);
     }
     void runImapAction(activeFolder, ids, "archive");
     showToast(`Archived ${ids.length} conversation(s)`);
+  };
+
+  const handleTogglePin = (id: string) => {
+    setPinnedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem("onebox_pinned_ids", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      showToast(next.includes(id) ? "Pinned to top" : "Unpinned");
+      return next;
+    });
+  };
+
+  const handleToggleMute = (id: string) => {
+    setMutedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem("onebox_muted_ids", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      showToast(next.includes(id) ? "Conversation muted" : "Conversation unmuted");
+      return next;
+    });
+  };
+
+  const handleSweepSender = (senderEmail: string) => {
+    const targetIds = emails
+      .filter(
+        (m) =>
+          m.senderEmail.toLowerCase() === senderEmail.toLowerCase() &&
+          m.folder !== "trash" &&
+          m.folder !== "archive"
+      )
+      .map((m) => m.id);
+    if (targetIds.length === 0) return;
+    handleArchiveEmails(targetIds);
+    showToast(`Swept ${targetIds.length} email(s) from ${senderEmail}`);
+  };
+
+  const handleDropMessages = (
+    messageIds: string[],
+    target: { folder?: FolderId; labelId?: string }
+  ) => {
+    if (target.labelId) {
+      void handleMoveToLabel(messageIds, target.labelId);
+      return;
+    }
+    if (target.folder === "trash" || target.folder === "spam") {
+      void handleMoveToFolder(messageIds, target.folder);
+    } else if (target.folder === "archive") {
+      handleArchiveEmails(messageIds);
+    } else if (target.folder === "starred") {
+      messageIds.forEach((id) => handleToggleStar(id));
+    } else if (target.folder === "important") {
+      messageIds.forEach((id) => void handleToggleImportant(id));
+    }
   };
 
   const handleMarkRead = (ids: string[], read: boolean) => {
@@ -1010,80 +1209,135 @@ export default function MailWorkspace({
     from: string;
     to: string;
     cc?: string;
+    bcc?: string;
     subject: string;
     body: string;
     html?: string;
     attachments?: OutgoingAttachment[];
+    confidentialExpiresAt?: string;
+    requestReadReceipt?: boolean;
   }) => {
-    const res = await fetch("/api/send-mail", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from: payload.from,
-        to: payload.to,
-        cc: payload.cc,
-        subject: payload.subject,
-        text: payload.body,
-        html: payload.html,
-        attachments: payload.attachments?.map((a) => ({
-          filename: a.filename,
-          content: a.content,
-          contentType: a.contentType,
-        })),
-        ...(smtpConfig.host && smtpConfig.password
-          ? {
-              smtpHost: smtpConfig.host,
-              smtpPort: smtpConfig.port,
-              smtpUser: smtpConfig.username,
-              smtpPass: smtpConfig.password,
-            }
-          : {}),
-      }),
-    });
-
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || "SMTP dispatch failed");
-    }
-
-    const newMsg: EmailMessage = {
-      id: `msg-${Date.now()}`,
-      senderName: payload.from || smtpConfig.username || "Me",
-      senderEmail: payload.from || smtpConfig.username,
-      recipientEmail: payload.to,
-      cc: payload.cc ? payload.cc.split(",").map((s) => s.trim()) : undefined,
+    const bodyPayload = {
+      from: payload.from,
+      to: payload.to,
+      cc: payload.cc,
+      bcc: payload.bcc,
       subject: payload.subject,
-      snippet: payload.body.slice(0, 110),
-      body: payload.body,
-      attachments: payload.attachments?.map((a, idx) => ({
-        id: `att-${Date.now()}-${idx}`,
-        name: a.filename,
-        size: `${Math.max(1, Math.round(a.sizeBytes / 1024))} KB`,
-        type: a.contentType,
+      text: payload.body,
+      html: payload.html,
+      confidentialExpiresAt: payload.confidentialExpiresAt,
+      requestReadReceipt: payload.requestReadReceipt,
+      attachments: payload.attachments?.map((a) => ({
+        filename: a.filename,
+        content: a.content,
+        contentType: a.contentType,
       })),
-      timestamp: "Just now",
-      dateMs: Date.now(),
-      folder: "sent",
-      category: "primary",
-      isRead: true,
-      isStarred: false,
-      isImportant: false,
-      labels: [],
+      ...(smtpConfig.host && smtpConfig.password
+        ? {
+            smtpHost: smtpConfig.host,
+            smtpPort: smtpConfig.port,
+            smtpUser: smtpConfig.username,
+            smtpPass: smtpConfig.password,
+          }
+        : {}),
     };
 
-    setEmails((prev) => [newMsg, ...prev]);
-    if (data.warmup) {
-      setSmtpConfig((prev) => ({
-        ...prev,
-        sentToday: data.warmup.sentToday ?? prev.sentToday + 1,
-        dailyLimit: data.warmup.limit ?? prev.dailyLimit,
-      }));
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      try {
+        const raw = localStorage.getItem("onebox_outbox_queue");
+        const prev = raw ? (JSON.parse(raw) as unknown[]) : [];
+        localStorage.setItem(
+          "onebox_outbox_queue",
+          JSON.stringify([...prev, bodyPayload])
+        );
+      } catch {
+        // ignore
+      }
+      showToast("Offline: Email saved to Outbox and will send automatically when online.");
+      return;
     }
-    showToast(
-      data.previewUrl
-        ? `Sent via ${data.relay} • Preview ready`
-        : `Message sent via ${data.relay} (${data.messageId})`
-    );
+
+    const undoDelay = preferences.undoSendSeconds ?? 0;
+    const executeSend = async () => {
+      const res = await fetch("/api/send-mail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bodyPayload),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "SMTP dispatch failed");
+      }
+
+      const newMsg: EmailMessage = {
+        id: `msg-${Date.now()}`,
+        senderName: payload.from || smtpConfig.username || "Me",
+        senderEmail: payload.from || smtpConfig.username,
+        recipientEmail: payload.to,
+        cc: payload.cc ? payload.cc.split(",").map((s) => s.trim()) : undefined,
+        subject: payload.subject,
+        snippet: payload.body.slice(0, 110),
+        body: payload.body,
+        attachments: payload.attachments?.map((a, idx) => ({
+          id: `att-${Date.now()}-${idx}`,
+          name: a.filename,
+          size: `${Math.max(1, Math.round(a.sizeBytes / 1024))} KB`,
+          type: a.contentType,
+        })),
+        timestamp: "Just now",
+        dateMs: Date.now(),
+        folder: "sent",
+        category: "primary",
+        isRead: true,
+        isStarred: false,
+        isImportant: false,
+        labels: [],
+      };
+
+      setEmails((prev) => [newMsg, ...prev]);
+      if (data.warmup) {
+        setSmtpConfig((prev) => ({
+          ...prev,
+          sentToday: data.warmup.sentToday ?? prev.sentToday + 1,
+          dailyLimit: data.warmup.limit ?? prev.dailyLimit,
+        }));
+      }
+      showToast(`Email sent to ${payload.to}`);
+    };
+
+    if (undoDelay > 0) {
+      await new Promise<void>((resolve, reject) => {
+        if (undoSendTimerRef.current) clearTimeout(undoSendTimerRef.current);
+        setUndoAction({
+          label: `Sending to ${payload.to}...`,
+          onUndo: () => {
+            if (undoSendTimerRef.current) clearTimeout(undoSendTimerRef.current);
+            setUndoAction(null);
+            setComposeDraft({
+              to: payload.to,
+              subject: payload.subject,
+              body: payload.body,
+            });
+            setComposeOpen(true);
+            showToast("Send cancelled");
+            resolve();
+          },
+        });
+        undoSendTimerRef.current = setTimeout(async () => {
+          setUndoAction(null);
+          try {
+            await executeSend();
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+        }, undoDelay * 1000);
+      });
+      return;
+    }
+
+    await executeSend();
   };
 
   const handleSaveDraft = (payload: {
@@ -1475,6 +1729,8 @@ export default function MailWorkspace({
           backgroundPosition: "center",
         }
       : { background: preferences.wallpaperUrl }
+    : preferences.darkMode
+    ? { backgroundColor: "#0f1419", color: "#e6edf3" }
     : { backgroundColor: activeTheme.bg };
 
   return (
@@ -1483,7 +1739,7 @@ export default function MailWorkspace({
       initial={false}
       animate="animate"
       style={workspaceBgStyle}
-      className="h-screen w-screen flex flex-col overflow-hidden transition-colors duration-300"
+      className={`${preferences.darkMode ? "dark " : ""}h-screen w-screen flex flex-col overflow-hidden transition-colors duration-300`}
     >
       <TopBar
         sidebarCollapsed={sidebarCollapsed}
@@ -1534,6 +1790,7 @@ export default function MailWorkspace({
           lightText={effectiveLightText}
           smtpConfig={smtpConfig}
           onOpenSmtpSettings={() => setSmtpModalOpen(true)}
+          onDropMessages={handleDropMessages}
           onCreateLabel={(parentId) =>
             setLabelModalState({ mode: "create", parentId: parentId ?? null })
           }
@@ -1668,6 +1925,9 @@ export default function MailWorkspace({
                 onSnoozeEmails={handleSnoozeEmails}
                 onUnsnoozeEmails={handleUnsnoozeEmails}
                 onToggleImportant={handleToggleImportant}
+                onTogglePin={handleTogglePin}
+                onSweepSender={handleSweepSender}
+                density={preferences.density || "comfortable"}
                 onCancelSchedule={handleCancelSchedule}
                 onRefresh={() =>
                   loadHealthAndInbox(activeFolder, true, currentPageRef.current)
@@ -1724,6 +1984,9 @@ export default function MailWorkspace({
                     setActiveEmailId(null);
                   }}
                   onReportMessage={handleReportMessage}
+                  onTogglePin={handleTogglePin}
+                  onToggleMute={handleToggleMute}
+                  blockExternalImages={preferences.blockExternalImages ?? true}
                   onDownloadAttachment={(fileName) =>
                     showToast(`Downloading ${fileName}...`)
                   }
@@ -1756,6 +2019,8 @@ export default function MailWorkspace({
             initialSubject={composeDraft.subject}
             initialBody={composeDraft.body}
             smtpConfig={smtpConfig}
+            signatures={preferences.signatures || []}
+            cannedResponses={preferences.cannedResponses || []}
             onClose={() => setComposeOpen(false)}
             onSend={dispatchEmail}
             onSaveDraft={handleSaveDraft}
@@ -1778,22 +2043,36 @@ export default function MailWorkspace({
         )}
       </AnimatePresence>
 
-      {/* Bottom-Left Toast */}
+      {/* Undo Send / Offline Banner & Bottom-Left Toast */}
+      {isOffline && (
+        <div className="fixed bottom-5 right-5 z-50 bg-amber-600 text-white text-xs px-3.5 py-2 rounded-xl shadow-lg font-medium">
+          Offline mode — showing cached mail
+        </div>
+      )}
       <AnimatePresence>
-        {toast && (
+        {(undoAction || toast) && (
           <motion.div
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             className="fixed bottom-5 left-5 z-50 bg-[#181c1a] text-white text-xs sm:text-[13px] px-4 py-3 rounded-xl shadow-lg border border-[#2a7de1]/40 flex items-center gap-3"
           >
-            <span>{toast}</span>
-            <button
-              onClick={() => setToast(null)}
-              className="text-[#046638] bg-white px-2 py-0.5 rounded-full text-[11px] font-semibold hover:opacity-90 cursor-pointer"
-            >
-              Dismiss
-            </button>
+            <span>{undoAction ? undoAction.label : toast}</span>
+            {undoAction ? (
+              <button
+                onClick={undoAction.onUndo}
+                className="text-amber-300 font-semibold hover:underline cursor-pointer"
+              >
+                Undo
+              </button>
+            ) : (
+              <button
+                onClick={() => setToast(null)}
+                className="text-[#046638] bg-white px-2 py-0.5 rounded-full text-[11px] font-semibold hover:opacity-90 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

@@ -15,6 +15,8 @@ export default function LoginPage() {
   const [step, setStep] = useState<"email" | "password">("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [requires2fa, setRequires2fa] = useState(false);
+  const [totpCode, setTotpCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -71,10 +73,17 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+          totpCode: totpCode.trim() || undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
+        if (data?.requires2fa) {
+          setRequires2fa(true);
+        }
         throw new Error(data.error || "Login failed");
       }
       router.push("/inbox");
@@ -322,6 +331,22 @@ export default function LoginPage() {
                         />
                         <span>Show password</span>
                       </label>
+                      {requires2fa && (
+                        <div className="mt-4">
+                          <label className="block text-xs font-medium text-[#2a7de1] mb-1.5">
+                            2FA Authenticator Code (6 digits)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={totpCode}
+                            onChange={(e) => setTotpCode(e.target.value)}
+                            placeholder="123456"
+                            className="w-full px-4 py-3 text-sm tracking-widest rounded-xl border border-[#2a7de1] focus:ring-2 focus:ring-[#2a7de1]/15 focus:outline-none text-[#181c1a]"
+                          />
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-between pt-2">

@@ -45,12 +45,17 @@ export interface EmailMessage {
   snippet: string;
   body: string;
   bodyHtml?: string;
+  unsubscribeUrl?: string;
+  sourceFolder?: string;
   timestamp: string;
   dateMs?: number;
   folder: FolderId;
   category: CategoryTab;
   isRead: boolean;
   isStarred: boolean;
+  starColor?: "gold" | "blue" | "green" | "purple";
+  isPinned?: boolean;
+  isMuted?: boolean;
   snoozedUntil?: string | null;
   scheduledAt?: string | null;
   isImportant: boolean;

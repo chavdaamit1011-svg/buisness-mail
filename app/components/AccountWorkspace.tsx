@@ -178,6 +178,40 @@ export default function AccountWorkspace() {
     type: "ok" | "err";
     text: string;
   } | null>(null);
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  const [totpSetup, setTotpSetup] = useState<{
+    secret: string;
+    otpauthUrl: string;
+  } | null>(null);
+  const [totpVerifyCode, setTotpVerifyCode] = useState("");
+  const [loginLogs, setLoginLogs] = useState<
+    {
+      id: number;
+      ipAddress: string;
+      userAgent: string;
+      provider: string;
+      status: string;
+      createdAt: string;
+    }[]
+  >([]);
+  const [aliases, setAliases] = useState<string[]>([]);
+  const [newAlias, setNewAlias] = useState("");
+  const [disposables, setDisposables] = useState<string[]>([]);
+  const [delegates, setDelegates] = useState<string[]>([]);
+  const [newDelegate, setNewDelegate] = useState("");
+
+  const loadSecurityData = useCallback(async () => {
+    const res = await fetch("/api/account/security", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data?.ok) {
+      setTwoFactorEnabled(Boolean(data.twoFactorEnabled));
+      setLoginLogs(Array.isArray(data.logs) ? data.logs : []);
+      setAliases(Array.isArray(data.aliases) ? data.aliases : []);
+      setDisposables(Array.isArray(data.disposables) ? data.disposables : []);
+      setDelegates(Array.isArray(data.delegates) ? data.delegates : []);
+    }
+  }, []);
 
   const loadAccount = useCallback(async () => {
     setLoading(true);
@@ -229,6 +263,14 @@ export default function AccountWorkspace() {
     }, 0);
     return () => clearTimeout(t);
   }, [loadAccount]);
+
+  useEffect(() => {
+    if (activeTab !== "security") return;
+    const t = setTimeout(() => {
+      void loadSecurityData();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [activeTab, loadSecurityData]);
 
   useEffect(() => {
     if (activeTab !== "storage" || storageBreakdown) return;
@@ -930,6 +972,360 @@ export default function AccountWorkspace() {
                       </div>
                     ))}
                   </div>
+                </div>
+
+                {/* Two-Factor Authentication (2FA) */}
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <ShieldCheck className="w-5 h-5 text-[#2a7de1]" />
+                      <div>
+                        <h3 className="text-sm font-semibold text-[#181c1a]">
+                          Two-Factor Authentication (2FA)
+                        </h3>
+                        <p className="text-xs text-[#5a655e]">
+                          Protect your account with an Authenticator app (TOTP 6-digit code).
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                        twoFactorEnabled
+                          ? "bg-[#046638]/10 text-[#046638]"
+                          : "bg-[#f2f3ef] text-[#5a655e]"
+                      }`}
+                    >
+                      {twoFactorEnabled ? "Enabled" : "Disabled"}
+                    </span>
+                  </div>
+
+                  {!twoFactorEnabled && !totpSetup && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await fetch("/api/account/security", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ action: "setup_2fa" }),
+                        });
+                        const data = await res.json();
+                        if (data?.ok) {
+                          setTotpSetup({
+                            secret: data.secret,
+                            otpauthUrl: data.otpauthUrl,
+                          });
+                        }
+                      }}
+                      className="px-4 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer"
+                    >
+                      Enable 2FA Authenticator
+                    </button>
+                  )}
+
+                  {totpSetup && !twoFactorEnabled && (
+                    <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-3 text-xs">
+                      <p className="font-semibold text-[#181c1a]">
+                        Add this key to Google Authenticator or Authy:
+                      </p>
+                      <code className="block px-3 py-2 rounded-xl bg-white border border-[#e5e7e2] font-mono text-[#2a7de1] select-all break-all">
+                        {totpSetup.secret}
+                      </code>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={totpVerifyCode}
+                          onChange={(e) => setTotpVerifyCode(e.target.value)}
+                          placeholder="Enter 6-digit code"
+                          className="px-3 py-2 rounded-xl border border-[#e5e7e2] bg-white text-xs w-40"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await fetch("/api/account/security", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "verify_enable_2fa",
+                                code: totpVerifyCode,
+                              }),
+                            });
+                            const data = await res.json();
+                            if (data?.ok) {
+                              setTwoFactorEnabled(true);
+                              setTotpSetup(null);
+                              setTotpVerifyCode("");
+                              setNotice({ type: "ok", text: "2FA enabled successfully." });
+                            } else {
+                              setNotice({
+                                type: "err",
+                                text: data?.error || "Invalid code.",
+                              });
+                            }
+                          }}
+                          className="px-4 py-2 rounded-full bg-[#046638] text-white font-medium cursor-pointer"
+                        >
+                          Verify &amp; Activate
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {twoFactorEnabled && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch("/api/account/security", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ action: "disable_2fa" }),
+                        });
+                        setTwoFactorEnabled(false);
+                        setNotice({ type: "ok", text: "2FA disabled." });
+                      }}
+                      className="px-4 py-2 rounded-full bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium cursor-pointer"
+                    >
+                      Disable 2FA
+                    </button>
+                  )}
+                </div>
+
+                {/* Aliases, Disposable Emails & Delegation */}
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-4">
+                  <h3 className="text-sm font-semibold text-[#181c1a]">
+                    Aliases, Disposable Addresses &amp; Delegation
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                    <div className="space-y-2 p-3 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                      <p className="font-semibold text-[#181c1a]">Email Aliases</p>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="email"
+                          value={newAlias}
+                          onChange={(e) => setNewAlias(e.target.value)}
+                          placeholder="sales@domain.com"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#e5e7e2] bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!newAlias.includes("@")) return;
+                            const next = Array.from(new Set([...aliases, newAlias.trim()]));
+                            setAliases(next);
+                            setNewAlias("");
+                            await fetch("/api/account/security", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "save_extras",
+                                aliases: next,
+                                disposables,
+                                delegates,
+                              }),
+                            });
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#2a7de1] text-white font-medium cursor-pointer"
+                        >
+                          Add
+                        </button>
+                      </div>
+                      <div className="space-y-1">
+                        {aliases.map((a) => (
+                          <div key={a} className="flex items-center justify-between bg-white px-2 py-1 rounded-lg border border-[#e5e7e2]">
+                            <span className="truncate">{a}</span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const next = aliases.filter((x) => x !== a);
+                                setAliases(next);
+                                await fetch("/api/account/security", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    action: "save_extras",
+                                    aliases: next,
+                                    disposables,
+                                    delegates,
+                                  }),
+                                });
+                              }}
+                              className="text-red-500 ml-1 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 p-3 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                      <p className="font-semibold text-[#181c1a]">Disposable Masked</p>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const domain = profile.email.split("@")[1] || "kalpitevolution.in";
+                          const rand = Math.random().toString(36).slice(2, 8);
+                          const masked = `mask+${rand}@${domain}`;
+                          const next = [...disposables, masked];
+                          setDisposables(next);
+                          await fetch("/api/account/security", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "save_extras",
+                              aliases,
+                              disposables: next,
+                              delegates,
+                            }),
+                          });
+                        }}
+                        className="w-full py-1.5 rounded-lg bg-[#4a007e] text-white font-medium cursor-pointer"
+                      >
+                        + Generate Masked Address
+                      </button>
+                      <div className="space-y-1">
+                        {disposables.map((d) => (
+                          <div key={d} className="flex items-center justify-between bg-white px-2 py-1 rounded-lg border border-[#e5e7e2]">
+                            <span className="truncate">{d}</span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const next = disposables.filter((x) => x !== d);
+                                setDisposables(next);
+                                await fetch("/api/account/security", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    action: "save_extras",
+                                    aliases,
+                                    disposables: next,
+                                    delegates,
+                                  }),
+                                });
+                              }}
+                              className="text-red-500 ml-1 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 p-3 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
+                      <p className="font-semibold text-[#181c1a]">Mailbox Delegation</p>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="email"
+                          value={newDelegate}
+                          onChange={(e) => setNewDelegate(e.target.value)}
+                          placeholder="teammate@domain.com"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#e5e7e2] bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!newDelegate.includes("@")) return;
+                            const next = Array.from(new Set([...delegates, newDelegate.trim()]));
+                            setDelegates(next);
+                            setNewDelegate("");
+                            await fetch("/api/account/security", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "save_extras",
+                                aliases,
+                                disposables,
+                                delegates: next,
+                              }),
+                            });
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#046638] text-white font-medium cursor-pointer"
+                        >
+                          Grant
+                        </button>
+                      </div>
+                      <div className="space-y-1">
+                        {delegates.map((dg) => (
+                          <div key={dg} className="flex items-center justify-between bg-white px-2 py-1 rounded-lg border border-[#e5e7e2]">
+                            <span className="truncate">{dg}</span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const next = delegates.filter((x) => x !== dg);
+                                setDelegates(next);
+                                await fetch("/api/account/security", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    action: "save_extras",
+                                    aliases,
+                                    disposables,
+                                    delegates: next,
+                                  }),
+                                });
+                              }}
+                              className="text-red-500 ml-1 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Login Activity Logs */}
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
+                      <LogIn className="w-4 h-4 text-[#2a7de1]" />
+                      <span>Recent Sign-In Activity</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadSecurityData()}
+                      className="text-[11px] text-[#2a7de1] hover:underline cursor-pointer"
+                    >
+                      Refresh
+                    </button>
+                  </div>
+                  {loginLogs.length === 0 ? (
+                    <p className="text-xs text-[#5a655e]">
+                      No sign-in activity recorded yet.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#f2f3ef] text-xs max-h-64 overflow-y-auto">
+                      {loginLogs.map((log) => (
+                        <div key={log.id} className="py-2.5 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-medium text-[#181c1a] truncate">
+                              {log.ipAddress} · {log.provider}
+                            </p>
+                            <p className="text-[11px] text-[#5a655e] truncate">
+                              {log.userAgent}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                log.status === "success"
+                                  ? "bg-[#046638]/10 text-[#046638]"
+                                  : "bg-red-100 text-red-700"
+                              }`}
+                            >
+                              {log.status}
+                            </span>
+                            <p className="text-[10px] text-[#5a655e] mt-0.5">
+                              {new Date(log.createdAt).toLocaleString()}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </motion.div>
             )}

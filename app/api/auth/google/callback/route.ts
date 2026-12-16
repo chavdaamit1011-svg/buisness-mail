@@ -12,6 +12,7 @@ import {
   saveGoogleOAuthTokens,
 } from "@/lib/services/google-oauth.service";
 import { verifyImapCredentials } from "@/lib/services/imap.service";
+import { recordLoginActivity } from "@/lib/services/totp.service";
 
 export async function GET(req: NextRequest) {
   const origin = getPublicOrigin(req);
@@ -119,6 +120,17 @@ export async function GET(req: NextRequest) {
             accessTokenExpiresAt: expiresAt,
           }
         : {}),
+    });
+
+    await recordLoginActivity({
+      email,
+      ipAddress:
+        req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+        req.headers.get("x-real-ip") ||
+        "127.0.0.1",
+      userAgent: req.headers.get("user-agent") || "unknown",
+      provider: "google-oauth",
+      status: "success",
     });
 
     const res = NextResponse.redirect(new URL("/inbox", origin));

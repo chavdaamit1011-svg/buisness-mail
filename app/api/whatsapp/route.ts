@@ -1,0 +1,129 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getSessionFromRequest } from "@/lib/services/auth.service";
+import {
+  connectWhatsApp,
+  disconnectWhatsApp,
+  downloadWhatsAppMedia,
+  forwardWhatsAppMessage,
+  getWhatsAppState,
+  sendWhatsAppMedia,
+  sendWhatsAppText,
+  startNewWhatsAppChat,
+} from "@/lib/services/whatsapp.service";
+
+export async function GET(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session?.email) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  const downloadJid = req.nextUrl.searchParams.get("downloadJid");
+  const messageId = req.nextUrl.searchParams.get("messageId");
+  if (downloadJid && messageId) {
+    const media = await downloadWhatsAppMedia(session.email, downloadJid, messageId).catch(
+      () => null
+    );
+    if (!media) {
+      return NextResponse.json({ ok: false, error: "Media not found" }, { status: 404 });
+    }
+    return new NextResponse(new Uint8Array(media.buffer), {
+      headers: {
+        "Content-Type": media.mimeType,
+        "Content-Disposition": `inline; filename="${encodeURIComponent(media.fileName)}"`,
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+
+  const jid = req.nextUrl.searchParams.get("jid");
+  const state = getWhatsAppState(session.email, jid);
+  return NextResponse.json({ ok: true, ...state });
+}
+
+export async function POST(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session?.email) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = await req.json();
+    const action = String(body?.action || "");
+
+    if (action === "connect") {
+      await connectWhatsApp(session.email);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
+    }
+
+    if (action === "disconnect") {
+      await disconnectWhatsApp(session.email, false);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
+    }
+
+    if (action === "logout") {
+      await disconnectWhatsApp(session.email, true);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
+    }
+
+    if (action === "start_chat") {
+      const chat = startNewWhatsAppChat(session.email, String(body?.phone || ""));
+      return NextResponse.json({ ok: true, chat });
+    }
+
+    if (action === "send_text") {
+      const jid = String(body?.jid || "");
+      const text = String(body?.text || "").trim();
+      const quotedId = body?.quotedId ? String(body.quotedId) : undefined;
+      if (!jid || !text) {
+        return NextResponse.json(
+          { ok: false, error: "Recipient and message text are required." },
+          { status: 400 }
+        );
+      }
+      await sendWhatsAppText(session.email, jid, text, quotedId);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email, jid) });
+    }
+
+    if (action === "send_media") {
+      const jid = String(body?.jid || "");
+      const base64 = String(body?.base64 || "");
+      const mimeType = String(body?.mimeType || "application/octet-stream");
+      const fileName = String(body?.fileName || "file");
+      const caption = body?.caption ? String(body.caption) : undefined;
+      if (!jid || !base64) {
+        return NextResponse.json(
+          { ok: false, error: "Recipient and file content are required." },
+          { status: 400 }
+        );
+      }
+      await sendWhatsAppMedia(session.email, jid, {
+        base64,
+        mimeType,
+        fileName,
+        caption,
+      });
+      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email, jid) });
+    }
+
+    if (action === "forward") {
+      const fromJid = String(body?.fromJid || "");
+      const messageId = String(body?.messageId || "");
+      const toJid = String(body?.toJid || "");
+      if (!fromJid || !messageId || !toJid) {
+        return NextResponse.json(
+          { ok: false, error: "Missing forward parameters." },
+          { status: 400 }
+        );
+      }
+      await forwardWhatsAppMessage(session.email, fromJid, messageId, toJid);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email, toJid) });
+    }
+
+    return NextResponse.json({ ok: false, error: "Unknown action" }, { status: 400 });
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "WhatsApp action failed" },
+      { status: 500 }
+    );
+  }
+}

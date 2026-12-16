@@ -1,0 +1,701 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  Download,
+  FileText,
+  Forward,
+  Image as ImageIcon,
+  LogOut,
+  MessageSquarePlus,
+  Paperclip,
+  QrCode,
+  RefreshCw,
+  Reply,
+  Search,
+  Send,
+  Smartphone,
+  X,
+} from "lucide-react";
+import BrandLogo from "./ui/BrandLogo";
+
+interface WaChatItem {
+  jid: string;
+  name: string;
+  unreadCount: number;
+  lastMessageText: string;
+  lastMessageAt: number;
+  isGroup: boolean;
+}
+
+interface WaMessageItem {
+  id: string;
+  jid: string;
+  fromMe: boolean;
+  senderName: string;
+  text: string;
+  timestamp: number;
+  mediaType?: "image" | "document" | "video" | "audio";
+  fileName?: string;
+  mimeType?: string;
+  hasMedia?: boolean;
+  quotedText?: string;
+}
+
+export default function WhatsAppWorkspace() {
+  const [status, setStatus] = useState<
+    "disconnected" | "connecting" | "qr" | "connected"
+  >("disconnected");
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
+  const [pushName, setPushName] = useState<string | null>(null);
+  const [chats, setChats] = useState<WaChatItem[]>([]);
+  const [activeJid, setActiveJid] = useState<string | null>(null);
+  const [messages, setMessages] = useState<WaMessageItem[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [messageText, setMessageText] = useState("");
+  const [replyingTo, setReplyingTo] = useState<WaMessageItem | null>(null);
+  const [forwardingMsg, setForwardingMsg] = useState<WaMessageItem | null>(null);
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [newPhone, setNewPhone] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const autoConnectCalledRef = useRef(false);
+
+  const fetchState = useCallback(async (targetJid?: string | null) => {
+    const qs = targetJid ? `?jid=${encodeURIComponent(targetJid)}` : "";
+    const res = await fetch(`/api/whatsapp${qs}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data?.ok) return;
+    setStatus(data.status || "disconnected");
+    setQrDataUrl(data.qrDataUrl || null);
+    setPhoneNumber(data.phoneNumber || null);
+    setPushName(data.pushName || null);
+    if (Array.isArray(data.chats)) {
+      setChats(data.chats);
+    }
+    if (targetJid && Array.isArray(data.messages)) {
+      setMessages(data.messages);
+    }
+  }, []);
+
+  const triggerConnect = useCallback(async () => {
+    setError("");
+    const res = await fetch("/api/whatsapp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "connect" }),
+    });
+    const data = await res.json().catch(() => null);
+    if (data?.ok) {
+      setStatus(data.status || "connecting");
+      setQrDataUrl(data.qrDataUrl || null);
+    } else if (data?.error) {
+      setError(data.error);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void fetchState(activeJid);
+      if (!autoConnectCalledRef.current) {
+        autoConnectCalledRef.current = true;
+        void triggerConnect();
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, [fetchState, triggerConnect, activeJid]);
+
+  useEffect(() => {
+    const intervalMs = status === "connected" ? 3000 : 1800;
+    const timer = setInterval(() => {
+      void fetchState(activeJid);
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [status, activeJid, fetchState]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length, activeJid]);
+
+  const filteredChats = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return chats;
+    return chats.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.jid.toLowerCase().includes(q) ||
+        c.lastMessageText.toLowerCase().includes(q)
+    );
+  }, [chats, searchQuery]);
+
+  const activeChat = useMemo(
+    () => chats.find((c) => c.jid === activeJid) || null,
+    [chats, activeJid]
+  );
+
+  const handleSendText = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!activeJid || !messageText.trim() || sending) return;
+    setSending(true);
+    setError("");
+    try {
+      const res = await fetch("/api/whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send_text",
+          jid: activeJid,
+          text: messageText.trim(),
+          quotedId: replyingTo?.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to send message");
+      }
+      setMessageText("");
+      setReplyingTo(null);
+      if (Array.isArray(data.messages)) setMessages(data.messages);
+      if (Array.isArray(data.chats)) setChats(data.chats);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSendFile = async (file: File) => {
+    if (!activeJid) return;
+    setSending(true);
+    setError("");
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const r = String(reader.result || "");
+          resolve(r.includes(",") ? r.split(",")[1] : r);
+        };
+        reader.onerror = () => reject(new Error("Failed to read file"));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch("/api/whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send_media",
+          jid: activeJid,
+          base64,
+          mimeType: file.type || "application/octet-stream",
+          fileName: file.name,
+          caption: messageText.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to send file");
+      }
+      setMessageText("");
+      if (Array.isArray(data.messages)) setMessages(data.messages);
+      if (Array.isArray(data.chats)) setChats(data.chats);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send file");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleForwardTo = async (toJid: string) => {
+    if (!forwardingMsg || !activeJid) return;
+    setError("");
+    const res = await fetch("/api/whatsapp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "forward",
+        fromJid: activeJid,
+        messageId: forwardingMsg.id,
+        toJid,
+      }),
+    });
+    const data = await res.json().catch(() => null);
+    setForwardingMsg(null);
+    if (data?.ok) {
+      setActiveJid(toJid);
+      void fetchState(toJid);
+    } else {
+      setError(data?.error || "Forward failed");
+    }
+  };
+
+  const handleStartNewChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPhone.trim()) return;
+    setError("");
+    const res = await fetch("/api/whatsapp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "start_chat", phone: newPhone.trim() }),
+    });
+    const data = await res.json().catch(() => null);
+    if (data?.ok && data.chat) {
+      setNewPhone("");
+      setNewChatOpen(false);
+      setActiveJid(data.chat.jid);
+      void fetchState(data.chat.jid);
+    } else {
+      setError(data?.error || "Invalid phone number");
+    }
+  };
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[#f8f8f6] overflow-hidden">
+      {/* Top Header */}
+      <header className="h-16 px-4 flex items-center justify-between bg-white border-b border-[#e5e7e2] shrink-0">
+        <div className="flex items-center gap-3">
+          <BrandLogo size="md" />
+          <div className="h-5 w-px bg-[#e5e7e2]" />
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#25D366]/15 text-[#128C7E]">
+              WhatsApp
+            </span>
+            {status === "connected" && (
+              <span className="hidden sm:inline text-xs text-[#5a655e]">
+                {pushName || phoneNumber || "Connected"}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {status === "connected" && (
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch("/api/whatsapp", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ action: "logout" }),
+                });
+                setActiveJid(null);
+                setMessages([]);
+                setChats([]);
+                void fetchState();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Unlink WhatsApp</span>
+            </button>
+          )}
+          <Link
+            href="/inbox"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Mail</span>
+          </Link>
+        </div>
+      </header>
+
+      {error && (
+        <div className="mx-4 mt-3 px-4 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center justify-between">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError("")} className="cursor-pointer">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Content */}
+      {status !== "connected" ? (
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="w-full max-w-md bg-white rounded-3xl border border-[#e5e7e2] shadow-sm p-8 text-center space-y-5">
+            <div className="w-12 h-12 rounded-2xl bg-[#25D366]/15 text-[#128C7E] flex items-center justify-center mx-auto">
+              <QrCode className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h1 className="text-lg font-semibold text-[#181c1a]">
+                Link WhatsApp to OneBox
+              </h1>
+              <p className="text-xs text-[#5a655e]">
+                Open WhatsApp on your phone → <strong>Linked Devices</strong> →{" "}
+                <strong>Link a Device</strong> and scan this QR code.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-center min-h-[260px] rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] p-4">
+              {qrDataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={qrDataUrl}
+                  alt="WhatsApp Link QR Code"
+                  className="w-60 h-60 rounded-xl bg-white p-2 shadow-xs"
+                />
+              ) : (
+                <div className="flex flex-col items-center gap-2 text-xs text-[#5a655e]">
+                  <RefreshCw className="w-6 h-6 animate-spin text-[#128C7E]" />
+                  <span>
+                    {status === "connecting"
+                      ? "Generating WhatsApp QR code..."
+                      : "Waiting for WhatsApp session..."}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void triggerConnect()}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#128C7E] hover:bg-[#0e7266] text-white text-xs font-medium cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh QR Code</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 flex min-h-0 p-3 gap-3">
+          {/* Left Pane: Chats List */}
+          <aside className="w-80 sm:w-96 bg-white rounded-3xl border border-[#e5e7e2] flex flex-col min-h-0 shrink-0 overflow-hidden">
+            <div className="p-3 border-b border-[#f2f3ef] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[#181c1a]">
+                  Chats ({chats.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setNewChatOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#128C7E] text-xs font-medium cursor-pointer"
+                >
+                  <MessageSquarePlus className="w-3.5 h-3.5" />
+                  <span>New Chat</span>
+                </button>
+              </div>
+
+              {newChatOpen && (
+                <form onSubmit={handleStartNewChat} className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newPhone}
+                    onChange={(e) => setNewPhone(e.target.value)}
+                    placeholder="919876543210 (with country code)"
+                    className="flex-1 px-3 py-1.5 rounded-xl border border-[#e5e7e2] text-xs focus:outline-none focus:border-[#128C7E]"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 rounded-xl bg-[#128C7E] text-white text-xs font-medium cursor-pointer"
+                  >
+                    Open
+                  </button>
+                </form>
+              )}
+
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#f8f8f6] border border-[#e5e7e2]">
+                <Search className="w-3.5 h-3.5 text-[#5a655e]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search chats..."
+                  className="w-full bg-transparent text-xs text-[#181c1a] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-[#f2f3ef]">
+              {filteredChats.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[#5a655e]">
+                  No chats yet. Send a message or wait for incoming chats to sync.
+                </div>
+              ) : (
+                filteredChats.map((chat) => {
+                  const isActive = chat.jid === activeJid;
+                  return (
+                    <button
+                      key={chat.jid}
+                      type="button"
+                      onClick={() => {
+                        setActiveJid(chat.jid);
+                        setReplyingTo(null);
+                        void fetchState(chat.jid);
+                      }}
+                      className={`w-full px-3.5 py-3 flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                        isActive ? "bg-[#25D366]/10" : "hover:bg-[#f8f8f6]"
+                      }`}
+                    >
+                      <div className="w-10 h-10 rounded-full bg-[#128C7E] text-white flex items-center justify-center text-xs font-semibold shrink-0">
+                        {chat.name.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#181c1a] truncate">
+                            {chat.name}
+                          </span>
+                          {chat.lastMessageAt > 0 && (
+                            <span className="text-[10px] text-[#5a655e] shrink-0">
+                              {new Date(chat.lastMessageAt).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#5a655e] truncate mt-0.5">
+                          {chat.lastMessageText || "Tap to view messages"}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          {/* Right Pane: Conversation */}
+          <section
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file && activeJid) {
+                void handleSendFile(file);
+              }
+            }}
+            className={`flex-1 bg-white rounded-3xl border flex flex-col min-w-0 min-h-0 overflow-hidden ${
+              dragOver ? "border-[#128C7E] ring-2 ring-[#128C7E]/20" : "border-[#e5e7e2]"
+            }`}
+          >
+            {!activeChat ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-[#5a655e]">
+                <Smartphone className="w-10 h-10 text-[#128C7E] mb-3" />
+                <p className="text-sm font-semibold text-[#181c1a]">
+                  Select a WhatsApp chat
+                </p>
+                <p className="text-xs mt-1">
+                  Read messages, share images &amp; files, reply, and forward right from OneBox.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="px-5 py-3 border-b border-[#f2f3ef] flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#181c1a]">
+                      {activeChat.name}
+                    </h3>
+                    <p className="text-[11px] text-[#5a655e]">
+                      {activeChat.jid.split("@")[0]}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Messages */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#f8f8f6]">
+                  {messages.map((msg) => {
+                    const mediaUrl = msg.hasMedia
+                      ? `/api/whatsapp?downloadJid=${encodeURIComponent(
+                          msg.jid
+                        )}&messageId=${encodeURIComponent(msg.id)}`
+                      : null;
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`group flex ${
+                          msg.fromMe ? "justify-end" : "justify-start"
+                        }`}
+                      >
+                        <div
+                          className={`relative max-w-[75%] rounded-2xl px-3.5 py-2 text-xs shadow-xs ${
+                            msg.fromMe
+                              ? "bg-[#d9fdd3] text-[#181c1a]"
+                              : "bg-white text-[#181c1a] border border-[#e5e7e2]"
+                          }`}
+                        >
+                          {msg.quotedText && (
+                            <div className="mb-1.5 px-2.5 py-1 rounded-lg bg-black/5 border-l-2 border-[#128C7E] text-[11px] text-[#5a655e] truncate">
+                              {msg.quotedText}
+                            </div>
+                          )}
+
+                          {msg.mediaType === "image" && mediaUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={mediaUrl}
+                              alt="WhatsApp attachment"
+                              className="max-w-[260px] max-h-[260px] rounded-xl mb-1.5 object-cover"
+                            />
+                          )}
+
+                          {msg.mediaType === "document" && mediaUrl && (
+                            <a
+                              href={mediaUrl}
+                              download={msg.fileName || "file"}
+                              className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-black/5 hover:bg-black/10 mb-1.5 text-xs font-medium"
+                            >
+                              <FileText className="w-4 h-4 text-[#2a7de1] shrink-0" />
+                              <span className="truncate max-w-[180px]">
+                                {msg.fileName || "Download file"}
+                              </span>
+                              <Download className="w-3.5 h-3.5 shrink-0" />
+                            </a>
+                          )}
+
+                          {msg.text && (
+                            <p className="whitespace-pre-wrap break-words leading-relaxed">
+                              {msg.text}
+                            </p>
+                          )}
+
+                          <div className="flex items-center justify-end gap-2 mt-1">
+                            <span className="text-[10px] text-[#5a655e]">
+                              {new Date(msg.timestamp).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                            <div className="hidden group-hover:flex items-center gap-1">
+                              <button
+                                type="button"
+                                title="Reply"
+                                onClick={() => setReplyingTo(msg)}
+                                className="p-0.5 rounded hover:bg-black/10 text-[#5a655e] cursor-pointer"
+                              >
+                                <Reply className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Forward"
+                                onClick={() => setForwardingMsg(msg)}
+                                className="p-0.5 rounded hover:bg-black/10 text-[#5a655e] cursor-pointer"
+                              >
+                                <Forward className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div ref={messagesEndRef} />
+                </div>
+
+                {/* Reply Banner */}
+                {replyingTo && (
+                  <div className="px-4 py-2 bg-[#f2f3ef] border-t border-[#e5e7e2] flex items-center justify-between text-xs">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-[#128C7E]">
+                        Replying to {replyingTo.fromMe ? "yourself" : replyingTo.senderName}:
+                      </span>{" "}
+                      <span className="text-[#5a655e] truncate">{replyingTo.text}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReplyingTo(null)}
+                      className="text-[#5a655e] hover:text-[#181c1a] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Input Bar */}
+                <form
+                  onSubmit={handleSendText}
+                  className="p-3 border-t border-[#e5e7e2] flex items-center gap-2 bg-white"
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleSendFile(f);
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    title="Attach image or file"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                  >
+                    <Paperclip className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Send image"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                  </button>
+                  <input
+                    type="text"
+                    value={messageText}
+                    onChange={(e) => setMessageText(e.target.value)}
+                    placeholder="Type a message or drop a file/image..."
+                    className="flex-1 px-4 py-2 rounded-full bg-[#f8f8f6] border border-[#e5e7e2] text-xs text-[#181c1a] focus:outline-none focus:border-[#128C7E]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending || !messageText.trim()}
+                    className="p-2.5 rounded-full bg-[#128C7E] hover:bg-[#0e7266] disabled:opacity-40 text-white cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* Forward Modal */}
+      {forwardingMsg && (
+        <div className="fixed inset-0 z-50 bg-black/35 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white rounded-3xl border border-[#e5e7e2] shadow-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-semibold text-[#181c1a]">
+                Forward message to...
+              </h4>
+              <button
+                type="button"
+                onClick={() => setForwardingMsg(null)}
+                className="p-1 rounded-full hover:bg-[#f2f3ef] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="max-h-64 overflow-y-auto divide-y divide-[#f2f3ef]">
+              {chats.map((c) => (
+                <button
+                  key={c.jid}
+                  type="button"
+                  onClick={() => void handleForwardTo(c.jid)}
+                  className="w-full py-2.5 px-2 text-left text-xs hover:bg-[#f8f8f6] rounded-xl flex items-center justify-between cursor-pointer"
+                >
+                  <span className="font-medium text-[#181c1a] truncate">
+                    {c.name}
+                  </span>
+                  <Forward className="w-3.5 h-3.5 text-[#128C7E] shrink-0" />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -37,7 +37,12 @@ interface TopBarProps {
   onOpenSmtpSettings: () => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   loggedInEmail: string | null;
-  accounts?: { email: string; role: string }[];
+  accounts?: {
+    email: string;
+    role: string;
+    displayName?: string | null;
+    avatarUrl?: string | null;
+  }[];
   onSwitchAccount?: (email: string) => void;
   isAdmin?: boolean;
   isOwner?: boolean;
@@ -70,6 +75,7 @@ export default function TopBar({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountsExpanded, setAccountsExpanded] = useState(true);
   const [storageInfo, setStorageInfo] = useState<{
+    email: string;
     usedMb: number;
     quotaMb: number;
     avatarUrl?: string | null;
@@ -81,12 +87,19 @@ export default function TopBar({
   useEffect(() => {
     if (!loggedInEmail) return;
     let cancelled = false;
+    const expectedEmail = loggedInEmail.toLowerCase();
     const loadProfile = () => {
       fetch("/api/account/profile", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
-          if (!cancelled && d?.ok && d.profile) {
+          if (
+            !cancelled &&
+            d?.ok &&
+            d.profile &&
+            String(d.profile.email || "").toLowerCase() === expectedEmail
+          ) {
             setStorageInfo({
+              email: expectedEmail,
               usedMb: Number(d.profile.usedMb || 0),
               quotaMb: Number(d.profile.quotaMb || 5120),
               avatarUrl: d.profile.avatarUrl || null,
@@ -102,7 +115,23 @@ export default function TopBar({
       cancelled = true;
       window.removeEventListener("onebox-profile-updated", loadProfile);
     };
-  }, [accountMenuOpen, loggedInEmail]);
+  }, [loggedInEmail]);
+
+  const linkedProfile = accounts.find(
+    (account) => account.email.toLowerCase() === loggedInEmail?.toLowerCase()
+  );
+  const activeProfile =
+    storageInfo?.email === loggedInEmail?.toLowerCase()
+      ? storageInfo
+      : linkedProfile
+      ? {
+          email: linkedProfile.email.toLowerCase(),
+          usedMb: 0,
+          quotaMb: 0,
+          avatarUrl: linkedProfile.avatarUrl,
+          displayName: linkedProfile.displayName,
+        }
+      : null;
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -345,11 +374,11 @@ export default function TopBar({
               className="ml-0.5 p-0.5 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] cursor-pointer shadow-xs"
             >
               <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center overflow-hidden">
-                {storageInfo?.avatarUrl ? (
+                {activeProfile?.avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={storageInfo.avatarUrl}
-                    alt={storageInfo.displayName || loggedInEmail}
+                    src={activeProfile.avatarUrl}
+                    alt={activeProfile.displayName || loggedInEmail}
                     referrerPolicy="no-referrer"
                     className="w-7 h-7 rounded-full object-cover"
                   />
@@ -408,11 +437,11 @@ export default function TopBar({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] p-0.5 shrink-0">
-                        {storageInfo?.avatarUrl ? (
+                        {activeProfile?.avatarUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
-                            src={storageInfo.avatarUrl}
-                            alt={storageInfo.displayName || loggedInEmail}
+                            src={activeProfile.avatarUrl}
+                            alt={activeProfile.displayName || loggedInEmail}
                             referrerPolicy="no-referrer"
                             className="w-full h-full rounded-full object-cover bg-white"
                           />
@@ -424,7 +453,7 @@ export default function TopBar({
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-[#181c1a] truncate">
-                          {storageInfo?.displayName || loggedInEmail.split("@")[0]}
+                          {activeProfile?.displayName || loggedInEmail.split("@")[0]}
                         </p>
                         <p className="text-xs text-[#5a655e] truncate">
                           {loggedInEmail}
@@ -483,12 +512,22 @@ export default function TopBar({
                         className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer transition-colors"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-full bg-[#4a007e] text-white flex items-center justify-center text-xs font-semibold shrink-0">
-                            {(acc.email[0] || "U").toUpperCase()}
+                          <div className="w-8 h-8 rounded-full bg-[#4a007e] text-white flex items-center justify-center text-xs font-semibold shrink-0 overflow-hidden">
+                            {acc.avatarUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={acc.avatarUrl}
+                                alt={acc.displayName || acc.email}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              (acc.email[0] || "U").toUpperCase()
+                            )}
                           </div>
                           <div className="min-w-0">
                             <p className="text-xs font-semibold text-[#181c1a] truncate">
-                              {acc.email.split("@")[0]}
+                              {acc.displayName || acc.email.split("@")[0]}
                             </p>
                             <p className="text-[11px] text-[#5a655e] truncate">
                               {acc.email}
@@ -548,8 +587,8 @@ export default function TopBar({
 
                 {/* Storage Usage Footer Card */}
                 {(() => {
-                  const quotaMb = storageInfo?.quotaMb || 5120;
-                  const usedMb = storageInfo?.usedMb || 0;
+                  const quotaMb = activeProfile?.quotaMb || 5120;
+                  const usedMb = activeProfile?.usedMb || 0;
                   const pct = Math.min(100, Math.round((usedMb / Math.max(1, quotaMb)) * 100));
                   const gb = quotaMb / 1024;
                   const limitLabel = Number.isInteger(gb) ? `${gb} GB` : `${gb.toFixed(1)} GB`;

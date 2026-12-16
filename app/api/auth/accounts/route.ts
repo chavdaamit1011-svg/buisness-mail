@@ -6,6 +6,7 @@ import {
   readAccountTokensCookie,
   signAccountTokensCookie,
 } from "@/lib/services/auth.service";
+import { getStoredGoogleOAuthAccount } from "@/lib/services/google-oauth.service";
 
 export async function GET(req: NextRequest) {
   const active = getSessionFromRequest(req);
@@ -14,13 +15,21 @@ export async function GET(req: NextRequest) {
   // Ensure active session is included in list even if logged in before multi-account cookie existed
   const byEmail = new Map<
     string,
-    { email: string; role: string; provider: string }
+    {
+      email: string;
+      role: string;
+      provider: string;
+      displayName?: string | null;
+      avatarUrl?: string | null;
+    }
   >();
   for (const acc of stored) {
     byEmail.set(acc.email.toLowerCase(), {
       email: acc.email,
       role: acc.role,
       provider: acc.provider,
+      displayName: undefined,
+      avatarUrl: undefined,
     });
   }
   if (active && !byEmail.has(active.email.toLowerCase())) {
@@ -28,6 +37,8 @@ export async function GET(req: NextRequest) {
       email: active.email,
       role: active.role,
       provider: active.provider,
+      displayName: active.displayName,
+      avatarUrl: active.avatarUrl,
     });
   }
 
@@ -102,10 +113,49 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  if (isDatabaseConfigured()) {
+    const stalwartEmails = Array.from(byEmail.entries())
+      .filter(([, meta]) => meta.provider === "stalwart")
+      .map(([email]) => email);
+    if (stalwartEmails.length > 0) {
+      const profileRes = await query<{
+        email: string;
+        display_name: string | null;
+        avatar_url: string | null;
+      }>(
+        `SELECT LOWER(email) AS email, display_name, avatar_url
+         FROM virtual_users WHERE LOWER(email) = ANY($1)`,
+        [stalwartEmails]
+      ).catch(() => null);
+      for (const profile of profileRes?.rows || []) {
+        const account = byEmail.get(profile.email);
+        if (account) {
+          account.displayName = profile.display_name;
+          account.avatarUrl = profile.avatar_url;
+        }
+      }
+    }
+  }
+
+  const accounts = await Promise.all(
+    Array.from(byEmail.values()).map(async (account) => {
+      if (account.provider === "gmail-oauth") {
+        const profile = await getStoredGoogleOAuthAccount(account.email).catch(
+          () => null
+        );
+        if (profile) {
+          account.displayName = profile.displayName || account.displayName;
+          account.avatarUrl = profile.avatarUrl ?? account.avatarUrl;
+        }
+      }
+      return account;
+    })
+  );
+
   return NextResponse.json({
     ok: true,
     activeEmail,
-    accounts: Array.from(byEmail.values()),
+    accounts,
   });
 }
 

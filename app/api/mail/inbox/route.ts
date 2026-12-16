@@ -87,12 +87,15 @@ export async function GET(req: NextRequest) {
               pass: acc.pass,
               accessToken: acc.accessToken,
             },
-            "INBOX",
+            acc.provider === "gmail-app" || acc.provider === "gmail-oauth"
+              ? "all-mail"
+              : "INBOX",
             limit,
             page
           );
           return {
             total: paged.total,
+            unread: paged.unread,
             messages: paged.messages.map((m) => ({
               ...m,
               accountEmail: acc.user,
@@ -102,10 +105,18 @@ export async function GET(req: NextRequest) {
       );
 
       let totalAll = 0;
+      let unreadAll = 0;
+      const accountStatus = results.map((result, index) => ({
+        email: accountsList[index].user,
+        ok: result.status === "fulfilled",
+        total: result.status === "fulfilled" ? result.value.total : 0,
+        unread: result.status === "fulfilled" ? result.value.unread : 0,
+      }));
       const merged = results
         .flatMap((r) => {
           if (r.status !== "fulfilled") return [];
           totalAll += r.value.total;
+          unreadAll += r.value.unread;
           return r.value.messages;
         })
         .sort((a, b) => {
@@ -120,8 +131,10 @@ export async function GET(req: NextRequest) {
         authenticated: Boolean(session),
         account: "all-inboxes",
         accountsCount: accountsList.length,
+        accountStatus,
         folder,
         total: totalAll,
+        unread: unreadAll,
         page,
         pageSize: limit,
         messages: merged,
@@ -158,6 +171,7 @@ export async function GET(req: NextRequest) {
         account: creds.user,
         folder,
         total: paged.total,
+        unread: paged.unread,
         page: paged.page,
         pageSize: paged.pageSize,
         messages: paged.messages,
@@ -184,6 +198,7 @@ export async function GET(req: NextRequest) {
       account: user,
       folder,
       total: paged.total,
+      unread: paged.unread,
       page: paged.page,
       pageSize: paged.pageSize,
       messages: paged.messages,

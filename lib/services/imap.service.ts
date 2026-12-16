@@ -20,6 +20,7 @@ export interface FetchedAttachmentMeta {
 
 export interface FetchedMailItem {
   uid: number;
+  sourceFolder?: string;
   subject: string;
   fromName: string;
   from: string;
@@ -168,6 +169,19 @@ async function resolveFolderPath(
   if (lower === "inbox" || lower === "starred") return "INBOX";
 
   const list = await client.list();
+  if (lower === "all-mail" || lower === "all" || lower === "all-inboxes") {
+    const allMailbox = list.find((box) => {
+      const path = box.path.toLowerCase();
+      const name = box.name.toLowerCase();
+      return (
+        box.flags?.has("\\All") ||
+        name === "all mail" ||
+        path === "[gmail]/all mail" ||
+        name === "archive"
+      );
+    });
+    return allMailbox?.path || "INBOX";
+  }
   const candidates: Record<string, string[]> = {
     sent: ["sent items", "sent", "sent messages"],
     drafts: ["drafts", "draft"],
@@ -256,6 +270,7 @@ function buildCleanSnippet(rawBody: string): string {
 export interface PagedImapResult {
   messages: FetchedMailItem[];
   total: number;
+  unread: number;
   page: number;
   pageSize: number;
 }
@@ -274,24 +289,27 @@ export async function fetchImapInboxPage(
   try {
     const resolved = await resolveFolderPath(client, folder);
     if (!resolved) {
-      return { messages: [], total: 0, page: safePage, pageSize: safeLimit };
+      return { messages: [], total: 0, unread: 0, page: safePage, pageSize: safeLimit };
     }
 
     const lock = await client.getMailboxLock(resolved);
     const items: FetchedMailItem[] = [];
     let total = 0;
+    let unread = 0;
 
     try {
-      const status = await client.status(resolved, { messages: true });
+      const status = await client.status(resolved, { messages: true, unseen: true });
       total =
         status && typeof status.messages === "number" ? status.messages : 0;
+      unread =
+        status && typeof status.unseen === "number" ? status.unseen : 0;
       if (total === 0) {
-        return { messages: [], total: 0, page: safePage, pageSize: safeLimit };
+        return { messages: [], total: 0, unread, page: safePage, pageSize: safeLimit };
       }
 
       const endSeq = Math.max(0, total - (safePage - 1) * safeLimit);
       if (endSeq < 1) {
-        return { messages: [], total, page: safePage, pageSize: safeLimit };
+        return { messages: [], total, unread, page: safePage, pageSize: safeLimit };
       }
       const startSeq = Math.max(1, endSeq - safeLimit + 1);
       const range = `${startSeq}:${endSeq}`;
@@ -403,6 +421,7 @@ export async function fetchImapInboxPage(
 
         const item: FetchedMailItem = {
           uid: msg.uid,
+          sourceFolder: resolved,
           subject: msg.envelope?.subject || "(No subject)",
           fromName,
           from: fromAddr,
@@ -433,6 +452,7 @@ export async function fetchImapInboxPage(
     return {
       messages: items.reverse(),
       total,
+      unread,
       page: safePage,
       pageSize: safeLimit,
     };

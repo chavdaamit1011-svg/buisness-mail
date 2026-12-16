@@ -27,6 +27,7 @@ import {
 
 interface ImapApiMessage {
   uid: number;
+  sourceFolder?: string;
   subject: string;
   fromName: string;
   from: string;
@@ -102,7 +103,7 @@ function mapImapMessages(
             size: att.size,
             type: att.type,
             downloadUrl: `/api/mail/attachment?folder=${encodeURIComponent(
-              mappedFolder
+              m.sourceFolder || mappedFolder
             )}&uid=${m.uid}&attIndex=${att.attIndex}${
               m.accountEmail
                 ? `&account=${encodeURIComponent(m.accountEmail)}`
@@ -167,9 +168,9 @@ export default function MailWorkspace({
             setLabels(parsed.labels);
             setLabelsLoaded(true);
           }
-          if (Array.isArray(parsed?.emails) && parsed.emails.length > 0) {
-            setEmails(parsed.emails);
-          }
+          // Do not restore mailbox rows from sessionStorage. The cache can
+          // belong to a previous account/page and causes a visible 1050 -> 681
+          // flash before the authoritative live IMAP response arrives.
           if (parsed?.assignments && typeof parsed.assignments === "object") {
             labelAssignmentsRef.current = parsed.assignments;
             setLabelAssignments(parsed.assignments);
@@ -229,17 +230,25 @@ export default function MailWorkspace({
   const [currentPage, setCurrentPage] = useState(1);
   const currentPageRef = useRef(1);
   const [totalMessages, setTotalMessages] = useState(0);
+  const [serverUnreadCounts, setServerUnreadCounts] = useState<Partial<Record<FolderId, number>>>({});
   const [blockedAddresses, setBlockedAddresses] = useState<BlockedAddressItem[]>([]);
   const [hiddenFolders, setHiddenFolders] = useState<FolderId[]>([]);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
   const [loggedInRole, setLoggedInRole] = useState<"admin" | "owner" | "user" | null>(null);
-  const [accounts, setAccounts] = useState<{ email: string; role: string }[]>([]);
+  const [accounts, setAccounts] = useState<{
+    email: string;
+    role: string;
+    displayName?: string | null;
+    avatarUrl?: string | null;
+  }[]>([]);
   const [authLoading, setAuthLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const syncingRef = useRef(false);
+  const loadRequestIdRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -257,7 +266,13 @@ export default function MailWorkspace({
       showSyncToast = false,
       pageOverride?: number
     ) => {
-      if (syncingRef.current) return;
+      // Background/focus syncs must not abort a slow All Mail request. Page
+      // navigation and an explicit refresh may still replace the active load.
+      if (syncingRef.current && pageOverride === undefined) return;
+      const requestId = ++loadRequestIdRef.current;
+      loadAbortRef.current?.abort();
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
       syncingRef.current = true;
       setIsSyncing(true);
       try {
@@ -266,32 +281,39 @@ export default function MailWorkspace({
             ? "inbox"
             : folder;
         const activePage = pageOverride ?? currentPageRef.current ?? 1;
+        // Load preferences before constructing the inbox request. Otherwise the
+        // first request always uses the default 50 and the saved 100-page setting
+        // arrives too late to affect that request.
+        const settingsRes = await fetch("/api/settings", {
+          signal: controller.signal,
+        });
+        const settingsData = settingsRes.ok
+          ? await settingsRes.json().catch(() => null)
+          : null;
+        if (settingsData?.settings) {
+          preferencesRef.current = settingsData.settings;
+          setPreferences(settingsData.settings);
+        }
+        if (Array.isArray(settingsData?.blockedAddresses)) {
+          setBlockedAddresses(settingsData.blockedAddresses);
+        }
         const activeLimit = preferencesRef.current.pageSize || 50;
 
-        const [sessionRes, healthRes, inboxRes, labelsRes, extrasRes, schedRes, accountsRes, settingsRes] =
+        const [sessionRes, healthRes, inboxRes, labelsRes, extrasRes, schedRes, accountsRes] =
           await Promise.all([
-            fetch("/api/auth/session", { cache: "no-store" }),
-            fetch("/api/health"),
+            fetch("/api/auth/session", { cache: "no-store", signal: controller.signal }),
+            fetch("/api/health", { signal: controller.signal }),
             fetch(
-              `/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}&limit=${activeLimit}&page=${activePage}`
+              `/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}&limit=${activeLimit}&page=${activePage}`,
+              { signal: controller.signal }
             ),
-            fetch("/api/labels"),
-            fetch("/api/mail/extras"),
-            fetch("/api/mail/schedule"),
-            fetch("/api/auth/accounts", { cache: "no-store" }),
-            fetch("/api/settings"),
+            fetch("/api/labels", { signal: controller.signal }),
+            fetch("/api/mail/extras", { signal: controller.signal }),
+            fetch("/api/mail/schedule", { signal: controller.signal }),
+            fetch("/api/auth/accounts", { cache: "no-store", signal: controller.signal }),
           ]);
 
-        if (settingsRes.ok) {
-          const stData = await settingsRes.json().catch(() => null);
-          if (stData?.settings) {
-            preferencesRef.current = stData.settings;
-            setPreferences(stData.settings);
-          }
-          if (Array.isArray(stData?.blockedAddresses)) {
-            setBlockedAddresses(stData.blockedAddresses);
-          }
-        }
+        if (requestId !== loadRequestIdRef.current) return;
 
         if (accountsRes.ok) {
           const accData = await accountsRes.json().catch(() => null);
@@ -393,6 +415,13 @@ export default function MailWorkspace({
 
         if (inboxRes.ok) {
           const data = await inboxRes.json();
+          if (
+            showSyncToast &&
+            Array.isArray(data?.accountStatus) &&
+            data.accountStatus.some((account: { ok?: boolean }) => !account.ok)
+          ) {
+            showToast("Some connected accounts could not be synced");
+          }
           const resolvedAccount = activeSessionEmail || data?.account;
           if (resolvedAccount) {
             setLoggedInEmail((prev) => prev || resolvedAccount);
@@ -405,6 +434,12 @@ export default function MailWorkspace({
           }
           if (Array.isArray(data?.messages)) {
             setTotalMessages(Number(data?.total ?? data.messages.length));
+            if (typeof data?.unread === "number") {
+              setServerUnreadCounts((prev) => ({
+                ...prev,
+                [imapFolderToFetch]: data.unread,
+              }));
+            }
             const assignments = labelAssignmentsRef.current;
             const mapped = mapImapMessages(data.messages, imapFolderToFetch).map((m) => ({
               ...m,
@@ -456,10 +491,13 @@ export default function MailWorkspace({
               return base;
             });
             if (folder === "inbox" && data?.account) {
-              fetch("/api/mail/inbox?folder=sent")
+              fetch("/api/mail/inbox?folder=sent", { signal: controller.signal })
                 .then((r) => (r.ok ? r.json() : null))
                 .then((sentData) => {
-                  if (Array.isArray(sentData?.messages)) {
+                  if (
+                    requestId === loadRequestIdRef.current &&
+                    Array.isArray(sentData?.messages)
+                  ) {
                     const sentMapped = mapImapMessages(sentData.messages, "sent").map(
                       (m) => ({
                         ...m,
@@ -484,14 +522,22 @@ export default function MailWorkspace({
             showToast(err.error || "Failed to sync IMAP folder");
           }
         }
-      } catch {
-        if (showSyncToast) showToast("Network error while syncing inbox");
+      } catch (err) {
+        if (
+          requestId === loadRequestIdRef.current &&
+          !(err instanceof DOMException && err.name === "AbortError") &&
+          showSyncToast
+        ) {
+          showToast("Network error while syncing inbox");
+        }
       } finally {
-        syncingRef.current = false;
-        setAuthLoading(false);
-        setLabelsLoaded(true);
-        setIsSyncing(false);
-        setLoadedFolders((prev) => ({ ...prev, [folder]: true }));
+        if (requestId === loadRequestIdRef.current) {
+          syncingRef.current = false;
+          setAuthLoading(false);
+          setLabelsLoaded(true);
+          setIsSyncing(false);
+          setLoadedFolders((prev) => ({ ...prev, [folder]: true }));
+        }
       }
     },
     [router]
@@ -560,7 +606,7 @@ export default function MailWorkspace({
       setActiveEmailId(null);
       setSelectedIds([]);
       setLoadedFolders({});
-      await loadHealthAndInbox(activeFolder, false);
+      await loadHealthAndInbox(activeFolder, false, currentPageRef.current);
       showToast("Switched / signed out of current account");
       return;
     }
@@ -600,6 +646,7 @@ export default function MailWorkspace({
       return;
     }
     setEmails([]);
+    setServerUnreadCounts({});
     setLabels([]);
     setLabelAssignments({});
     labelAssignmentsRef.current = {};
@@ -607,7 +654,7 @@ export default function MailWorkspace({
     setActiveEmailId(null);
     setSelectedIds([]);
     setLoadedFolders({});
-    await loadHealthAndInbox(activeFolder, false);
+    await loadHealthAndInbox(activeFolder, false, currentPageRef.current);
     showToast(`Switched to ${targetEmail}`);
   };
 
@@ -696,8 +743,13 @@ export default function MailWorkspace({
         counts.scheduled += 1;
       }
     }
+    for (const folder of ["inbox", "all-inboxes"] as const) {
+      if (typeof serverUnreadCounts[folder] === "number") {
+        counts[folder] = serverUnreadCounts[folder] as number;
+      }
+    }
     return counts;
-  }, [emails]);
+  }, [emails, serverUnreadCounts]);
 
   const filteredEmails = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1505,7 +1557,7 @@ export default function MailWorkspace({
                 }).catch(() => null);
                 showToast("Settings updated");
                 if (pageChanged) {
-                  void loadHealthAndInbox(activeFolder, false);
+                  void loadHealthAndInbox(activeFolder, false, currentPageRef.current);
                 }
               }}
               onBlockAddress={async (emailAddr) => {
@@ -1593,7 +1645,9 @@ export default function MailWorkspace({
                 onUnsnoozeEmails={handleUnsnoozeEmails}
                 onToggleImportant={handleToggleImportant}
                 onCancelSchedule={handleCancelSchedule}
-                onRefresh={() => loadHealthAndInbox(activeFolder, true)}
+                onRefresh={() =>
+                  loadHealthAndInbox(activeFolder, true, currentPageRef.current)
+                }
                 onCompose={() => {
                   setComposeDraft({});
                   setComposeOpen(true);

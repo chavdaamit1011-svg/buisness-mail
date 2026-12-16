@@ -422,7 +422,7 @@ export default function EmailList({
                     <Tooltip content="Newer" side="bottom">
                       <button
                         type="button"
-                        disabled={!hasPrev || isSyncing}
+                        disabled={!hasPrev}
                         onClick={() => onPageChange(Math.max(1, currentPage - 1))}
                         className="p-1.5 rounded-xl hover:bg-[#f2f3ef] text-[#5a655e] disabled:opacity-35 disabled:cursor-default cursor-pointer transition-colors"
                       >
@@ -432,7 +432,7 @@ export default function EmailList({
                     <Tooltip content="Older" side="bottom">
                       <button
                         type="button"
-                        disabled={!hasNext || isSyncing}
+                        disabled={!hasNext}
                         onClick={() => onPageChange(currentPage + 1)}
                         className="p-1.5 rounded-xl hover:bg-[#f2f3ef] text-[#5a655e] disabled:opacity-35 disabled:cursor-default cursor-pointer transition-colors"
                       >

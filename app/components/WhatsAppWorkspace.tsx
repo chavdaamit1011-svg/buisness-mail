@@ -64,10 +64,36 @@ interface WaProfile {
   everConnected: boolean;
 }
 
+const whatsappUrlPattern = /(https?:\/\/[^\s<]+)/g;
+
+function renderWhatsAppText(text: string): React.ReactNode {
+  return text.split(whatsappUrlPattern).map((part, index) => {
+    if (!/^https?:\/\//i.test(part)) {
+      return <React.Fragment key={`${part}-${index}`}>{part}</React.Fragment>;
+    }
+    const trailing = part.match(/[),.!?]+$/)?.[0] || "";
+    const url = trailing ? part.slice(0, -trailing.length) : part;
+    return (
+      <React.Fragment key={`${url}-${index}`}>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="break-all text-[#146dcc] underline decoration-[#146dcc]/40 underline-offset-2 hover:text-[#0d4f9e]"
+        >
+          {url}
+        </a>
+        {trailing}
+      </React.Fragment>
+    );
+  });
+}
+
 export default function WhatsAppWorkspace() {
   const [profileId, setProfileId] = useState("default");
   const [profiles, setProfiles] = useState<WaProfile[]>([]);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(true);
   const [status, setStatus] = useState<
     "disconnected" | "connecting" | "qr" | "connected"
   >("disconnected");
@@ -119,13 +145,19 @@ export default function WhatsAppWorkspace() {
       // A slower response from a previous chat/account must never overwrite
       // the state of the currently selected chat.
       if (requestId !== stateRequestIdRef.current || !data?.ok) return;
-      setStatus(data.status || "disconnected");
+      setIsInitializing(false);
+      const nextStatus = data.status || "disconnected";
+      setStatus(nextStatus);
       setQrDataUrl(data.qrDataUrl || null);
       if (data.pairingCode) setPairingCode(data.pairingCode);
       if (data.lastError) setError(data.lastError);
       setEverConnected(Boolean(data.everConnected));
       if (Array.isArray(data.profiles)) setProfiles(data.profiles);
       if (Array.isArray(data.chats)) setChats(data.chats);
+      if (nextStatus === "disconnected" || nextStatus === "qr") {
+        setActiveJid(null);
+        setMessages([]);
+      }
       if (targetJid && Array.isArray(data.messages)) setMessages(data.messages);
       return data.status as string;
     } catch (err) {
@@ -166,6 +198,7 @@ export default function WhatsAppWorkspace() {
     }
     setProfiles(Array.isArray(data.profiles) ? data.profiles : []);
     setProfileId(data.profile.id);
+    setIsInitializing(true);
     setStatus("disconnected");
     setQrDataUrl(null);
     setPairingCode(null);
@@ -184,6 +217,7 @@ export default function WhatsAppWorkspace() {
 
   const switchWhatsAppProfile = useCallback((nextProfile: string) => {
     setProfileId(nextProfile);
+    setIsInitializing(true);
     setStatus("disconnected");
     setQrDataUrl(null);
     setPairingCode(null);
@@ -212,10 +246,14 @@ export default function WhatsAppWorkspace() {
 
   useEffect(() => {
     const t = setTimeout(async () => {
-      const currentStatus = await fetchState(null);
-      if (currentStatus === "disconnected" && !autoConnectCalledRef.current) {
-        autoConnectCalledRef.current = true;
-        void triggerConnect();
+      try {
+        const currentStatus = await fetchState(null);
+        if (currentStatus === "disconnected" && !autoConnectCalledRef.current) {
+          autoConnectCalledRef.current = true;
+          void triggerConnect();
+        }
+      } catch {
+        setIsInitializing(false);
       }
     }, 0);
     return () => clearTimeout(t);
@@ -481,7 +519,15 @@ export default function WhatsAppWorkspace() {
       )}
 
       {/* Main Content */}
-      {status !== "connected" &&
+      {isInitializing ? (
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="flex flex-col items-center gap-3 rounded-3xl border border-[#e5e7e2] bg-white px-10 py-12 text-center shadow-sm">
+            <RefreshCw className="h-7 w-7 animate-spin text-[#128C7E]" />
+            <p className="text-sm font-medium text-[#181c1a]">Loading WhatsApp…</p>
+            <p className="text-xs text-[#5a655e]">Restoring your connected profile</p>
+          </div>
+        </div>
+      ) : status !== "connected" &&
       !(status === "connecting" && (chats.length > 0 || everConnected)) ? (
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="w-full max-w-md bg-white rounded-3xl border border-[#e5e7e2] shadow-sm p-8 text-center space-y-5">
@@ -1003,7 +1049,7 @@ export default function WhatsAppWorkspace() {
 
                           {msg.text && (
                             <p className="whitespace-pre-wrap break-words leading-relaxed">
-                              {msg.text}
+                              {renderWhatsAppText(msg.text)}
                             </p>
                           )}
 

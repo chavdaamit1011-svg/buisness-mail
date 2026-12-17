@@ -184,6 +184,7 @@ function getStorePath(userEmail: string): string {
 
 function loadStoreFromDisk(userEmail: string, st: WaClientState) {
   try {
+    if (!hasSavedWhatsAppSession(userEmail)) return;
     const file = getStorePath(userEmail);
     if (!fs.existsSync(file)) return;
     const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
@@ -836,6 +837,19 @@ export async function connectWhatsApp(
   st.isConnecting = true;
 
   const authDir = getAuthDir(userEmail);
+  if (cleanPhone || !hasSavedWhatsAppSession(userEmail)) {
+    st.everConnected = false;
+    st.phoneNumber = null;
+    st.pushName = null;
+    st.myAvatarUrl = null;
+    st.chats.clear();
+    st.contacts.clear();
+    st.lidToPn.clear();
+    st.profilePics.clear();
+    st.messages.clear();
+    st.rawMessages.clear();
+    st.mediaCache.clear();
+  }
   if (cleanPhone) {
     fs.rmSync(authDir, { recursive: true, force: true });
     fs.mkdirSync(authDir, { recursive: true });
@@ -959,6 +973,12 @@ export async function connectWhatsApp(
       const restartRequired = code === DisconnectReason.restartRequired;
       st.socket = null;
       if (loggedOut) {
+        const timerKey = userEmail.toLowerCase();
+        const pendingTimer = saveTimers.get(timerKey);
+        if (pendingTimer) {
+          clearTimeout(pendingTimer);
+          saveTimers.delete(timerKey);
+        }
         st.status = "disconnected";
         st.everConnected = false;
         st.qrDataUrl = null;
@@ -966,6 +986,13 @@ export async function connectWhatsApp(
         st.phoneNumber = null;
         st.pushName = null;
         st.myAvatarUrl = null;
+        st.chats.clear();
+        st.contacts.clear();
+        st.lidToPn.clear();
+        st.profilePics.clear();
+        st.messages.clear();
+        st.rawMessages.clear();
+        st.mediaCache.clear();
         fs.rmSync(authDir, { recursive: true, force: true });
       } else if (connectionReplaced) {
         st.status = "disconnected";
@@ -1222,11 +1249,23 @@ export async function disconnectWhatsApp(
   st.qrDataUrl = null;
   st.pairingCode = null;
   if (logout) {
+    const timerKey = userEmail.toLowerCase();
+    const pendingTimer = saveTimers.get(timerKey);
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      saveTimers.delete(timerKey);
+    }
+    st.everConnected = false;
     st.phoneNumber = null;
     st.pushName = null;
+    st.myAvatarUrl = null;
     st.chats.clear();
+    st.contacts.clear();
+    st.lidToPn.clear();
+    st.profilePics.clear();
     st.messages.clear();
     st.rawMessages.clear();
+    st.mediaCache.clear();
     fs.rmSync(getAuthDir(userEmail), { recursive: true, force: true });
   }
 }

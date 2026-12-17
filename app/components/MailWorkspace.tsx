@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
+import { Pencil } from "lucide-react";
 import TopBar from "./TopBar";
 import Sidebar from "./Sidebar";
 import EmailList from "./EmailList";
@@ -2139,62 +2140,74 @@ export default function MailWorkspace({
           />
         </div>
 
-        {mobileSidebarOpen && (
-          <div className="md:hidden fixed inset-0 z-50 flex">
-            <div
-              className="fixed inset-0 bg-black/35 backdrop-blur-[1px]"
-              onClick={() => setMobileSidebarOpen(false)}
-            />
-            <div className="relative z-10 h-full bg-[#f8f8f6] p-2 shadow-2xl overflow-y-auto">
-              <Sidebar
-                collapsed={false}
-                onToggleCollapse={() => setMobileSidebarOpen(false)}
-                activeFolder={activeFolder}
-                activeLabel={activeLabel}
-                labels={labels}
-                labelsLoading={!labelsLoaded}
-                loggedInEmail={loggedInEmail}
-                onSelectFolder={(f) => {
-                  setMobileSidebarOpen(false);
-                  setSmtpModalOpen(false);
-                  handleSelectFolder(f);
-                }}
-                onSelectLabel={(l) => {
-                  setMobileSidebarOpen(false);
-                  setSmtpModalOpen(false);
-                  handleSelectLabel(l);
-                }}
-                onCompose={() => {
-                  setMobileSidebarOpen(false);
-                  setComposeDraft({});
-                  setComposeOpen(true);
-                }}
-                unreadCounts={unreadCounts}
-                hiddenFolders={hiddenFolders}
-                hasWallpaper={false}
-                lightText={false}
-                smtpConfig={smtpConfig}
-                onOpenSmtpSettings={() => {
-                  setMobileSidebarOpen(false);
-                  setSmtpModalOpen(true);
-                }}
-                onDropMessages={handleDropMessages}
-                onCreateLabel={(parentId) => {
-                  setMobileSidebarOpen(false);
-                  setLabelModalState({ mode: "create", parentId: parentId ?? null });
-                }}
-                onEditLabel={(label) => {
-                  setMobileSidebarOpen(false);
-                  setLabelModalState({ mode: "edit", label });
-                }}
-                onDeleteLabel={(labelId) => handleDeleteLabel(labelId)}
-                onUpdateLabel={(labelId, patch) =>
-                  handleUpdateLabel(labelId, patch)
-                }
+        <AnimatePresence>
+          {mobileSidebarOpen && (
+            <div className="md:hidden fixed inset-0 z-50 flex">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="fixed inset-0 bg-black/35 backdrop-blur-[1px]"
+                onClick={() => setMobileSidebarOpen(false)}
               />
+              <motion.div
+                initial={{ x: -280 }}
+                animate={{ x: 0 }}
+                exit={{ x: -280 }}
+                transition={{ type: "spring", stiffness: 380, damping: 34 }}
+                className="relative z-10 h-full bg-[#f8f8f6] p-2 shadow-2xl overflow-y-auto"
+              >
+                <Sidebar
+                  collapsed={false}
+                  onToggleCollapse={() => setMobileSidebarOpen(false)}
+                  activeFolder={activeFolder}
+                  activeLabel={activeLabel}
+                  labels={labels}
+                  labelsLoading={!labelsLoaded}
+                  loggedInEmail={loggedInEmail}
+                  onSelectFolder={(f) => {
+                    setMobileSidebarOpen(false);
+                    setSmtpModalOpen(false);
+                    handleSelectFolder(f);
+                  }}
+                  onSelectLabel={(l) => {
+                    setMobileSidebarOpen(false);
+                    setSmtpModalOpen(false);
+                    handleSelectLabel(l);
+                  }}
+                  onCompose={() => {
+                    setMobileSidebarOpen(false);
+                    setComposeDraft({});
+                    setComposeOpen(true);
+                  }}
+                  unreadCounts={unreadCounts}
+                  hiddenFolders={hiddenFolders}
+                  hasWallpaper={false}
+                  lightText={false}
+                  smtpConfig={smtpConfig}
+                  onOpenSmtpSettings={() => {
+                    setMobileSidebarOpen(false);
+                    setSmtpModalOpen(true);
+                  }}
+                  onDropMessages={handleDropMessages}
+                  onCreateLabel={(parentId) => {
+                    setMobileSidebarOpen(false);
+                    setLabelModalState({ mode: "create", parentId: parentId ?? null });
+                  }}
+                  onEditLabel={(label) => {
+                    setMobileSidebarOpen(false);
+                    setLabelModalState({ mode: "edit", label });
+                  }}
+                  onDeleteLabel={(labelId) => handleDeleteLabel(labelId)}
+                  onUpdateLabel={(labelId, patch) =>
+                    handleUpdateLabel(labelId, patch)
+                  }
+                />
+              </motion.div>
             </div>
-          </div>
-        )}
+          )}
+        </AnimatePresence>
 
         {/* Main Workspace Area */}
         <main className="flex-1 min-w-0 flex gap-3 min-h-0">
@@ -2491,6 +2504,23 @@ export default function MailWorkspace({
           />
         )}
       </AnimatePresence>
+
+      {/* Mobile Floating Compose Button */}
+      {!composeOpen && !activeEmail && !smtpModalOpen && (
+        <motion.button
+          type="button"
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.92 }}
+          onClick={() => {
+            setComposeDraft({});
+            setComposeOpen(true);
+          }}
+          aria-label="Compose email"
+          className="md:hidden fixed bottom-5 right-5 z-40 w-14 h-14 rounded-2xl bg-[#2a7de1] hover:bg-[#1e64c2] text-white shadow-xl flex items-center justify-center cursor-pointer"
+        >
+          <Pencil className="w-5 h-5" />
+        </motion.button>
+      )}
 
       {/* Undo Send / Offline Banner & Bottom-Left Toast */}
       {isOffline && (

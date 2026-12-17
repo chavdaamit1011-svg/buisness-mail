@@ -604,7 +604,7 @@ export default function EmailList({
                 }}
                 onClick={() => onOpenEmail(email.id)}
                 onContextMenu={(e) => handleRowContextMenu(e, email)}
-                className={`group flex items-center gap-2.5 sm:gap-3.5 px-3.5 ${rowPad} rounded-2xl border cursor-pointer transition-[background-color,border-color,box-shadow] duration-150 ease-out relative ${
+                className={`group flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3.5 px-3 sm:px-3.5 ${rowPad} rounded-2xl border cursor-pointer transition-[background-color,border-color,box-shadow] duration-150 ease-out relative ${
                   isActive
                     ? "bg-[#2a7de1]/7 border-[#2a7de1]/30 shadow-[0_4px_16px_rgba(0,50,152,0.08)]"
                     : isSelected
@@ -614,75 +614,96 @@ export default function EmailList({
                     : "bg-white border-[#e5e7e2]/90 shadow-[0_2px_8px_rgba(24,28,26,0.03)] hover:border-[#2a7de1]/30 hover:shadow-[0_4px_14px_rgba(0,50,152,0.06)]"
                 }`}
               >
-                {/* Unread Indicator + Checkbox + Star */}
-                <div
-                  className="flex items-center gap-1.5 shrink-0"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 transition-opacity ${
-                      email.isRead ? "opacity-0" : "bg-[#2a7de1] opacity-100"
-                    }`}
-                  />
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    onChange={() => onToggleSelect(email.id)}
-                    className="w-4 h-4 accent-[#2a7de1] cursor-pointer"
-                  />
-                  <Tooltip content={email.isStarred ? "Unstar" : "Star"} side="top">
-                    <motion.button
-                      whileTap={{ scale: 0.8 }}
-                      onClick={(e) => onToggleStar(email.id, e)}
-                      className="p-1 rounded-full hover:bg-[#e5e7e2]/70 cursor-pointer"
+                {/* Mobile Top Line: Unread + Checkbox + Star + Sender + Timestamp */}
+                <div className="flex sm:contents items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 sm:flex-initial">
+                    {/* Unread Indicator + Checkbox + Star */}
+                    <div
+                      className="flex items-center gap-1.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <Star
-                        className={`w-4 h-4 transition-colors ${
-                          email.isStarred
-                            ? starFillClass
-                            : "text-[#5a655e]/55"
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 transition-opacity ${
+                          email.isRead ? "opacity-0" : "bg-[#2a7de1] opacity-100"
                         }`}
                       />
-                    </motion.button>
-                  </Tooltip>
-                  {email.isPinned && (
-                    <Pin className="w-3.5 h-3.5 text-[#2a7de1] shrink-0" />
-                  )}
-                </div>
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => onToggleSelect(email.id)}
+                        className="w-4 h-4 accent-[#2a7de1] cursor-pointer"
+                      />
+                      <Tooltip content={email.isStarred ? "Unstar" : "Star"} side="top">
+                        <motion.button
+                          whileTap={{ scale: 0.8 }}
+                          onClick={(e) => onToggleStar(email.id, e)}
+                          className="p-1 rounded-full hover:bg-[#e5e7e2]/70 cursor-pointer"
+                        >
+                          <Star
+                            className={`w-4 h-4 transition-colors ${
+                              email.isStarred
+                                ? starFillClass
+                                : "text-[#5a655e]/55"
+                            }`}
+                          />
+                        </motion.button>
+                      </Tooltip>
+                      {email.isPinned && (
+                        <Pin className="w-3.5 h-3.5 text-[#2a7de1] shrink-0" />
+                      )}
+                    </div>
 
-                {/* Sender + Company */}
-                <div className="w-36 sm:w-48 shrink-0 truncate">
-                  <div className="flex items-center gap-1.5">
+                    {/* Sender + Company */}
+                    <div className="min-w-0 flex-1 sm:flex-initial sm:w-48 sm:shrink-0 truncate">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`text-[13px] truncate ${
+                            email.isRead
+                              ? "font-normal text-[#5a655e]"
+                              : "font-semibold text-[#181c1a]"
+                          }`}
+                        >
+                          {email.senderName}
+                        </span>
+                        {isNudge && (
+                          <span className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-[#d97706]/10 text-[#d97706] shrink-0">
+                            <Sparkles className="w-2.5 h-2.5" />
+                            Follow up
+                          </span>
+                        )}
+                        {email.threadCount && email.threadCount > 1 && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] font-semibold shrink-0">
+                            {email.threadCount}
+                          </span>
+                        )}
+                      </div>
+                      {email.senderCompany && (
+                        <span className="hidden sm:block text-[11px] text-[#5a655e] truncate">
+                          {email.senderCompany}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Mobile Timestamp */}
+                  <div className="flex sm:hidden items-center gap-1 shrink-0">
+                    {email.attachments && email.attachments.length > 0 && (
+                      <Paperclip className="w-3 h-3 text-[#046638] shrink-0" />
+                    )}
                     <span
-                      className={`text-[13px] truncate ${
+                      className={`text-[11px] whitespace-nowrap ${
                         email.isRead
-                          ? "font-normal text-[#5a655e]"
-                          : "font-semibold text-[#181c1a]"
+                          ? "text-[#5a655e] font-normal"
+                          : "text-[#2a7de1] font-semibold"
                       }`}
                     >
-                      {email.senderName}
+                      {email.timestamp}
                     </span>
-                    {isNudge && (
-                      <span className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-[#d97706]/10 text-[#d97706] shrink-0">
-                        <Sparkles className="w-2.5 h-2.5" />
-                        Follow up
-                      </span>
-                    )}
-                    {email.threadCount && email.threadCount > 1 && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] font-semibold">
-                        {email.threadCount}
-                      </span>
-                    )}
                   </div>
-                  {email.senderCompany && (
-                    <span className="text-[11px] text-[#5a655e] truncate block">
-                      {email.senderCompany}
-                    </span>
-                  )}
                 </div>
 
                 {/* Subject + Snippet + Labels */}
-                <div className="flex-1 min-w-0 flex items-center gap-2">
+                <div className="flex-1 min-w-0 flex items-center gap-2 pl-7 sm:pl-0">
                   <div className="flex items-center gap-1.5 shrink-0">
                     {email.accountEmail && (
                       <span className="hidden sm:inline-flex px-2 py-0.5 rounded-lg text-[10px] font-medium bg-[#2a7de1]/10 text-[#2a7de1]">
@@ -722,8 +743,8 @@ export default function EmailList({
                   </p>
                 </div>
 
-                {/* Attachment Icon + Smooth Crossfade Timestamp / Hover Actions */}
-                <div className="relative flex items-center justify-end gap-2 shrink-0 ml-2 min-w-[116px] h-7">
+                {/* Attachment Icon + Smooth Crossfade Timestamp / Hover Actions (Desktop) */}
+                <div className="hidden sm:flex relative items-center justify-end gap-2 shrink-0 ml-2 min-w-[116px] h-7">
                   {email.attachments && email.attachments.length > 0 && (
                     <Paperclip className="w-3.5 h-3.5 text-[#046638] shrink-0" />
                   )}

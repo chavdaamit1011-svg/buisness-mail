@@ -38,7 +38,7 @@ export default function PwaManager() {
   if (!deferredPrompt || dismissed) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-[90] flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#181c1a] text-white shadow-xl border border-[#2a7de1]/40 text-xs">
+    <div className="fixed bottom-4 left-4 sm:left-auto sm:right-4 z-[90] flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#181c1a] text-white shadow-xl border border-[#2a7de1]/40 text-xs">
       <button
         type="button"
         onClick={async () => {

@@ -201,10 +201,12 @@ export default function TopBar({
     ? "Domain Admin"
     : "Business";
   const [showFilters, setShowFilters] = React.useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = React.useState(false);
 
   return (
+    <div className="shrink-0">
     <header
-      className={`h-16 px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-3 shrink-0 transition-colors ${
+      className={`h-14 sm:h-16 px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-3 shrink-0 transition-colors ${
         hasWallpaper
           ? lightText
             ? "bg-transparent text-white"
@@ -234,7 +236,7 @@ export default function TopBar({
       </div>
 
       {/* Center: Off-white Pill Search Bar */}
-      <div className="flex-1 max-w-[700px] relative">
+      <div className="hidden sm:block flex-1 max-w-[700px] relative">
         <div
           className={`flex items-center rounded-full px-3 py-1.5 transition-all border ${
             hasWallpaper
@@ -348,8 +350,22 @@ export default function TopBar({
         </AnimatePresence>
       </div>
 
-      {/* Right: Admin/Owner + Settings + Profile Avatar (with Multi-Account Switcher) */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      {/* Right: Mobile Search + Admin/Owner + WhatsApp + Settings + Profile Avatar */}
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobileSearchOpen((v) => !v)}
+          aria-label="Search mail"
+          className={`sm:hidden p-2 rounded-full transition-colors cursor-pointer ${
+            mobileSearchOpen || searchQuery
+              ? "bg-[#2a7de1] text-white"
+              : hasWallpaper && lightText
+              ? "hover:bg-white/15 text-white"
+              : "hover:bg-[#e5e7e2]/70 text-[#181c1a]"
+          }`}
+        >
+          <Search className="w-4.5 h-4.5" />
+        </button>
         {isOwner ? (
           <Tooltip content="Open OneBox Owner Portal (Domains, DNS & Mailboxes)" side="bottom">
             <motion.div {...hoverScaleProps}>
@@ -672,5 +688,48 @@ export default function TopBar({
           document.body
         )}
     </header>
+
+      {/* Mobile Expandable Search Bar */}
+      <AnimatePresence>
+        {mobileSearchOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="sm:hidden overflow-hidden px-2.5 pb-2.5 bg-[#f8f8f6] border-b border-[#e5e7e2]/70"
+          >
+            <div className="flex items-center rounded-full px-3 py-1.5 bg-white border border-[#e5e7e2] shadow-xs">
+              <Search className="w-4 h-4 text-[#2a7de1] shrink-0" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search mail..."
+                className="w-full bg-transparent px-2.5 py-1 text-sm text-[#181c1a] placeholder-[#5a655e] focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange("")}
+                  className="p-1 rounded-full text-[#5a655e] hover:bg-[#f2f3ef]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowFilters((v) => !v)}
+                className={`p-1.5 rounded-full ${
+                  onlyUnread || onlyAttachments ? "bg-[#2a7de1] text-white" : "text-[#5a655e]"
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }

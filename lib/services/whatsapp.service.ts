@@ -182,9 +182,36 @@ function getStorePath(userEmail: string): string {
   return path.join(getAuthDir(userEmail), "store.json");
 }
 
+function hydrateLidMappingsFromDisk(userEmail: string, st: WaClientState) {
+  try {
+    const authDir = getAuthDir(userEmail);
+    const files = fs.readdirSync(authDir);
+    for (const fileName of files) {
+      const match = fileName.match(/^lid-mapping-(\d+)_reverse\.json$/);
+      if (!match) continue;
+      const lidJid = `${match[1]}@lid`;
+      if (st.lidToPn.has(lidJid)) continue;
+      try {
+        const pnRaw = JSON.parse(
+          fs.readFileSync(path.join(authDir, fileName), "utf8")
+        ) as unknown;
+        const pnDigits = typeof pnRaw === "string" ? pnRaw.replace(/[^0-9]/g, "") : "";
+        if (pnDigits.length >= 7 && pnDigits.length <= 15) {
+          st.lidToPn.set(lidJid, `${pnDigits}@s.whatsapp.net`);
+        }
+      } catch {
+        // ignore single corrupt mapping file
+      }
+    }
+  } catch {
+    // ignore authDir read error
+  }
+}
+
 function loadStoreFromDisk(userEmail: string, st: WaClientState) {
   try {
     if (!hasSavedWhatsAppSession(userEmail)) return;
+    hydrateLidMappingsFromDisk(userEmail, st);
     const file = getStorePath(userEmail);
     if (!fs.existsSync(file)) return;
     const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
@@ -713,8 +740,9 @@ export async function syncWhatsAppGroupParticipants(
   userEmail: string,
   jid?: string | null
 ): Promise<void> {
-  if (!jid?.endsWith("@g.us")) return;
   const st = getOrCreateState(userEmail);
+  hydrateLidMappingsFromDisk(userEmail, st);
+  if (!jid?.endsWith("@g.us")) return;
   if (!st.socket || st.status !== "connected") return;
   try {
     const metadata = await st.socket.groupMetadata(jid);

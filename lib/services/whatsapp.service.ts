@@ -295,6 +295,8 @@ function formatPhoneFromJid(jid: string, lidToPn?: Map<string, string>): string 
     return "WhatsApp Contact";
   }
   const digits = resolved.split("@")[0].split(":")[0];
+  // WhatsApp LIDs are internal identifiers, never user-facing phone numbers.
+  if (digits.length > 15) return "WhatsApp Contact";
   if (digits.length === 12 && digits.startsWith("91")) {
     return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
   }
@@ -302,7 +304,13 @@ function formatPhoneFromJid(jid: string, lidToPn?: Map<string, string>): string 
 }
 
 function isSyntheticGroupName(value?: string | null): boolean {
-  return Boolean(value && /^\d{8,}-\d{5,}$/.test(value.replace("@g.us", "")));
+  const clean = value?.replace("@g.us", "") || "";
+  return Boolean(clean && (/^\d{16,}$/.test(clean) || /^\d{8,}-\d{5,}$/.test(clean)));
+}
+
+function isGenericWaName(value?: string | null): boolean {
+  const clean = (value || "").trim();
+  return !clean || clean === "WhatsApp User" || clean === "WhatsApp Contact";
 }
 
 function resolveSenderName(
@@ -310,19 +318,81 @@ function resolveSenderName(
   senderJid: string | undefined,
   pushName?: string | null
 ): string {
+  const cleanPush =
+    pushName && !isSyntheticGroupName(pushName) && !isGenericWaName(pushName)
+      ? pushName
+      : undefined;
   if (senderJid?.endsWith("@g.us")) {
-    return pushName && !isSyntheticGroupName(pushName) ? pushName : "WhatsApp User";
+    return cleanPush || "WhatsApp User";
   }
-  if (!senderJid) return pushName && !isSyntheticGroupName(pushName) ? pushName : "WhatsApp User";
+  if (!senderJid) return cleanPush || "WhatsApp User";
   const phoneJid = senderJid.endsWith("@lid")
     ? st.lidToPn.get(senderJid)
     : senderJid;
+  if (
+    st.phoneNumber &&
+    (senderJid.startsWith(`${st.phoneNumber}@`) ||
+      senderJid.startsWith(`${st.phoneNumber}:`) ||
+      (phoneJid && phoneJid.startsWith(`${st.phoneNumber}@`)))
+  ) {
+    return st.pushName || cleanPush || "You";
+  }
+  const chatName =
+    st.chats.get(senderJid)?.name ||
+    (phoneJid ? st.chats.get(phoneJid)?.name : undefined);
+  const cleanChatName =
+    chatName &&
+    !isSyntheticGroupName(chatName) &&
+    !isGenericWaName(chatName) &&
+    !/^\+?\d[\d\s-]{6,}$/.test(chatName)
+      ? chatName
+      : undefined;
   return (
     st.contacts.get(senderJid) ||
     (phoneJid ? st.contacts.get(phoneJid) : undefined) ||
-    pushName ||
+    cleanPush ||
+    cleanChatName ||
     formatPhoneFromJid(senderJid, st.lidToPn)
   );
+}
+
+function resolveTextMentions(st: WaClientState, text: string): string {
+  if (!text || !text.includes("@")) return text;
+  return text.replace(/@(\d{7,20})\b/g, (full, digits: string) => {
+    const lidJid = `${digits}@lid`;
+    const pnCandidate = `${digits}@s.whatsapp.net`;
+    const mappedPn = st.lidToPn.get(lidJid);
+    const phoneJid = mappedPn || pnCandidate;
+
+    if (
+      st.phoneNumber &&
+      (digits === st.phoneNumber ||
+        (mappedPn && mappedPn.startsWith(`${st.phoneNumber}@`)))
+    ) {
+      return `@${st.pushName || "You"}`;
+    }
+
+    const contactName =
+      st.contacts.get(lidJid) ||
+      st.contacts.get(phoneJid) ||
+      st.chats.get(lidJid)?.name ||
+      st.chats.get(phoneJid)?.name;
+    if (
+      contactName &&
+      !isGenericWaName(contactName) &&
+      !isSyntheticGroupName(contactName)
+    ) {
+      return `@${contactName}`;
+    }
+
+    if (mappedPn) {
+      const formatted = formatPhoneFromJid(mappedPn, st.lidToPn);
+      if (formatted && !isGenericWaName(formatted)) {
+        return `@${formatted}`;
+      }
+    }
+    return full;
+  });
 }
 
 function unwrapInnerMessage(m: WAMessage["message"]): WAMessage["message"] {
@@ -518,17 +588,35 @@ function recordIncomingMessage(
   const tsSec = Number(msg.messageTimestamp || Math.floor(Date.now() / 1000));
   const tsMs = tsSec > 1e12 ? tsSec : tsSec * 1000;
 
-  const senderPn = (msg.key as { senderPn?: string; remoteJidAlt?: string } | undefined)?.senderPn ||
-    (msg.key as { remoteJidAlt?: string } | undefined)?.remoteJidAlt;
-  if (jid.endsWith("@lid") && senderPn && senderPn.endsWith("@s.whatsapp.net")) {
-    st.lidToPn.set(jid, senderPn);
-  }
-  const participant = (msg.key as { participant?: string } | undefined)?.participant;
-  const senderJid = participant ||
+  const keyMeta = msg.key as
+    | {
+        senderPn?: string;
+        remoteJidAlt?: string;
+        participant?: string;
+        participantAlt?: string;
+      }
+    | undefined;
+  const senderPn = keyMeta?.senderPn || keyMeta?.remoteJidAlt;
+  const participant = keyMeta?.participant;
+  const participantAlt = keyMeta?.participantAlt;
+  const senderJid =
+    participant ||
     (senderPn && (senderPn.endsWith("@s.whatsapp.net") || senderPn.endsWith("@lid"))
       ? senderPn
       : undefined) ||
-    (msg.key?.fromMe && st.phoneNumber ? `${st.phoneNumber}@s.whatsapp.net` : jid.endsWith("@g.us") ? undefined : jid);
+    (msg.key?.fromMe && st.phoneNumber
+      ? `${st.phoneNumber}@s.whatsapp.net`
+      : jid.endsWith("@g.us")
+      ? undefined
+      : jid);
+  if (participant?.endsWith("@lid") && participantAlt?.endsWith("@s.whatsapp.net")) {
+    st.lidToPn.set(participant, participantAlt);
+  } else if (participant?.endsWith("@s.whatsapp.net") && participantAlt?.endsWith("@lid")) {
+    st.lidToPn.set(participantAlt, participant);
+  }
+  if (senderJid?.endsWith("@lid") && senderPn?.endsWith("@s.whatsapp.net")) {
+    st.lidToPn.set(senderJid, senderPn);
+  }
 
   const embeddedReactions = Array.isArray(msg.reactions)
     ? Array.from(
@@ -579,11 +667,14 @@ function recordIncomingMessage(
   if (existingIdx === -1) {
     const next = [...list, item].sort((a, b) => a.timestamp - b.timestamp);
     st.messages.set(jid, next.slice(-150));
-  } else if (embeddedReactions.length > 0 || typeof msg.status === "number") {
+  } else {
     const updated = [...list];
     const prev = updated[existingIdx];
     updated[existingIdx] = {
       ...prev,
+      senderJid: item.senderJid || prev.senderJid,
+      senderName:
+        item.senderName !== "WhatsApp User" ? item.senderName : prev.senderName,
       status: typeof msg.status === "number" ? msg.status : prev.status,
       reactions:
         embeddedReactions.length > 0
@@ -614,6 +705,105 @@ function recordIncomingMessage(
     isPinned: prevChat?.isPinned,
     isArchived: prevChat?.isArchived,
   });
+}
+
+export async function syncWhatsAppGroupParticipants(
+  userEmail: string,
+  jid?: string | null
+): Promise<void> {
+  if (!jid?.endsWith("@g.us")) return;
+  const st = getOrCreateState(userEmail);
+  if (!st.socket || st.status !== "connected") return;
+  try {
+    const metadata = await st.socket.groupMetadata(jid);
+    for (const participant of metadata.participants || []) {
+      const participantInfo = participant as typeof participant & {
+        phoneNumber?: string | null;
+        lid?: string | null;
+      };
+      const id = participantInfo.id;
+      if (!id) continue;
+      const name = participantInfo.name || participantInfo.notify || participantInfo.verifiedName;
+      if (participantInfo.lid && id.endsWith("@s.whatsapp.net")) {
+        st.lidToPn.set(participantInfo.lid, id);
+      }
+      if (participantInfo.phoneNumber) {
+        const phoneJid = participantInfo.phoneNumber.includes("@")
+          ? participantInfo.phoneNumber
+          : `${participantInfo.phoneNumber}@s.whatsapp.net`;
+        st.lidToPn.set(id, phoneJid);
+        if (participantInfo.lid) st.lidToPn.set(participantInfo.lid, phoneJid);
+        if (name) st.contacts.set(phoneJid, name);
+      }
+      if (name) {
+        st.contacts.set(id, name);
+        if (participantInfo.lid) st.contacts.set(participantInfo.lid, name);
+      }
+    }
+
+    // Also query Baileys' internal signalRepository lidMapping if available
+    const lidMapping = (
+      st.socket as unknown as {
+        signalRepository?: { lidMapping?: { getPNForLID?: (lid: string) => Promise<string | null> } };
+      }
+    )?.signalRepository?.lidMapping;
+    if (lidMapping?.getPNForLID) {
+      const existingMsgs = st.messages.get(jid) || [];
+      const lidsToResolve = new Set<string>();
+      for (const m of existingMsgs) {
+        if (m.senderJid?.endsWith("@lid") && !st.lidToPn.has(m.senderJid)) {
+          lidsToResolve.add(m.senderJid);
+        }
+        const mentionMatches = (m.text || "").matchAll(/@(\d{7,20})\b/g);
+        for (const match of mentionMatches) {
+          const lid = `${match[1]}@lid`;
+          if (!st.lidToPn.has(lid)) lidsToResolve.add(lid);
+        }
+      }
+      await Promise.all(
+        Array.from(lidsToResolve).map(async (lid) => {
+          try {
+            const pn = await lidMapping.getPNForLID?.(lid);
+            if (pn) {
+              const pnJid = pn.includes("@") ? pn : `${pn}@s.whatsapp.net`;
+              st.lidToPn.set(lid, pnJid);
+            }
+          } catch {
+            // ignore missing mapping
+          }
+        })
+      );
+    }
+
+    // Reprocess messages already received by the socket so old generic labels
+    // such as "WhatsApp User" are replaced with pushName/contact names.
+    for (const [messageKey, rawMessage] of st.rawMessages.entries()) {
+      if (messageKey.startsWith(`${jid}::`)) {
+        recordIncomingMessage(st, rawMessage);
+      }
+    }
+    const storedList = st.messages.get(jid);
+    if (storedList && storedList.length > 0) {
+      st.messages.set(
+        jid,
+        storedList.map((m) => ({
+          ...m,
+          senderName: m.fromMe
+            ? "You"
+            : resolveSenderName(
+                st,
+                m.senderJid,
+                isGenericWaName(m.senderName) || isSyntheticGroupName(m.senderName)
+                  ? undefined
+                  : m.senderName
+              ),
+        }))
+      );
+    }
+    scheduleSaveStore(userEmail, st);
+  } catch {
+    // Group metadata can be unavailable while reconnecting or due to privacy.
+  }
 }
 
 export async function connectWhatsApp(
@@ -819,11 +1009,30 @@ export async function connectWhatsApp(
         const existingLid = st.chats.get(c.lid);
         if (existingLid) st.chats.set(c.lid, { ...existingLid, name: bestName });
       }
+      if (bestName && c.phoneNumber) {
+        const phoneJid = c.phoneNumber.includes("@")
+          ? c.phoneNumber
+          : `${c.phoneNumber}@s.whatsapp.net`;
+        st.contacts.set(phoneJid, bestName);
+        if (c.lid) st.lidToPn.set(c.lid, phoneJid);
+      }
     }
   };
 
   sock.ev.on("contacts.upsert", applyContactNames);
   sock.ev.on("contacts.update", applyContactNames);
+  sock.ev.on(
+    "lid-mapping.update" as never,
+    ((mapping: { lid?: string; pn?: string } | Array<{ lid?: string; pn?: string }>) => {
+      const items = Array.isArray(mapping) ? mapping : [mapping];
+      for (const item of items) {
+        if (item?.lid && item?.pn) {
+          const pnJid = item.pn.includes("@") ? item.pn : `${item.pn}@s.whatsapp.net`;
+          st.lidToPn.set(item.lid, pnJid);
+        }
+      }
+    }) as never
+  );
 
   sock.ev.on("messaging-history.set", ({ chats, contacts, messages }) => {
     if (Array.isArray(contacts)) {
@@ -1037,6 +1246,7 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
         ...c,
         name: !mappedName || isRawDigits ? phoneLabel : mappedName,
         phone: c.isGroup ? "Group" : phoneLabel,
+        lastMessageText: resolveTextMentions(st, c.lastMessageText),
         avatarUrl: st.profilePics?.get(c.jid) ?? c.avatarUrl ?? null,
       };
     })
@@ -1063,12 +1273,18 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
     messages: jid
       ? (st.messages.get(jid) || []).map((message) => ({
           ...message,
+          text: resolveTextMentions(st, message.text),
+          quotedText: message.quotedText
+            ? resolveTextMentions(st, message.quotedText)
+            : undefined,
           senderName: message.fromMe
             ? "You"
             : resolveSenderName(
                 st,
                 message.senderJid,
-                isSyntheticGroupName(message.senderName) ? undefined : message.senderName
+                isGenericWaName(message.senderName) || isSyntheticGroupName(message.senderName)
+                  ? undefined
+                  : message.senderName
               ),
         }))
       : undefined,

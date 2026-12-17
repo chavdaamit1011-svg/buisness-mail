@@ -1184,19 +1184,57 @@ export async function connectWhatsApp(
     scheduleSaveStore(userEmail, st);
   });
 
+  const updateMessageStatus = (jidHint: string, id: string, nextStatus: number) => {
+    let targetJid: string | null = null;
+    let list = st.messages.get(jidHint);
+    let idx = list ? list.findIndex((x) => x.id === id) : -1;
+    if (idx !== -1) {
+      targetJid = jidHint;
+    } else {
+      for (const [candidateJid, msgs] of st.messages.entries()) {
+        const found = msgs.findIndex((x) => x.id === id);
+        if (found !== -1) {
+          targetJid = candidateJid;
+          list = msgs;
+          idx = found;
+          break;
+        }
+      }
+    }
+    if (!targetJid || !list || idx === -1) return;
+    const prevStatus = list[idx].status ?? 1;
+    if (nextStatus <= prevStatus) return;
+    const updated = [...list];
+    updated[idx] = { ...updated[idx], status: nextStatus };
+    st.messages.set(targetJid, updated);
+    scheduleSaveStore(userEmail, st);
+  };
+
   sock.ev.on("messages.update", (updates) => {
     for (const u of updates) {
       const jid = u.key?.remoteJid;
       const id = u.key?.id;
       const nextStatus = u.update?.status;
       if (!jid || !id || typeof nextStatus !== "number") continue;
-      const list = st.messages.get(jid);
-      if (!list) continue;
-      const idx = list.findIndex((x) => x.id === id);
-      if (idx !== -1) {
-        const updated = [...list];
-        updated[idx] = { ...updated[idx], status: nextStatus };
-        st.messages.set(jid, updated);
+      updateMessageStatus(jid, id, nextStatus);
+    }
+  });
+
+  sock.ev.on("message-receipt.update", (receipts) => {
+    for (const item of receipts) {
+      const jid = item.key?.remoteJid;
+      const id = item.key?.id;
+      const receipt = item.receipt;
+      if (!jid || !id || !receipt) continue;
+      const nextStatus = receipt.playedTimestamp
+        ? 5
+        : receipt.readTimestamp
+        ? 4
+        : receipt.receiptTimestamp
+        ? 3
+        : 0;
+      if (nextStatus > 0) {
+        updateMessageStatus(jid, id, nextStatus);
       }
     }
   });

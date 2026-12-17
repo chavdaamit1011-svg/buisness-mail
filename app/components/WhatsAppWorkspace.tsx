@@ -1090,19 +1090,25 @@ export default function WhatsAppWorkspace() {
                             {msg.fromMe && (
                               <span
                                 title={
-                                  (msg.status ?? 1) >= 3
+                                  (msg.status ?? 1) >= 4
                                     ? "Read"
-                                    : (msg.status ?? 1) === 2
+                                    : (msg.status ?? 1) === 3
                                     ? "Delivered"
-                                    : "Sent"
+                                    : (msg.status ?? 1) >= 1
+                                    ? "Sent"
+                                    : "Sending"
                                 }
                                 className={`text-[11px] font-bold leading-none ${
-                                  (msg.status ?? 1) >= 3
+                                  (msg.status ?? 1) >= 4
                                     ? "text-[#53bdeb]"
                                     : "text-[#667781]"
                                 }`}
                               >
-                                {(msg.status ?? 1) >= 2 ? "✓✓" : "✓"}
+                                {(msg.status ?? 1) >= 3
+                                  ? "✓✓"
+                                  : (msg.status ?? 1) === 0
+                                  ? "◷"
+                                  : "✓"}
                               </span>
                             )}
                           </div>

@@ -23,6 +23,12 @@ export async function GET(req: NextRequest) {
     await query(
       `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS max_users INTEGER NOT NULL DEFAULT 10`
     ).catch(() => null);
+    await query(
+      `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS logo_url TEXT`
+    ).catch(() => null);
+    await query(
+      `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS bimi_vmc_url TEXT`
+    ).catch(() => null);
 
     // Ensure primary mail domain and any domains already present in virtual_users appear in virtual_domains
     const primaryDomain = (
@@ -63,7 +69,7 @@ export async function GET(req: NextRequest) {
     const res =
       auth.role === "owner"
         ? await query(
-            `SELECT d.id, d.name, d.is_verified, d.is_default_signup, d.storage_limit_mb, d.max_users, d.created_at,
+            `SELECT d.id, d.name, d.is_verified, d.is_default_signup, d.storage_limit_mb, d.max_users, d.logo_url, d.bimi_vmc_url, d.created_at,
                     COUNT(u.id)::int AS mailbox_count,
                     COALESCE(SUM(u.quota_mb), 0)::int AS allocated_quota_mb
              FROM virtual_domains d
@@ -72,7 +78,7 @@ export async function GET(req: NextRequest) {
              ORDER BY d.id DESC`
           )
         : await query(
-            `SELECT d.id, d.name, d.is_verified, d.is_default_signup, d.storage_limit_mb, d.max_users, d.created_at,
+            `SELECT d.id, d.name, d.is_verified, d.is_default_signup, d.storage_limit_mb, d.max_users, d.logo_url, d.bimi_vmc_url, d.created_at,
                     COUNT(u.id)::int AS mailbox_count,
                     COALESCE(SUM(u.quota_mb), 0)::int AS allocated_quota_mb
              FROM virtual_domains d
@@ -160,7 +166,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const auth = requireOwner(req);
+  const auth = requireAdmin(req);
   if (!auth.ok) return auth.response;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
@@ -179,7 +185,85 @@ export async function PATCH(req: NextRequest) {
     await query(
       `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS max_users INTEGER NOT NULL DEFAULT 10`
     ).catch(() => null);
-    const { defaultDomainId, domainId, storageLimitMb, maxUsers } = await req.json();
+    await query(
+      `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS logo_url TEXT`
+    ).catch(() => null);
+    await query(
+      `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS bimi_vmc_url TEXT`
+    ).catch(() => null);
+    const body = await req.json();
+    const { defaultDomainId, domainId, storageLimitMb, maxUsers, logoUrl, bimiVmcUrl } = body;
+
+    if (domainId && ("logoUrl" in body || "bimiVmcUrl" in body)) {
+      if (auth.role !== "owner") {
+        const ownCheck = await query<{ id: number }>(
+          `SELECT id FROM virtual_domains WHERE id = $1 AND LOWER(name) = LOWER($2) LIMIT 1`,
+          [Number(domainId), auth.domain]
+        );
+        if (ownCheck.rows.length === 0) {
+          return NextResponse.json(
+            { ok: false, error: "You can only update branding for your assigned domain." },
+            { status: 403 }
+          );
+        }
+      }
+
+      if ("logoUrl" in body) {
+        const rawLogo = logoUrl;
+        if (rawLogo === null || rawLogo === "") {
+          await query(`UPDATE virtual_domains SET logo_url = NULL WHERE id = $1`, [
+            Number(domainId),
+          ]);
+        } else if (typeof rawLogo === "string") {
+          const trimmed = rawLogo.trim();
+          const isValidData = /^data:image\/(svg\+xml|png|jpeg|jpg|webp|gif);base64,/i.test(trimmed);
+          const isValidHttp = /^https:\/\/[^\s]+$/i.test(trimmed);
+          if ((!isValidData && !isValidHttp) || trimmed.length > 750_000) {
+            return NextResponse.json(
+              { ok: false, error: "Logo must be SVG/PNG/JPG/WebP under 500 KB or an https:// URL." },
+              { status: 400 }
+            );
+          }
+          await query(`UPDATE virtual_domains SET logo_url = $1 WHERE id = $2`, [
+            trimmed,
+            Number(domainId),
+          ]);
+        } else {
+          return NextResponse.json(
+            { ok: false, error: "Invalid logo format." },
+            { status: 400 }
+          );
+        }
+      }
+
+      if ("bimiVmcUrl" in body) {
+        const rawVmc = bimiVmcUrl;
+        if (rawVmc === null || rawVmc === "") {
+          await query(`UPDATE virtual_domains SET bimi_vmc_url = NULL WHERE id = $1`, [
+            Number(domainId),
+          ]);
+        } else if (typeof rawVmc === "string" && /^https:\/\/[^\s]+$/i.test(rawVmc.trim())) {
+          await query(`UPDATE virtual_domains SET bimi_vmc_url = $1 WHERE id = $2`, [
+            rawVmc.trim(),
+            Number(domainId),
+          ]);
+        } else {
+          return NextResponse.json(
+            { ok: false, error: "VMC URL must start with https://" },
+            { status: 400 }
+          );
+        }
+      }
+
+      return NextResponse.json({ ok: true });
+    }
+
+    if (auth.role !== "owner") {
+      return NextResponse.json(
+        { ok: false, error: "Owner permission required for quota/default domain settings." },
+        { status: 403 }
+      );
+    }
 
     if (domainId && (storageLimitMb !== undefined || maxUsers !== undefined)) {
       const nextLimit =

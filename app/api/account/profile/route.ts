@@ -25,6 +25,9 @@ async function ensureAvatarColumn() {
   await query(
     `ALTER TABLE virtual_users ADD COLUMN IF NOT EXISTS avatar_url TEXT`
   ).catch(() => null);
+  await query(
+    `ALTER TABLE virtual_domains ADD COLUMN IF NOT EXISTS logo_url TEXT`
+  ).catch(() => null);
   avatarColumnEnsured = true;
 }
 
@@ -125,11 +128,12 @@ export async function GET(req: NextRequest) {
         query<{
           display_name: string | null;
           avatar_url: string | null;
+          domain_logo_url: string | null;
           quota_mb: number;
           created_at: string;
           domain_name: string;
         }>(
-          `SELECT u.display_name, u.avatar_url, u.quota_mb, u.created_at, d.name AS domain_name
+          `SELECT u.display_name, u.avatar_url, d.logo_url AS domain_logo_url, u.quota_mb, u.created_at, d.name AS domain_name
            FROM virtual_users u
            JOIN virtual_domains d ON d.id = u.domain_id
            WHERE LOWER(u.email) = $1
@@ -148,7 +152,7 @@ export async function GET(req: NextRequest) {
 
       if (uRes.rows[0]) {
         displayName = uRes.rows[0].display_name || displayName;
-        avatarUrl = uRes.rows[0].avatar_url || null;
+        avatarUrl = uRes.rows[0].avatar_url || uRes.rows[0].domain_logo_url || null;
         quotaMb = uRes.rows[0].quota_mb || 5120;
         createdAt = uRes.rows[0].created_at;
         domainName = uRes.rows[0].domain_name || domainName;

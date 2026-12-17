@@ -25,6 +25,7 @@ import {
   KeyRound,
   Copy,
   Check,
+  Upload,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import CustomSelect from "./ui/CustomSelect";
@@ -46,6 +47,8 @@ interface DomainRow {
   max_users?: number;
   mailbox_count?: number;
   allocated_quota_mb?: number;
+  logo_url?: string | null;
+  bimi_vmc_url?: string | null;
   created_at: string;
 }
 
@@ -137,6 +140,11 @@ export default function AdminWorkspace({
   const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
   const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
   const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
+  const [brandingDomain, setBrandingDomain] = useState<string | null>(null);
+  const [logoUrlInput, setLogoUrlInput] = useState("");
+  const [bimiVmcInput, setBimiVmcInput] = useState("");
+  const [savingBranding, setSavingBranding] = useState(false);
+  const [copiedBimiDomain, setCopiedBimiDomain] = useState<string | null>(null);
 
   const [userEmail, setUserEmail] = useState("");
   const [userPassword, setUserPassword] = useState("");
@@ -272,6 +280,73 @@ export default function AdminWorkspace({
       setErrorMsg(err instanceof Error ? err.message : "DNS check failed");
     } finally {
       setVerifyingDomain(null);
+    }
+  };
+
+  const readLogoFileAsDataUrl = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read logo file."));
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        if (file.type === "image/svg+xml" || file.name.toLowerCase().endsWith(".svg")) {
+          if (result.length > 700_000) {
+            reject(new Error("SVG file must be under 500 KB."));
+            return;
+          }
+          resolve(result);
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => reject(new Error("Unsupported image format."));
+        img.onload = () => {
+          const size = 256;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            reject(new Error("Canvas not available."));
+            return;
+          }
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          resolve(canvas.toDataURL("image/png"));
+        };
+        img.src = result;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleSaveDomainBranding = async (
+    domainId: number,
+    payload: { logoUrl?: string | null; bimiVmcUrl?: string | null }
+  ) => {
+    setSavingBranding(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/domains", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domainId, ...payload }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Failed to update domain branding");
+      }
+      await loadAll();
+      window.dispatchEvent(new Event("onebox-profile-updated"));
+      setStatusMsg("Domain company logo & BIMI settings saved.");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to save domain branding"
+      );
+    } finally {
+      setSavingBranding(false);
     }
   };
 
@@ -868,7 +943,14 @@ export default function AdminWorkspace({
                         className="px-4 py-3 flex items-center justify-between gap-2"
                       >
                         <div className="flex items-center gap-2.5 flex-wrap">
-                          {d.is_verified ? (
+                          {d.logo_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={d.logo_url}
+                              alt={`${d.name} logo`}
+                              className="w-7 h-7 rounded-full object-cover border border-[#e5e7e2] bg-white shrink-0"
+                            />
+                          ) : d.is_verified ? (
                             <CheckCircle2 className="w-4 h-4 text-[#046638]" />
                           ) : (
                             <XCircle className="w-4 h-4 text-[#4a007e]" />
@@ -884,7 +966,28 @@ export default function AdminWorkspace({
                             {((d.storage_limit_mb || 10240) / 1024).toFixed(1)} GB
                           </span>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (brandingDomain === d.name) {
+                                setBrandingDomain(null);
+                              } else {
+                                setBrandingDomain(d.name);
+                                setLogoUrlInput(
+                                  d.logo_url && /^https:\/\//i.test(d.logo_url)
+                                    ? d.logo_url
+                                    : ""
+                                );
+                                setBimiVmcInput(d.bimi_vmc_url || "");
+                              }
+                            }}
+                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#046638]/40 bg-white text-xs font-medium text-[#046638] cursor-pointer"
+                          >
+                            {brandingDomain === d.name
+                              ? "Hide Logo"
+                              : "Logo & BIMI"}
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
@@ -913,6 +1016,184 @@ export default function AdminWorkspace({
                     ))
                   )}
                 </div>
+
+                {brandingDomain && (() => {
+                  const targetDomain = domains.find((item) => item.name === brandingDomain);
+                  if (!targetDomain) return null;
+                  const origin =
+                    typeof window !== "undefined"
+                      ? window.location.origin
+                      : "https://webmail.kalpitevolution.in";
+                  const publicLogoUrl =
+                    targetDomain.logo_url && /^https:\/\//i.test(targetDomain.logo_url)
+                      ? targetDomain.logo_url
+                      : `${origin}/api/domains/logo/${encodeURIComponent(targetDomain.name)}`;
+                  const bimiValue = `v=BIMI1; l=${publicLogoUrl};${
+                    targetDomain.bimi_vmc_url ? ` a=${targetDomain.bimi_vmc_url};` : ""
+                  }`;
+                  return (
+                    <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-full bg-white border border-[#e5e7e2] flex items-center justify-center overflow-hidden shrink-0">
+                            {targetDomain.logo_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={targetDomain.logo_url}
+                                alt={`${targetDomain.name} logo`}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="text-sm font-semibold text-[#2a7de1]">
+                                {targetDomain.name.slice(0, 2).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <p className="text-xs font-semibold text-[#181c1a]">
+                              Company Logo &amp; BIMI for {targetDomain.name}
+                            </p>
+                            <p className="text-[11px] text-[#5a655e]">
+                              Every mailbox on @{targetDomain.name} automatically uses this logo as its default OneBox avatar.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{savingBranding ? "Saving..." : "Upload Logo (SVG/PNG)"}</span>
+                            <input
+                              type="file"
+                              accept="image/svg+xml,image/png,image/jpeg,image/webp"
+                              className="hidden"
+                              disabled={savingBranding}
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = "";
+                                if (!file) return;
+                                try {
+                                  const dataUrl = await readLogoFileAsDataUrl(file);
+                                  await handleSaveDomainBranding(targetDomain.id, {
+                                    logoUrl: dataUrl,
+                                  });
+                                } catch (err) {
+                                  setErrorMsg(
+                                    err instanceof Error
+                                      ? err.message
+                                      : "Failed to process logo."
+                                  );
+                                }
+                              }}
+                            />
+                          </label>
+                          {targetDomain.logo_url && (
+                            <button
+                              type="button"
+                              disabled={savingBranding}
+                              onClick={() =>
+                                handleSaveDomainBranding(targetDomain.id, {
+                                  logoUrl: null,
+                                })
+                              }
+                              className="px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-medium text-[#5a655e] cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-medium text-[#5a655e] mb-1">
+                            Or HTTPS Logo URL (SVG Tiny-PS recommended for BIMI)
+                          </label>
+                          <input
+                            type="url"
+                            value={logoUrlInput}
+                            onChange={(e) => setLogoUrlInput(e.target.value)}
+                            placeholder={`https://${targetDomain.name}/logo.svg`}
+                            className="w-full px-3 py-2 text-xs rounded-xl bg-white border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-[#5a655e] mb-1">
+                            VMC Certificate URL (Optional — required by Gmail for BIMI)
+                          </label>
+                          <input
+                            type="url"
+                            value={bimiVmcInput}
+                            onChange={(e) => setBimiVmcInput(e.target.value)}
+                            placeholder={`https://${targetDomain.name}/vmc.pem`}
+                            className="w-full px-3 py-2 text-xs rounded-xl bg-white border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={savingBranding}
+                          onClick={() =>
+                            handleSaveDomainBranding(targetDomain.id, {
+                              ...(logoUrlInput.trim()
+                                ? { logoUrl: logoUrlInput.trim() }
+                                : {}),
+                              bimiVmcUrl: bimiVmcInput.trim() || null,
+                            })
+                          }
+                          className="px-4 py-1.5 rounded-full bg-[#046638] hover:bg-[#03522d] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
+                        >
+                          Save URLs
+                        </button>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-white border border-[#e5e7e2] space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-semibold text-[#181c1a]">
+                              Ready-to-Copy BIMI DNS Record
+                            </p>
+                            <p className="text-[11px] text-[#5a655e]">
+                              Requires DMARC <code className="font-mono">p=quarantine</code> or <code className="font-mono">p=reject</code>. Gmail requires SVG Tiny-PS + VMC certificate.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const bimiTxt = [
+                                `BIMI DNS Record for ${targetDomain.name}`,
+                                `Type: TXT`,
+                                `Host / Name: default._bimi`,
+                                `Value: ${bimiValue}`,
+                              ].join("\n");
+                              void navigator.clipboard.writeText(bimiTxt);
+                              setCopiedBimiDomain(targetDomain.name);
+                              setTimeout(() => setCopiedBimiDomain(null), 2500);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer shrink-0"
+                          >
+                            {copiedBimiDomain === targetDomain.name ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" /> Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" /> Copy BIMI
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <pre className="p-2.5 rounded-lg bg-[#f8f8f6] border border-[#e5e7e2] text-[11px] text-[#181c1a] overflow-x-auto">
+{`Type: TXT
+Host: default._bimi
+Value: ${bimiValue}`}
+                        </pre>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {dnsGuideDomain && (
                   <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-2.5">

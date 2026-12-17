@@ -123,8 +123,10 @@ export async function GET(req: NextRequest) {
         display_name: string | null;
         avatar_url: string | null;
       }>(
-        `SELECT LOWER(email) AS email, display_name, avatar_url
-         FROM virtual_users WHERE LOWER(email) = ANY($1)`,
+        `SELECT LOWER(u.email) AS email, u.display_name, COALESCE(NULLIF(u.avatar_url, ''), d.logo_url) AS avatar_url
+         FROM virtual_users u
+         LEFT JOIN virtual_domains d ON d.id = u.domain_id
+         WHERE LOWER(u.email) = ANY($1)`,
         [stalwartEmails]
       ).catch(() => null);
       for (const profile of profileRes?.rows || []) {

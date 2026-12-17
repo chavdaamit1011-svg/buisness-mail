@@ -22,7 +22,15 @@ async function attachSenderAvatars<T extends { from?: string }>(
   );
   if (senderEmails.length === 0) return messages;
 
-  const [localRes, oauthRes] = await Promise.all([
+  const senderDomains = Array.from(
+    new Set(
+      senderEmails
+        .map((e) => e.split("@")[1] || "")
+        .filter((d) => d.includes("."))
+    )
+  );
+
+  const [localRes, oauthRes, domainRes] = await Promise.all([
     query<{ email: string; avatar_url: string }>(
       `SELECT LOWER(email) AS email, avatar_url
        FROM virtual_users
@@ -35,20 +43,33 @@ async function attachSenderAvatars<T extends { from?: string }>(
        WHERE LOWER(email) = ANY($1) AND avatar_url IS NOT NULL AND avatar_url <> ''`,
       [senderEmails]
     ).catch(() => ({ rows: [] as { email: string; avatar_url: string }[] })),
+    senderDomains.length > 0
+      ? query<{ domain: string; logo_url: string }>(
+          `SELECT LOWER(name) AS domain, logo_url
+           FROM virtual_domains
+           WHERE LOWER(name) = ANY($1) AND logo_url IS NOT NULL AND logo_url <> ''`,
+          [senderDomains]
+        ).catch(() => ({ rows: [] as { domain: string; logo_url: string }[] }))
+      : Promise.resolve({ rows: [] as { domain: string; logo_url: string }[] }),
   ]);
 
   const avatarMap = new Map<string, string>();
+  const domainLogoMap = new Map<string, string>();
+  for (const row of domainRes.rows) {
+    if (row.logo_url) domainLogoMap.set(row.domain, row.logo_url);
+  }
   for (const row of oauthRes.rows) {
     if (row.avatar_url) avatarMap.set(row.email, row.avatar_url);
   }
   for (const row of localRes.rows) {
     if (row.avatar_url) avatarMap.set(row.email, row.avatar_url);
   }
-  if (avatarMap.size === 0) return messages;
+  if (avatarMap.size === 0 && domainLogoMap.size === 0) return messages;
 
   return messages.map((m) => {
     const key = (m.from || "").trim().toLowerCase();
-    const avatar = key ? avatarMap.get(key) : undefined;
+    const dom = key.split("@")[1] || "";
+    const avatar = (key ? avatarMap.get(key) : undefined) || (dom ? domainLogoMap.get(dom) : undefined);
     return avatar ? { ...m, senderAvatarUrl: avatar } : m;
   });
 }

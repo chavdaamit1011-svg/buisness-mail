@@ -45,6 +45,46 @@ export interface MailRuleItem {
   enabled: boolean;
 }
 
+export interface AutoExpiryRuleItem {
+  id: string;
+  name: string;
+  keywords: string[];
+  expireAfterHours: number;
+  action: "trash" | "delete";
+  scope: "onebox" | "all";
+  enabled: boolean;
+}
+
+const DEFAULT_AUTO_EXPIRY_RULES: AutoExpiryRuleItem[] = [
+  {
+    id: "otp-24h",
+    name: "OTP & Verification Codes",
+    keywords: ["otp", "verification code", "one-time password", "security code", "2fa code"],
+    expireAfterHours: 24,
+    action: "trash",
+    scope: "onebox",
+    enabled: true,
+  },
+  {
+    id: "promo-7d",
+    name: "Promotions & Newsletters",
+    keywords: ["unsubscribe", "discount", "% off", "promo code", "newsletter", "limited time offer"],
+    expireAfterHours: 168,
+    action: "trash",
+    scope: "onebox",
+    enabled: true,
+  },
+  {
+    id: "alerts-30d",
+    name: "Delivery & Bank Alerts",
+    keywords: ["out for delivery", "dispatched", "order delivered", "debited", "credited", "transaction alert"],
+    expireAfterHours: 720,
+    action: "trash",
+    scope: "onebox",
+    enabled: true,
+  },
+];
+
 export interface WorkspacePreferences {
   language: string;
   pageSize: number;
@@ -72,6 +112,8 @@ export interface WorkspacePreferences {
   };
   mailRules?: MailRuleItem[];
   safeSenders?: string[];
+  autoCleanEnabled?: boolean;
+  autoExpiryRules?: AutoExpiryRuleItem[];
 }
 
 export interface BlockedAddressItem {
@@ -247,6 +289,11 @@ export default function SettingsModal({
     "label" | "star" | "mark_read" | "archive" | "trash"
   >("star");
   const [ruleLabelId, setRuleLabelId] = useState("");
+  const [expiryName, setExpiryName] = useState("");
+  const [expiryKeywords, setExpiryKeywords] = useState("");
+  const [expiryHours, setExpiryHours] = useState<number>(24);
+  const [expiryAction, setExpiryAction] = useState<"trash" | "delete">("trash");
+  const [expiryScope, setExpiryScope] = useState<"onebox" | "all">("onebox");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -1319,6 +1366,239 @@ export default function SettingsModal({
                     ))}
                   </div>
                 )}
+              </div>
+
+              {/* Auto-Expiry / Inbox Self-Cleaning Rules */}
+              <div className="pt-4 border-t border-[#e5e7e2] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-[#181c1a]">
+                      Auto-Expiry / Inbox Self-Cleaning
+                    </p>
+                    <p className="text-[11px] text-[#5a655e]">
+                      Automatically expire OTPs, promotions, and alerts after a set time (Starred &amp; Pinned emails are always protected).
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#f8f8f6] border border-[#e5e7e2] text-xs font-medium text-[#181c1a] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={pref.autoCleanEnabled !== false}
+                      onChange={async (e) => {
+                        const nextPref = {
+                          ...pref,
+                          autoCleanEnabled: e.target.checked,
+                          autoExpiryRules:
+                            pref.autoExpiryRules && pref.autoExpiryRules.length > 0
+                              ? pref.autoExpiryRules
+                              : DEFAULT_AUTO_EXPIRY_RULES,
+                        };
+                        setPref(nextPref);
+                        await onSavePreferences(nextPref);
+                        setMsg(
+                          e.target.checked
+                            ? "Auto-Expiry self-cleaning enabled."
+                            : "Auto-Expiry self-cleaning paused."
+                        );
+                      }}
+                      className="w-4 h-4 rounded border-[#d0d5dd] text-[#2a7de1] focus:ring-[#2a7de1]"
+                    />
+                    <span>{pref.autoCleanEnabled !== false ? "Enabled (Default ON)" : "Disabled"}</span>
+                  </label>
+                </div>
+
+                {(() => {
+                  const activeExpiryRules =
+                    pref.autoExpiryRules && pref.autoExpiryRules.length > 0
+                      ? pref.autoExpiryRules
+                      : DEFAULT_AUTO_EXPIRY_RULES;
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="border border-[#e5e7e2] rounded-2xl divide-y divide-[#f2f3ef] bg-white">
+                        {activeExpiryRules.map((rule) => (
+                          <div
+                            key={rule.id}
+                            className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <label className="flex items-start gap-2.5 cursor-pointer min-w-[200px] flex-1">
+                              <input
+                                type="checkbox"
+                                checked={rule.enabled}
+                                disabled={pref.autoCleanEnabled === false}
+                                onChange={async (e) => {
+                                  const nextRules = activeExpiryRules.map((item) =>
+                                    item.id === rule.id
+                                      ? { ...item, enabled: e.target.checked }
+                                      : item
+                                  );
+                                  const nextPref = { ...pref, autoExpiryRules: nextRules };
+                                  setPref(nextPref);
+                                  await onSavePreferences(nextPref);
+                                }}
+                                className="mt-0.5 w-4 h-4 rounded border-[#d0d5dd] text-[#2a7de1]"
+                              />
+                              <div>
+                                <p className="font-semibold text-[#181c1a]">
+                                  {rule.name}
+                                </p>
+                                <p className="text-[11px] text-[#5a655e]">
+                                  Keywords: {rule.keywords.join(", ")}
+                                </p>
+                              </div>
+                            </label>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <select
+                                value={rule.expireAfterHours}
+                                disabled={pref.autoCleanEnabled === false}
+                                onChange={async (e) => {
+                                  const nextHours = Number(e.target.value) || 24;
+                                  const nextRules = activeExpiryRules.map((item) =>
+                                    item.id === rule.id
+                                      ? { ...item, expireAfterHours: nextHours }
+                                      : item
+                                  );
+                                  const nextPref = { ...pref, autoExpiryRules: nextRules };
+                                  setPref(nextPref);
+                                  await onSavePreferences(nextPref);
+                                }}
+                                className="px-2 py-1 rounded-lg border border-[#e5e7e2] bg-[#f8f8f6] text-[11px]"
+                              >
+                                <option value={24}>After 24h</option>
+                                <option value={168}>After 7d</option>
+                                <option value={720}>After 30d</option>
+                              </select>
+                              <select
+                                value={rule.action}
+                                disabled={pref.autoCleanEnabled === false}
+                                onChange={async (e) => {
+                                  const nextAction = e.target.value as "trash" | "delete";
+                                  const nextRules = activeExpiryRules.map((item) =>
+                                    item.id === rule.id
+                                      ? { ...item, action: nextAction }
+                                      : item
+                                  );
+                                  const nextPref = { ...pref, autoExpiryRules: nextRules };
+                                  setPref(nextPref);
+                                  await onSavePreferences(nextPref);
+                                }}
+                                className="px-2 py-1 rounded-lg border border-[#e5e7e2] bg-[#f8f8f6] text-[11px]"
+                              >
+                                <option value="trash">Move to Trash</option>
+                                <option value="delete">Permanent Delete</option>
+                              </select>
+                              <select
+                                value={rule.scope}
+                                disabled={pref.autoCleanEnabled === false}
+                                onChange={async (e) => {
+                                  const nextScope = e.target.value as "onebox" | "all";
+                                  const nextRules = activeExpiryRules.map((item) =>
+                                    item.id === rule.id
+                                      ? { ...item, scope: nextScope }
+                                      : item
+                                  );
+                                  const nextPref = { ...pref, autoExpiryRules: nextRules };
+                                  setPref(nextPref);
+                                  await onSavePreferences(nextPref);
+                                }}
+                                className="px-2 py-1 rounded-lg border border-[#e5e7e2] bg-[#f8f8f6] text-[11px]"
+                              >
+                                <option value="onebox">OneBox Only</option>
+                                <option value="all">All Accounts</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const nextRules = activeExpiryRules.filter(
+                                    (item) => item.id !== rule.id
+                                  );
+                                  const nextPref = { ...pref, autoExpiryRules: nextRules };
+                                  setPref(nextPref);
+                                  await onSavePreferences(nextPref);
+                                }}
+                                className="text-[#4a007e] hover:underline text-[11px] px-1.5 cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="text"
+                          value={expiryName}
+                          onChange={(e) => setExpiryName(e.target.value)}
+                          placeholder="Rule name (e.g. Swiggy Receipts)"
+                          className="flex-1 min-w-[140px] px-3 py-1.5 text-xs rounded-xl border border-[#e5e7e2]"
+                        />
+                        <input
+                          type="text"
+                          value={expiryKeywords}
+                          onChange={(e) => setExpiryKeywords(e.target.value)}
+                          placeholder="Keywords (comma separated)"
+                          className="flex-1 min-w-[160px] px-3 py-1.5 text-xs rounded-xl border border-[#e5e7e2]"
+                        />
+                        <select
+                          value={expiryHours}
+                          onChange={(e) => setExpiryHours(Number(e.target.value) || 24)}
+                          className="px-2.5 py-1.5 text-xs rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                        >
+                          <option value={24}>24 Hours</option>
+                          <option value={168}>7 Days</option>
+                          <option value={720}>30 Days</option>
+                        </select>
+                        <select
+                          value={expiryAction}
+                          onChange={(e) => setExpiryAction(e.target.value as "trash" | "delete")}
+                          className="px-2.5 py-1.5 text-xs rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                        >
+                          <option value="trash">Move to Trash</option>
+                          <option value="delete">Permanent Delete</option>
+                        </select>
+                        <select
+                          value={expiryScope}
+                          onChange={(e) => setExpiryScope(e.target.value as "onebox" | "all")}
+                          className="px-2.5 py-1.5 text-xs rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                        >
+                          <option value="onebox">OneBox Only</option>
+                          <option value="all">All Accounts</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const kws = expiryKeywords
+                              .split(",")
+                              .map((k) => k.trim().toLowerCase())
+                              .filter(Boolean);
+                            if (!expiryName.trim() || kws.length === 0) return;
+                            const nextRule: AutoExpiryRuleItem = {
+                              id: `expiry-${Date.now()}`,
+                              name: expiryName.trim(),
+                              keywords: kws,
+                              expireAfterHours: expiryHours,
+                              action: expiryAction,
+                              scope: expiryScope,
+                              enabled: true,
+                            };
+                            const nextPref = {
+                              ...pref,
+                              autoExpiryRules: [...activeExpiryRules, nextRule],
+                            };
+                            setPref(nextPref);
+                            setExpiryName("");
+                            setExpiryKeywords("");
+                            await onSavePreferences(nextPref);
+                            setMsg("Auto-Expiry rule added.");
+                          }}
+                          className="px-4 py-1.5 rounded-full bg-[#2a7de1] text-white text-xs font-medium cursor-pointer"
+                        >
+                          Add Auto-Expiry
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}

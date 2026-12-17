@@ -261,6 +261,7 @@ export default function MailWorkspace({
   const [accounts, setAccounts] = useState<{
     email: string;
     role: string;
+    provider?: string;
     displayName?: string | null;
     avatarUrl?: string | null;
   }[]>([]);
@@ -270,6 +271,7 @@ export default function MailWorkspace({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const syncingRef = useRef(false);
+  const autoCleanedIdsRef = useRef<Set<string>>(new Set());
   const undoSendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [undoAction, setUndoAction] = useState<{ label: string; onUndo: () => void } | null>(null);
   const [isOffline, setIsOffline] = useState(
@@ -387,9 +389,9 @@ export default function MailWorkspace({
   const loadRequestIdRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
-  };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -795,30 +797,135 @@ export default function MailWorkspace({
     showToast(`Switched to ${targetEmail}`);
   };
 
-  const runImapAction = async (
-    folder: FolderId,
-    ids: string[],
-    action: "read" | "unread" | "star" | "unstar" | "trash" | "archive" | "spam"
-  ) => {
-    if (!loggedInEmail) return;
-    const uids = ids
-      .map((id) => id.replace(/^imap-(?:[a-z]+-)?/, ""))
-      .filter((uid) => /^\d+$/.test(uid));
-    if (uids.length === 0) return;
-    try {
-      const res = await fetch("/api/mail/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder, uids, action }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        showToast(err.error || `Failed to ${action} on mail server`);
+  const runImapAction = useCallback(
+    async (
+      folder: FolderId,
+      ids: string[],
+      action: "read" | "unread" | "star" | "unstar" | "trash" | "archive" | "spam" | "delete"
+    ) => {
+      if (!loggedInEmail) return;
+      const uids = ids
+        .map((id) => id.match(/-(\d+)$/)?.[1] || id.replace(/^imap-(?:[a-z]+-)?/, ""))
+        .filter((uid) => /^\d+$/.test(uid));
+      if (uids.length === 0) return;
+      try {
+        const res = await fetch("/api/mail/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ folder, uids, action }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast(err.error || `Failed to ${action} on mail server`);
+        }
+      } catch {
+        showToast(`Network error while syncing ${action}`);
       }
-    } catch {
-      showToast(`Network error while syncing ${action}`);
+    },
+    [loggedInEmail, showToast]
+  );
+
+  useEffect(() => {
+    if (!loggedInEmail || preferences.autoCleanEnabled === false) return;
+    const defaultRules = [
+      {
+        id: "otp-24h",
+        name: "OTP & Verification Codes",
+        keywords: ["otp", "verification code", "one-time password", "security code", "2fa code"],
+        expireAfterHours: 24,
+        action: "trash" as const,
+        scope: "onebox" as const,
+        enabled: true,
+      },
+      {
+        id: "promo-7d",
+        name: "Promotions & Newsletters",
+        keywords: ["unsubscribe", "discount", "% off", "promo code", "newsletter", "limited time offer"],
+        expireAfterHours: 168,
+        action: "trash" as const,
+        scope: "onebox" as const,
+        enabled: true,
+      },
+      {
+        id: "alerts-30d",
+        name: "Delivery & Bank Alerts",
+        keywords: ["out for delivery", "dispatched", "order delivered", "debited", "credited", "transaction alert"],
+        expireAfterHours: 720,
+        action: "trash" as const,
+        scope: "onebox" as const,
+        enabled: true,
+      },
+    ];
+    const rules = (
+      preferences.autoExpiryRules && preferences.autoExpiryRules.length > 0
+        ? preferences.autoExpiryRules
+        : defaultRules
+    ).filter((r) => r.enabled && r.keywords.length > 0);
+    if (rules.length === 0) return;
+
+    const now = Date.now();
+    const trashIds: string[] = [];
+    const deleteIds: string[] = [];
+
+    for (const m of emails) {
+      if (m.folder !== "inbox" || m.isStarred || m.isPinned) continue;
+      if (!m.dateMs || m.dateMs <= 0) continue;
+      if (autoCleanedIdsRef.current.has(m.id)) continue;
+
+      const ownerEmail = (m.accountEmail || loggedInEmail).toLowerCase();
+      const matchedAcc = accounts.find((a) => a.email.toLowerCase() === ownerEmail);
+      const isExternalMail =
+        (matchedAcc?.provider && matchedAcc.provider !== "stalwart") ||
+        /@(gmail\.com|googlemail\.com|yahoo\.|ymail\.com|rocketmail\.com|zoho\.|zohomail\.|outlook\.com|hotmail\.com|live\.com|msn\.com)$/i.test(
+          ownerEmail
+        );
+
+      const hay = `${m.subject} ${m.snippet} ${m.senderName} ${m.senderEmail}`.toLowerCase();
+      const matchedRule = rules.find((rule) => {
+        if (rule.scope === "onebox" && isExternalMail) return false;
+        if (now - (m.dateMs || 0) < rule.expireAfterHours * 3600_000) return false;
+        return rule.keywords.some((kw) => kw && hay.includes(kw.toLowerCase()));
+      });
+
+      if (matchedRule) {
+        autoCleanedIdsRef.current.add(m.id);
+        if (matchedRule.action === "delete") {
+          deleteIds.push(m.id);
+        } else {
+          trashIds.push(m.id);
+        }
+      }
     }
-  };
+
+    if (trashIds.length === 0 && deleteIds.length === 0) return;
+    const trashSet = new Set(trashIds);
+    const deleteSet = new Set(deleteIds);
+
+    let cancelled = false;
+    const applyCleanup = async () => {
+      if (trashIds.length > 0) await runImapAction("inbox", trashIds, "trash");
+      if (deleteIds.length > 0) await runImapAction("inbox", deleteIds, "delete");
+      if (cancelled) return;
+      setEmails((prev) =>
+        prev
+          .filter((e) => !deleteSet.has(e.id))
+          .map((e) => (trashSet.has(e.id) ? { ...e, folder: "trash" as FolderId } : e))
+      );
+      showToast(`Auto-cleaned ${trashIds.length + deleteIds.length} expired email(s)`);
+    };
+    void applyCleanup();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    emails,
+    accounts,
+    loggedInEmail,
+    preferences.autoCleanEnabled,
+    preferences.autoExpiryRules,
+    runImapAction,
+    showToast,
+  ]);
 
   // Keyboard shortcuts: 'c' to compose, '/' to focus search, 'Escape' to close modals
   useEffect(() => {

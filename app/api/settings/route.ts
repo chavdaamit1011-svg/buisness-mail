@@ -26,6 +26,46 @@ export interface MailRuleItem {
   enabled: boolean;
 }
 
+export interface AutoExpiryRuleItem {
+  id: string;
+  name: string;
+  keywords: string[];
+  expireAfterHours: number;
+  action: "trash" | "delete";
+  scope: "onebox" | "all";
+  enabled: boolean;
+}
+
+const DEFAULT_AUTO_EXPIRY_RULES: AutoExpiryRuleItem[] = [
+  {
+    id: "otp-24h",
+    name: "OTP & Verification Codes",
+    keywords: ["otp", "verification code", "one-time password", "security code", "2fa code"],
+    expireAfterHours: 24,
+    action: "trash",
+    scope: "onebox",
+    enabled: true,
+  },
+  {
+    id: "promo-7d",
+    name: "Promotions & Newsletters",
+    keywords: ["unsubscribe", "discount", "% off", "promo code", "newsletter", "limited time offer"],
+    expireAfterHours: 168,
+    action: "trash",
+    scope: "onebox",
+    enabled: true,
+  },
+  {
+    id: "alerts-30d",
+    name: "Delivery & Bank Alerts",
+    keywords: ["out for delivery", "dispatched", "order delivered", "debited", "credited", "transaction alert"],
+    expireAfterHours: 720,
+    action: "trash",
+    scope: "onebox",
+    enabled: true,
+  },
+];
+
 export interface UserSettingsData {
   language: string;
   pageSize: number;
@@ -53,6 +93,8 @@ export interface UserSettingsData {
   };
   mailRules?: MailRuleItem[];
   safeSenders?: string[];
+  autoCleanEnabled?: boolean;
+  autoExpiryRules?: AutoExpiryRuleItem[];
 }
 
 const DEFAULT_SETTINGS: UserSettingsData = {
@@ -72,6 +114,8 @@ const DEFAULT_SETTINGS: UserSettingsData = {
   autoForwarding: { enabled: false, forwardTo: "", keepCopy: true },
   mailRules: [],
   safeSenders: [],
+  autoCleanEnabled: true,
+  autoExpiryRules: DEFAULT_AUTO_EXPIRY_RULES,
 };
 
 async function ensureSettingsTables() {
@@ -246,6 +290,13 @@ export async function PATCH(req: NextRequest) {
             .filter(Boolean)
             .slice(0, 200)
         : [],
+      autoCleanEnabled:
+        typeof body?.autoCleanEnabled === "boolean"
+          ? body.autoCleanEnabled
+          : true,
+      autoExpiryRules: Array.isArray(body?.autoExpiryRules)
+        ? body.autoExpiryRules.slice(0, 30)
+        : DEFAULT_AUTO_EXPIRY_RULES,
     };
 
     await query(

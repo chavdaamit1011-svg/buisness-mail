@@ -89,8 +89,11 @@ export async function GET(req: NextRequest) {
       await markWhatsAppChatRead(waUserKey, jid);
     }
     let state = getWhatsAppState(waUserKey, jid);
-    if (state.status === "disconnected" && hasSavedWhatsAppSession(waUserKey)) {
-      await connectWhatsApp(waUserKey).catch(() => null);
+    if (
+      (state.status === "disconnected" || state.status === "qr") &&
+      hasSavedWhatsAppSession(waUserKey)
+    ) {
+      await connectWhatsApp(waUserKey, undefined, state.status === "qr").catch(() => null);
       state = getWhatsAppState(waUserKey, jid);
     }
     return NextResponse.json({ ok: true, profileId, profiles, ...state });

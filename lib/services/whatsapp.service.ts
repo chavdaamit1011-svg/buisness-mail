@@ -924,12 +924,18 @@ export async function connectWhatsApp(
 
   let pairingRequested = false;
 
-  sock.ev.on("creds.update", saveCreds);
+  sock.ev.on("creds.update", async () => {
+    await saveCreds();
+  });
 
   sock.ev.on("connection.update", async (update) => {
+    if (st.socket && st.socket !== sock) return;
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
-      if (cleanPhone && !pairingRequested && !state.creds.registered) {
+      if (state.creds.registered) {
+        return;
+      }
+      if (cleanPhone && !pairingRequested) {
         pairingRequested = true;
         try {
           // Small delay ensures Noise handshake is fully ready for pairing code
@@ -1007,8 +1013,11 @@ export async function connectWhatsApp(
       } else if (restartRequired || !st.pairingCode) {
         // Keep status as 'connecting' on transient drops so UI doesn't flash back to QR
         st.status = "connecting";
+        st.qrDataUrl = null;
         setTimeout(() => {
-          void connectWhatsApp(userEmail);
+          void saveCreds().catch(() => null).finally(() => {
+            void connectWhatsApp(userEmail);
+          });
         }, 1200);
       } else {
         st.status = "disconnected";

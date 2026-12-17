@@ -704,7 +704,10 @@ function recordIncomingMessage(
       senderJid: item.senderJid || prev.senderJid,
       senderName:
         item.senderName !== "WhatsApp User" ? item.senderName : prev.senderName,
-      status: typeof msg.status === "number" ? msg.status : prev.status,
+      status:
+        typeof msg.status === "number"
+          ? Math.max(prev.status ?? 0, msg.status)
+          : prev.status,
       reactions:
         embeddedReactions.length > 0
           ? Array.from(new Set([...(prev.reactions || []), ...embeddedReactions]))

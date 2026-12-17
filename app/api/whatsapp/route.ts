@@ -17,6 +17,7 @@ import {
   sendWhatsAppMedia,
   sendWhatsAppReaction,
   sendWhatsAppText,
+  syncWhatsAppGroupParticipants,
   toggleArchiveWhatsAppChat,
   togglePinWhatsAppChat,
 } from "@/lib/services/whatsapp.service";
@@ -83,6 +84,7 @@ export async function GET(req: NextRequest) {
     const profiles = listWhatsAppProfiles(session.email, waUserKey);
 
     const jid = req.nextUrl.searchParams.get("jid");
+    await syncWhatsAppGroupParticipants(waUserKey, jid);
     if (jid) {
       await markWhatsAppChatRead(waUserKey, jid);
     }
@@ -121,7 +123,24 @@ export async function POST(req: NextRequest) {
 
     if (action === "connect") {
       await connectWhatsApp(waUserKey, undefined, Boolean(body?.force));
-      return NextResponse.json({ ok: true, profileId, profiles: listWhatsAppProfiles(session.email, waUserKey), ...getWhatsAppState(waUserKey) });
+      for (let i = 0; i < 16; i++) {
+        const st = getWhatsAppState(waUserKey);
+        if (st.qrDataUrl || st.status === "connected" || st.lastError) {
+          return NextResponse.json({
+            ok: true,
+            profileId,
+            profiles: listWhatsAppProfiles(session.email, waUserKey),
+            ...st,
+          });
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return NextResponse.json({
+        ok: true,
+        profileId,
+        profiles: listWhatsAppProfiles(session.email, waUserKey),
+        ...getWhatsAppState(waUserKey),
+      });
     }
 
     if (action === "request_pairing_code") {

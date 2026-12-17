@@ -15,7 +15,6 @@ import {
   sendWhatsAppMedia,
   sendWhatsAppReaction,
   sendWhatsAppText,
-  startNewWhatsAppChat,
   toggleArchiveWhatsAppChat,
   togglePinWhatsAppChat,
 } from "@/lib/services/whatsapp.service";
@@ -129,11 +128,6 @@ export async function POST(req: NextRequest) {
     if (action === "logout") {
       await disconnectWhatsApp(waUserKey, true);
       return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey) });
-    }
-
-    if (action === "start_chat") {
-      const chat = startNewWhatsAppChat(waUserKey, String(body?.phone || ""));
-      return NextResponse.json({ ok: true, chat });
     }
 
     if (action === "send_text") {

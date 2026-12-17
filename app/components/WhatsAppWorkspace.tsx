@@ -11,7 +11,6 @@ import {
   Forward,
   Image as ImageIcon,
   LogOut,
-  MessageSquarePlus,
   Paperclip,
   Pin,
   QrCode,
@@ -81,8 +80,6 @@ export default function WhatsAppWorkspace() {
     x: number;
     y: number;
   } | null>(null);
-  const [newChatOpen, setNewChatOpen] = useState(false);
-  const [newPhone, setNewPhone] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -302,26 +299,6 @@ export default function WhatsAppWorkspace() {
       void fetchState(toJid);
     } else {
       setError(data?.error || "Forward failed");
-    }
-  };
-
-  const handleStartNewChat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newPhone.trim()) return;
-    setError("");
-    const res = await fetch("/api/whatsapp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "start_chat", phone: newPhone.trim() }),
-    });
-    const data = await res.json().catch(() => null);
-    if (data?.ok && data.chat) {
-      setNewPhone("");
-      setNewChatOpen(false);
-      setActiveJid(data.chat.jid);
-      void fetchState(data.chat.jid);
-    } else {
-      setError(data?.error || "Invalid phone number");
     }
   };
 
@@ -560,37 +537,11 @@ export default function WhatsAppWorkspace() {
             } w-full md:w-80 lg:w-96 bg-white rounded-3xl border border-[#e5e7e2] flex-col min-h-0 shrink-0 overflow-hidden`}
           >
             <div className="p-3 border-b border-[#f2f3ef] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-[#181c1a]">
                   Chats ({chats.length})
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setNewChatOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#128C7E] text-xs font-medium cursor-pointer"
-                >
-                  <MessageSquarePlus className="w-3.5 h-3.5" />
-                  <span>New Chat</span>
-                </button>
               </div>
-
-              {newChatOpen && (
-                <form onSubmit={handleStartNewChat} className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    placeholder="919876543210 (with country code)"
-                    className="flex-1 px-3 py-1.5 rounded-xl border border-[#e5e7e2] text-xs focus:outline-none focus:border-[#128C7E]"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3 py-1.5 rounded-xl bg-[#128C7E] text-white text-xs font-medium cursor-pointer"
-                  >
-                    Open
-                  </button>
-                </form>
-              )}
 
               <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#f8f8f6] border border-[#e5e7e2]">
                 <Search className="w-3.5 h-3.5 text-[#5a655e]" />

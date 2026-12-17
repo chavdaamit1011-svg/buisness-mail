@@ -1146,27 +1146,6 @@ export async function downloadWhatsAppMedia(
   return null;
 }
 
-export function startNewWhatsAppChat(userEmail: string, phoneInput: string): WaChatItem {
-  const st = getOrCreateState(userEmail);
-  const digits = phoneInput.replace(/[^0-9]/g, "");
-  if (digits.length < 8) {
-    throw new Error("Enter a valid phone number with country code (e.g. 919876543210).");
-  }
-  const jid = `${digits}@s.whatsapp.net`;
-  const existing = st.chats.get(jid);
-  if (existing) return existing;
-  const chat: WaChatItem = {
-    jid,
-    name: `+${digits}`,
-    unreadCount: 0,
-    lastMessageText: "",
-    lastMessageAt: Date.now(),
-    isGroup: false,
-  };
-  st.chats.set(jid, chat);
-  return chat;
-}
-
 export async function togglePinWhatsAppChat(
   userEmail: string,
   jid: string,

@@ -73,6 +73,8 @@ interface EmailDetailProps {
   onDownloadAttachment: (fileName: string) => void;
   onTogglePin?: (id: string) => void;
   onToggleMute?: (id: string) => void;
+  isSafeSender?: boolean;
+  onTrustSender?: (senderEmail: string) => void;
   blockExternalImages?: boolean;
   isSplitPane: boolean;
 }
@@ -336,6 +338,8 @@ export default function EmailDetail({
   onDownloadAttachment,
   onTogglePin,
   onToggleMute,
+  isSafeSender = false,
+  onTrustSender,
   blockExternalImages = false,
   isSplitPane,
 }: EmailDetailProps) {
@@ -885,6 +889,20 @@ export default function EmailDetail({
                           <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#f2f3ef] text-[#4a007e] font-medium">
                             {msg.senderCompany}
                           </span>
+                        )}
+                        {!isMe && isSafeSender && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] font-semibold">
+                            Safe Sender
+                          </span>
+                        )}
+                        {!isMe && !isSafeSender && onTrustSender && msg.senderEmail && (
+                          <button
+                            type="button"
+                            onClick={() => onTrustSender(msg.senderEmail)}
+                            className="text-[11px] px-2 py-0.5 rounded-full border border-[#e5e7e2] hover:border-[#046638]/40 text-[#5a655e] hover:text-[#046638] font-medium cursor-pointer"
+                          >
+                            Trust sender
+                          </button>
                         )}
                       </div>
                       <p className="text-xs text-[#5a655e] mt-0.5">

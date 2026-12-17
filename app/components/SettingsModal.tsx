@@ -71,6 +71,7 @@ export interface WorkspacePreferences {
     keepCopy: boolean;
   };
   mailRules?: MailRuleItem[];
+  safeSenders?: string[];
 }
 
 export interface BlockedAddressItem {
@@ -235,6 +236,7 @@ export default function SettingsModal({
   const [pref, setPref] = useState<WorkspacePreferences>(preferences);
   const [smtpForm, setSmtpForm] = useState<SmtpConfig>(smtpConfig);
   const [blockInput, setBlockInput] = useState("");
+  const [safeSenderInput, setSafeSenderInput] = useState("");
   const [sigName, setSigName] = useState("");
   const [sigContent, setSigContent] = useState("");
   const [tplTitle, setTplTitle] = useState("");
@@ -1054,7 +1056,90 @@ export default function SettingsModal({
           )}
 
           {activeTab === "blocked" && (
-            <div className="space-y-4">
+            <div className="space-y-6">
+              {/* Whitelist / Safe Senders */}
+              <div className="space-y-3 pb-4 border-b border-[#e5e7e2]">
+                <div>
+                  <p className="text-xs font-semibold text-[#181c1a]">
+                    Whitelist / Safe Senders
+                  </p>
+                  <p className="text-[11px] text-[#5a655e]">
+                    Emails from these addresses or domains (e.g. boss@company.com or @company.com) will never be sent to Spam.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={safeSenderInput}
+                    onChange={(e) => setSafeSenderInput(e.target.value)}
+                    placeholder="Enter email or domain (e.g. @kalpitevolution.com or billing@stripe.com)"
+                    className="flex-1 min-w-[220px] px-3.5 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] focus:border-[#046638] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const clean = safeSenderInput.trim().toLowerCase();
+                      if (!clean) return;
+                      const current = pref.safeSenders || [];
+                      if (current.includes(clean)) {
+                        setSafeSenderInput("");
+                        return;
+                      }
+                      const nextPref = {
+                        ...pref,
+                        safeSenders: [clean, ...current],
+                      };
+                      setPref(nextPref);
+                      setSafeSenderInput("");
+                      await onSavePreferences(nextPref);
+                      setMsg(`${clean} added to Safe Senders.`);
+                    }}
+                    className="px-4 py-2 rounded-full bg-[#046638] hover:bg-[#03522c] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Add Safe Sender
+                  </button>
+                </div>
+                <div className="border border-[#e5e7e2] rounded-2xl divide-y divide-[#f2f3ef]">
+                  <div className="px-4 py-2 bg-[#f8f8f6] text-[11px] font-semibold text-[#046638]">
+                    Safe Senders ({(pref.safeSenders || []).length})
+                  </div>
+                  {(pref.safeSenders || []).length === 0 ? (
+                    <p className="p-4 text-center text-xs text-[#5a655e]">
+                      No safe senders or domains whitelisted yet.
+                    </p>
+                  ) : (
+                    (pref.safeSenders || []).map((entry) => (
+                      <div
+                        key={entry}
+                        className="px-4 py-2.5 flex items-center justify-between text-xs"
+                      >
+                        <span className="font-medium text-[#181c1a]">
+                          {entry}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextPref = {
+                              ...pref,
+                              safeSenders: (pref.safeSenders || []).filter(
+                                (x) => x !== entry
+                              ),
+                            };
+                            setPref(nextPref);
+                            await onSavePreferences(nextPref);
+                            setMsg(`${entry} removed from Safe Senders.`);
+                          }}
+                          className="text-[#4a007e] hover:underline font-medium cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Blocked Senders */}
               <form onSubmit={handleAddBlock} className="flex flex-wrap gap-2">
                 <input
                   type="email"

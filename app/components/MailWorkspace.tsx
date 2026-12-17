@@ -836,6 +836,19 @@ export default function MailWorkspace({
     return counts;
   }, [emails, serverUnreadCounts]);
 
+  const isSafeSenderAddress = (senderEmail: string, safeList?: string[]): boolean => {
+    if (!senderEmail || !safeList || safeList.length === 0) return false;
+    const clean = senderEmail.trim().toLowerCase();
+    const domain = clean.includes("@") ? clean.split("@")[1] : "";
+    return safeList.some((entry) => {
+      const e = entry.trim().toLowerCase();
+      if (!e) return false;
+      if (e.startsWith("@")) return domain === e.slice(1);
+      if (!e.includes("@")) return domain === e;
+      return clean === e;
+    });
+  };
+
   const filteredEmails = useMemo(() => {
     const rawQ = searchQuery.trim();
     const tokens = rawQ ? rawQ.split(/\s+/) : [];
@@ -875,6 +888,10 @@ export default function MailWorkspace({
     const mutedSet = new Set(mutedIds);
 
     const matched = emails.filter((m) => {
+      const effectiveFolder =
+        m.folder === "spam" && isSafeSenderAddress(m.senderEmail, preferences.safeSenders)
+          ? "inbox"
+          : m.folder;
       if (
         (activeFolder === "inbox" || activeFolder === "all-inboxes") &&
         mutedSet.has(m.id)
@@ -882,17 +899,17 @@ export default function MailWorkspace({
         return false;
       }
       if (activeLabel) {
-        if (!m.labels.includes(activeLabel) || m.folder === "trash") return false;
+        if (!m.labels.includes(activeLabel) || effectiveFolder === "trash") return false;
       } else if (activeFolder === "starred") {
-        if (!m.isStarred || m.folder === "trash") return false;
+        if (!m.isStarred || effectiveFolder === "trash") return false;
       } else if (activeFolder === "important") {
-        if (!m.isImportant || m.folder === "trash") return false;
+        if (!m.isImportant || effectiveFolder === "trash") return false;
       } else if (activeFolder === "all") {
-        if (m.folder === "trash" || m.folder === "spam") return false;
+        if (effectiveFolder === "trash" || effectiveFolder === "spam") return false;
       } else if (activeFolder === "all-inboxes") {
-        if (m.folder !== "all-inboxes" && m.folder !== "archive") return false;
+        if (effectiveFolder !== "all-inboxes" && effectiveFolder !== "archive") return false;
       } else {
-        if (m.folder !== activeFolder) return false;
+        if (effectiveFolder !== activeFolder) return false;
         if (activeFolder === "inbox" && !rawQ && m.category !== activeCategory) {
           return false;
         }
@@ -944,6 +961,7 @@ export default function MailWorkspace({
     for (const m of matched) {
       if (
         activeFolder !== "spam" &&
+        !isSafeSenderAddress(m.senderEmail, preferences.safeSenders) &&
         blockedSet.has((m.senderEmail || "").trim().toLowerCase())
       ) {
         continue;
@@ -971,6 +989,7 @@ export default function MailWorkspace({
     onlyAttachments,
     blockedAddresses,
     preferences.pageSize,
+    preferences.safeSenders,
     pinnedIds,
     mutedIds,
     starColors,
@@ -1163,10 +1182,53 @@ export default function MailWorkspace({
     showToast(`Marked as ${read ? "read" : "unread"}`);
   };
 
+  const handleAddSafeSender = async (senderEmail: string) => {
+    const clean = senderEmail.trim().toLowerCase();
+    if (!clean) return;
+    const current = preferences.safeSenders || [];
+    if (!current.includes(clean)) {
+      const nextPref = {
+        ...preferences,
+        safeSenders: [clean, ...current],
+      };
+      preferencesRef.current = nextPref;
+      setPreferences(nextPref);
+      await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(nextPref),
+      }).catch(() => null);
+    }
+    const spamIds = emails
+      .filter(
+        (m) =>
+          m.folder === "spam" &&
+          m.senderEmail.trim().toLowerCase() === clean
+      )
+      .map((m) => m.id);
+    if (spamIds.length > 0) {
+      setEmails((prev) =>
+        prev.map((m) =>
+          spamIds.includes(m.id) ? { ...m, folder: "inbox" } : m
+        )
+      );
+    }
+    showToast(`${clean} added to Safe Senders`);
+  };
+
   const handleReportMessage = async (
     msg: EmailMessage,
     reportType: "spam" | "phishing" | "block"
   ) => {
+    if (
+      (reportType === "spam" || reportType === "block") &&
+      isSafeSenderAddress(msg.senderEmail, preferences.safeSenders)
+    ) {
+      showToast(
+        `${msg.senderEmail} is in Safe Senders — remove from Whitelist in Settings first.`
+      );
+      return;
+    }
     try {
       const res = await fetch("/api/reports", {
         method: "POST",
@@ -1987,6 +2049,11 @@ export default function MailWorkspace({
                   onReportMessage={handleReportMessage}
                   onTogglePin={handleTogglePin}
                   onToggleMute={handleToggleMute}
+                  isSafeSender={isSafeSenderAddress(
+                    activeEmail.senderEmail,
+                    preferences.safeSenders
+                  )}
+                  onTrustSender={handleAddSafeSender}
                   blockExternalImages={preferences.blockExternalImages ?? true}
                   onDownloadAttachment={(fileName) =>
                     showToast(`Downloading ${fileName}...`)

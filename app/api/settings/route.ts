@@ -52,6 +52,7 @@ export interface UserSettingsData {
     keepCopy: boolean;
   };
   mailRules?: MailRuleItem[];
+  safeSenders?: string[];
 }
 
 const DEFAULT_SETTINGS: UserSettingsData = {
@@ -70,6 +71,7 @@ const DEFAULT_SETTINGS: UserSettingsData = {
   vacationResponder: { enabled: false, subject: "Out of Office", message: "" },
   autoForwarding: { enabled: false, forwardTo: "", keepCopy: true },
   mailRules: [],
+  safeSenders: [],
 };
 
 async function ensureSettingsTables() {
@@ -238,6 +240,12 @@ export async function PATCH(req: NextRequest) {
           ? body.autoForwarding
           : DEFAULT_SETTINGS.autoForwarding,
       mailRules: Array.isArray(body?.mailRules) ? body.mailRules.slice(0, 50) : [],
+      safeSenders: Array.isArray(body?.safeSenders)
+        ? body.safeSenders
+            .map((s: unknown) => String(s || "").trim().toLowerCase())
+            .filter(Boolean)
+            .slice(0, 200)
+        : [],
     };
 
     await query(

@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/services/auth.service";
+import {
+  getSessionFromRequest,
+  readAccountTokensCookie,
+} from "@/lib/services/auth.service";
 import {
   connectWhatsApp,
   disconnectWhatsApp,
@@ -17,17 +20,34 @@ import {
   togglePinWhatsAppChat,
 } from "@/lib/services/whatsapp.service";
 
+function resolveWhatsAppUserKey(req: NextRequest, primaryEmail: string): string {
+  if (hasSavedWhatsAppSession(primaryEmail)) {
+    return primaryEmail;
+  }
+  const linked = readAccountTokensCookie(req);
+  for (const linkedEmail of Object.keys(linked)) {
+    if (
+      linkedEmail.toLowerCase() !== primaryEmail.toLowerCase() &&
+      hasSavedWhatsAppSession(linkedEmail)
+    ) {
+      return linkedEmail;
+    }
+  }
+  return primaryEmail;
+}
+
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session?.email) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
+  const waUserKey = resolveWhatsAppUserKey(req, session.email);
 
   try {
     const downloadJid = req.nextUrl.searchParams.get("downloadJid");
     const messageId = req.nextUrl.searchParams.get("messageId");
     if (downloadJid && messageId) {
-      const media = await downloadWhatsAppMedia(session.email, downloadJid, messageId).catch(
+      const media = await downloadWhatsAppMedia(waUserKey, downloadJid, messageId).catch(
         () => null
       );
       if (!media) {
@@ -43,20 +63,24 @@ export async function GET(req: NextRequest) {
     }
 
     if (req.nextUrl.searchParams.get("summary") === "1") {
+      const summary = getWhatsAppUnreadSummary(waUserKey);
+      if (summary.status === "disconnected" && hasSavedWhatsAppSession(waUserKey)) {
+        void connectWhatsApp(waUserKey).catch(() => null);
+      }
       return NextResponse.json({
         ok: true,
-        ...getWhatsAppUnreadSummary(session.email),
+        ...summary,
       });
     }
 
     const jid = req.nextUrl.searchParams.get("jid");
     if (jid) {
-      await markWhatsAppChatRead(session.email, jid);
+      await markWhatsAppChatRead(waUserKey, jid);
     }
-    let state = getWhatsAppState(session.email, jid);
-    if (state.status === "disconnected" && hasSavedWhatsAppSession(session.email)) {
-      await connectWhatsApp(session.email).catch(() => null);
-      state = getWhatsAppState(session.email, jid);
+    let state = getWhatsAppState(waUserKey, jid);
+    if (state.status === "disconnected" && hasSavedWhatsAppSession(waUserKey)) {
+      await connectWhatsApp(waUserKey).catch(() => null);
+      state = getWhatsAppState(waUserKey, jid);
     }
     return NextResponse.json({ ok: true, ...state });
   } catch (err) {
@@ -72,42 +96,43 @@ export async function POST(req: NextRequest) {
   if (!session?.email) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
+  const waUserKey = resolveWhatsAppUserKey(req, session.email);
 
   try {
     const body = await req.json();
     const action = String(body?.action || "");
 
     if (action === "connect") {
-      await connectWhatsApp(session.email, undefined, Boolean(body?.force));
-      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
+      await connectWhatsApp(waUserKey, undefined, Boolean(body?.force));
+      return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey) });
     }
 
     if (action === "request_pairing_code") {
       const phone = String(body?.phone || "");
-      await connectWhatsApp(session.email, phone);
+      await connectWhatsApp(waUserKey, phone);
       // Wait briefly for Baileys to emit the pairing code
       for (let i = 0; i < 30; i++) {
-        const st = getWhatsAppState(session.email);
+        const st = getWhatsAppState(waUserKey);
         if (st.pairingCode || st.status === "connected" || st.lastError) {
           return NextResponse.json({ ok: true, ...st });
         }
         await new Promise((r) => setTimeout(r, 300));
       }
-      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
+      return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey) });
     }
 
     if (action === "disconnect") {
-      await disconnectWhatsApp(session.email, false);
-      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
+      await disconnectWhatsApp(waUserKey, false);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey) });
     }
 
     if (action === "logout") {
-      await disconnectWhatsApp(session.email, true);
-      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
+      await disconnectWhatsApp(waUserKey, true);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey) });
     }
 
     if (action === "start_chat") {
-      const chat = startNewWhatsAppChat(session.email, String(body?.phone || ""));
+      const chat = startNewWhatsAppChat(waUserKey, String(body?.phone || ""));
       return NextResponse.json({ ok: true, chat });
     }
 
@@ -121,8 +146,8 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      await sendWhatsAppText(session.email, jid, text, quotedId);
-      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email, jid) });
+      await sendWhatsAppText(waUserKey, jid, text, quotedId);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey, jid) });
     }
 
     if (action === "send_media") {
@@ -137,13 +162,13 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      await sendWhatsAppMedia(session.email, jid, {
+      await sendWhatsAppMedia(waUserKey, jid, {
         base64,
         mimeType,
         fileName,
         caption,
       });
-      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email, jid) });
+      return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey, jid) });
     }
 
     if (action === "react") {
@@ -156,8 +181,8 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      await sendWhatsAppReaction(session.email, jid, messageId, emoji);
-      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email, jid) });
+      await sendWhatsAppReaction(waUserKey, jid, messageId, emoji);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey, jid) });
     }
 
     if (action === "pin_chat") {
@@ -169,8 +194,8 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      await togglePinWhatsAppChat(session.email, jid, pin);
-      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
+      await togglePinWhatsAppChat(waUserKey, jid, pin);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey) });
     }
 
     if (action === "archive_chat") {
@@ -182,8 +207,8 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      await toggleArchiveWhatsAppChat(session.email, jid, archive);
-      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email) });
+      await toggleArchiveWhatsAppChat(waUserKey, jid, archive);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey) });
     }
 
     if (action === "forward") {
@@ -196,8 +221,8 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      await forwardWhatsAppMessage(session.email, fromJid, messageId, toJid);
-      return NextResponse.json({ ok: true, ...getWhatsAppState(session.email, toJid) });
+      await forwardWhatsAppMessage(waUserKey, fromJid, messageId, toJid);
+      return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey, toJid) });
     }
 
     return NextResponse.json({ ok: false, error: "Unknown action" }, { status: 400 });

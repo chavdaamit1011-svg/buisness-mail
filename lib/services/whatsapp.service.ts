@@ -107,14 +107,45 @@ function loadStoreFromDisk(userEmail: string, st: WaClientState) {
       lidToPn?: Array<[string, string]>;
       profilePics?: Array<[string, string | null]>;
       messages?: Array<[string, WaMessageItem[]]>;
+      phoneNumber?: string | null;
+      pushName?: string | null;
+      myAvatarUrl?: string | null;
+      everConnected?: boolean;
     };
     if (Array.isArray(raw.chats)) st.chats = new Map(raw.chats);
     if (Array.isArray(raw.contacts)) st.contacts = new Map(raw.contacts);
     if (Array.isArray(raw.lidToPn)) st.lidToPn = new Map(raw.lidToPn);
     if (Array.isArray(raw.profilePics)) st.profilePics = new Map(raw.profilePics);
     if (Array.isArray(raw.messages)) st.messages = new Map(raw.messages);
+    if (raw.phoneNumber) st.phoneNumber = raw.phoneNumber;
+    if (raw.pushName) st.pushName = raw.pushName;
+    if (raw.myAvatarUrl) st.myAvatarUrl = raw.myAvatarUrl;
+    if (typeof raw.everConnected === "boolean") st.everConnected = raw.everConnected;
   } catch {
     // ignore corrupt store
+  }
+}
+
+function saveStoreNow(userEmail: string, st: WaClientState) {
+  try {
+    const trimmedMsgs: Array<[string, WaMessageItem[]]> = [];
+    for (const [jid, list] of st.messages.entries()) {
+      trimmedMsgs.push([jid, list.slice(-50)]);
+    }
+    const payload = {
+      chats: Array.from(st.chats.entries()),
+      contacts: Array.from(st.contacts.entries()),
+      lidToPn: Array.from(st.lidToPn.entries()),
+      profilePics: Array.from(st.profilePics.entries()),
+      messages: trimmedMsgs,
+      phoneNumber: st.phoneNumber,
+      pushName: st.pushName,
+      myAvatarUrl: st.myAvatarUrl,
+      everConnected: Boolean(st.everConnected),
+    };
+    fs.writeFileSync(getStorePath(userEmail), JSON.stringify(payload), "utf8");
+  } catch {
+    // ignore disk write error
   }
 }
 
@@ -123,22 +154,7 @@ function scheduleSaveStore(userEmail: string, st: WaClientState) {
   if (saveTimers.has(key)) return;
   const timer = setTimeout(() => {
     saveTimers.delete(key);
-    try {
-      const trimmedMsgs: Array<[string, WaMessageItem[]]> = [];
-      for (const [jid, list] of st.messages.entries()) {
-        trimmedMsgs.push([jid, list.slice(-50)]);
-      }
-      const payload = {
-        chats: Array.from(st.chats.entries()),
-        contacts: Array.from(st.contacts.entries()),
-        lidToPn: Array.from(st.lidToPn.entries()),
-        profilePics: Array.from(st.profilePics.entries()),
-        messages: trimmedMsgs,
-      };
-      fs.writeFileSync(getStorePath(userEmail), JSON.stringify(payload), "utf8");
-    } catch {
-      // ignore disk write error
-    }
+    saveStoreNow(userEmail, st);
   }, 2000);
   saveTimers.set(key, timer);
 }
@@ -611,12 +627,16 @@ export async function connectWhatsApp(
       const rawId = sock.user?.id || "";
       st.phoneNumber = rawId.split(":")[0] || null;
       st.pushName = sock.user?.name || null;
+      saveStoreNow(userEmail, st);
       if (st.phoneNumber) {
         const myJid = `${st.phoneNumber}@s.whatsapp.net`;
         sock
           .profilePictureUrl(myJid, "image")
           .then((u) => {
-            if (u) st.myAvatarUrl = u;
+            if (u) {
+              st.myAvatarUrl = u;
+              scheduleSaveStore(userEmail, st);
+            }
           })
           .catch(() => null);
       }
@@ -628,6 +648,7 @@ export async function connectWhatsApp(
         lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
       )?.output?.statusCode;
       const loggedOut = code === DisconnectReason.loggedOut;
+      const connectionReplaced = code === DisconnectReason.connectionReplaced;
       const restartRequired = code === DisconnectReason.restartRequired;
       st.socket = null;
       if (loggedOut) {
@@ -639,6 +660,9 @@ export async function connectWhatsApp(
         st.pushName = null;
         st.myAvatarUrl = null;
         fs.rmSync(authDir, { recursive: true, force: true });
+      } else if (connectionReplaced) {
+        st.status = "disconnected";
+        st.lastError = "WhatsApp session is active in another connection. Click Retry to reconnect here.";
       } else if (restartRequired || !st.pairingCode) {
         // Keep status as 'connecting' on transient drops so UI doesn't flash back to QR
         st.status = "connecting";
@@ -838,8 +862,17 @@ export async function sendWhatsAppReaction(
 }
 
 export function hasSavedWhatsAppSession(userEmail: string): boolean {
-  const credsPath = path.join(getAuthDir(userEmail), "creds.json");
-  return fs.existsSync(credsPath);
+  try {
+    const credsPath = path.join(getAuthDir(userEmail), "creds.json");
+    if (!fs.existsSync(credsPath)) return false;
+    const raw = JSON.parse(fs.readFileSync(credsPath, "utf8")) as {
+      registered?: boolean;
+      me?: { id?: string };
+    };
+    return Boolean(raw?.registered || raw?.me?.id);
+  } catch {
+    return false;
+  }
 }
 
 export async function disconnectWhatsApp(

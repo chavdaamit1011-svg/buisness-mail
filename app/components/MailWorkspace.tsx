@@ -1220,7 +1220,6 @@ export default function MailWorkspace({
         if (effectiveFolder === "trash" || effectiveFolder === "spam") return false;
       } else if (activeFolder === "all-inboxes") {
         if (effectiveFolder !== "all-inboxes" && effectiveFolder !== "archive") return false;
-        if (!rawQ && m.category !== activeCategory) return false;
       } else {
         if (effectiveFolder !== activeFolder) return false;
         if (activeFolder === "inbox" && !rawQ && m.category !== activeCategory) {

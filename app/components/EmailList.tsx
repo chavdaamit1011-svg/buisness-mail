@@ -477,8 +477,8 @@ export default function EmailList({
         </div>
       </div>
 
-      {/* Gmail-Style 4 Category Tabs (Inbox & All Inboxes) */}
-      {(activeFolder === "inbox" || activeFolder === "all-inboxes") && (
+      {/* Gmail-Style 4 Category Tabs (Inbox only) */}
+      {activeFolder === "inbox" && (
         <div className="px-3.5 pt-3 pb-2 shrink-0">
           <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#f2f3ef]/85 border border-[#e5e7e2]/70">
             {CATEGORY_TABS.map((tab) => {

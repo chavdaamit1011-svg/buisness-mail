@@ -90,29 +90,43 @@ export default function WhatsAppWorkspace() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const autoConnectCalledRef = useRef(false);
+  const stateRequestRef = useRef<AbortController | null>(null);
+  const stateRequestIdRef = useRef(0);
 
   const fetchState = useCallback(async (targetJid?: string | null) => {
+    const requestId = ++stateRequestIdRef.current;
+    stateRequestRef.current?.abort();
+    const controller = new AbortController();
+    stateRequestRef.current = controller;
     const qs = targetJid ? `?jid=${encodeURIComponent(targetJid)}` : "";
-    const res = await fetch(`/api/whatsapp${qs}`, { cache: "no-store" });
-    if (!res.ok) return;
-    const data = await res.json();
-    if (!data?.ok) return;
-    setStatus(data.status || "disconnected");
-    setQrDataUrl(data.qrDataUrl || null);
-    if (data.pairingCode) setPairingCode(data.pairingCode);
-    if (data.lastError) setError(data.lastError);
-    setPhoneNumber(data.phoneNumber || null);
-    setPushName(data.pushName || null);
-    setMyAvatarUrl(data.myAvatarUrl || null);
-    setEverConnected(Boolean(data.everConnected));
-    if (Array.isArray(data.chats)) {
-      setChats(data.chats);
+    try {
+      const res = await fetch(`/api/whatsapp${qs}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      // A slower response from a previous chat/account must never overwrite
+      // the state of the currently selected chat.
+      if (requestId !== stateRequestIdRef.current || !data?.ok) return;
+      setStatus(data.status || "disconnected");
+      setQrDataUrl(data.qrDataUrl || null);
+      if (data.pairingCode) setPairingCode(data.pairingCode);
+      if (data.lastError) setError(data.lastError);
+      setPhoneNumber(data.phoneNumber || null);
+      setPushName(data.pushName || null);
+      setMyAvatarUrl(data.myAvatarUrl || null);
+      setEverConnected(Boolean(data.everConnected));
+      if (Array.isArray(data.chats)) setChats(data.chats);
+      if (targetJid && Array.isArray(data.messages)) setMessages(data.messages);
+      return data.status as string;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      throw err;
     }
-    if (targetJid && Array.isArray(data.messages)) {
-      setMessages(data.messages);
-    }
-    return data.status as string;
   }, []);
+
+  useEffect(() => () => stateRequestRef.current?.abort(), []);
 
   const triggerConnect = useCallback(async (force = false) => {
     setError("");
@@ -314,12 +328,12 @@ export default function WhatsAppWorkspace() {
   return (
     <div className="h-screen w-screen flex flex-col bg-[#f8f8f6] overflow-hidden">
       {/* Top Header */}
-      <header className="h-16 px-4 flex items-center justify-between bg-white border-b border-[#e5e7e2] shrink-0">
-        <div className="flex items-center gap-3">
+      <header className="min-h-16 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-white border-b border-[#e5e7e2] shrink-0">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <BrandLogo size="md" />
-          <div className="h-5 w-px bg-[#e5e7e2]" />
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#25D366]/15 text-[#128C7E]">
+          <div className="hidden sm:block h-5 w-px bg-[#e5e7e2]" />
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="inline-flex shrink-0 items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-[#25D366]/15 text-[#128C7E]">
               WhatsApp
             </span>
             {(status === "connected" ||
@@ -348,7 +362,7 @@ export default function WhatsAppWorkspace() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="basis-full sm:basis-auto flex items-center justify-end gap-1.5 sm:gap-2">
           {status === "connected" && (
             <button
               type="button"
@@ -363,18 +377,18 @@ export default function WhatsAppWorkspace() {
                 setChats([]);
                 void fetchState();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[11px] sm:text-xs font-medium cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Unlink WhatsApp</span>
+              <span className="hidden xs:inline sm:inline">Unlink WhatsApp</span>
             </button>
           )}
           <Link
             href="/inbox"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium"
+            className="inline-flex items-center gap-1 px-3 sm:px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-[11px] sm:text-xs font-medium whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Mail</span>
+            <span className="hidden xs:inline sm:inline">Back to Mail</span>
           </Link>
         </div>
       </header>

@@ -126,9 +126,18 @@ export default function Tooltip({
     <>
       <span
         ref={triggerRef}
-        onMouseEnter={() => setOpen(true)}
+        onMouseEnter={() => {
+          if (typeof window !== "undefined" && window.innerWidth >= 768) {
+            setOpen(true);
+          }
+        }}
         onMouseLeave={() => setOpen(false)}
-        onFocus={() => setOpen(true)}
+        onPointerDown={() => setOpen(false)}
+        onFocus={() => {
+          if (typeof window !== "undefined" && window.innerWidth >= 768) {
+            setOpen(true);
+          }
+        }}
         onBlur={() => setOpen(false)}
         className={`inline-flex ${className}`}
       >
@@ -151,7 +160,7 @@ export default function Tooltip({
                   left: pos.left,
                   zIndex: 9999,
                 }}
-                className="pointer-events-none px-2.5 py-1.5 rounded-md bg-[#2d2f31] text-[#f1f3f4] text-[11px] font-medium tracking-wide whitespace-nowrap shadow-md"
+                className="hidden md:block pointer-events-none px-2.5 py-1.5 rounded-md bg-[#2d2f31] text-[#f1f3f4] text-[11px] font-medium tracking-wide whitespace-nowrap shadow-md"
               >
                 <span
                   style={getArrowStyle()}

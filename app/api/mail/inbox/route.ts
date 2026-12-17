@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isDatabaseConfigured, query } from "@/lib/config/db";
 import {
   decryptMailSecret,
   getSessionFromRequest,
@@ -7,6 +8,50 @@ import {
 } from "@/lib/services/auth.service";
 import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
 import { fetchImapInbox, fetchImapInboxPage } from "@/lib/services/imap.service";
+
+async function attachSenderAvatars<T extends { from?: string }>(
+  messages: T[]
+): Promise<Array<T & { senderAvatarUrl?: string }>> {
+  if (!isDatabaseConfigured() || messages.length === 0) return messages;
+  const senderEmails = Array.from(
+    new Set(
+      messages
+        .map((m) => (m.from || "").trim().toLowerCase())
+        .filter((e) => e.includes("@"))
+    )
+  );
+  if (senderEmails.length === 0) return messages;
+
+  const [localRes, oauthRes] = await Promise.all([
+    query<{ email: string; avatar_url: string }>(
+      `SELECT LOWER(email) AS email, avatar_url
+       FROM virtual_users
+       WHERE LOWER(email) = ANY($1) AND avatar_url IS NOT NULL AND avatar_url <> ''`,
+      [senderEmails]
+    ).catch(() => ({ rows: [] as { email: string; avatar_url: string }[] })),
+    query<{ email: string; avatar_url: string }>(
+      `SELECT LOWER(email) AS email, avatar_url
+       FROM oauth_mail_accounts
+       WHERE LOWER(email) = ANY($1) AND avatar_url IS NOT NULL AND avatar_url <> ''`,
+      [senderEmails]
+    ).catch(() => ({ rows: [] as { email: string; avatar_url: string }[] })),
+  ]);
+
+  const avatarMap = new Map<string, string>();
+  for (const row of oauthRes.rows) {
+    if (row.avatar_url) avatarMap.set(row.email, row.avatar_url);
+  }
+  for (const row of localRes.rows) {
+    if (row.avatar_url) avatarMap.set(row.email, row.avatar_url);
+  }
+  if (avatarMap.size === 0) return messages;
+
+  return messages.map((m) => {
+    const key = (m.from || "").trim().toLowerCase();
+    const avatar = key ? avatarMap.get(key) : undefined;
+    return avatar ? { ...m, senderAvatarUrl: avatar } : m;
+  });
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -125,6 +170,8 @@ export async function GET(req: NextRequest) {
           return tb - ta;
         });
 
+      const enrichedMerged = await attachSenderAvatars(merged);
+
       return NextResponse.json({
         ok: true,
         configured: true,
@@ -137,7 +184,7 @@ export async function GET(req: NextRequest) {
         unread: unreadAll,
         page,
         pageSize: limit,
-        messages: merged,
+        messages: enrichedMerged,
       });
     }
 
@@ -164,6 +211,7 @@ export async function GET(req: NextRequest) {
         limit,
         page
       );
+      const enrichedMessages = await attachSenderAvatars(paged.messages);
       return NextResponse.json({
         ok: true,
         configured: true,
@@ -174,7 +222,7 @@ export async function GET(req: NextRequest) {
         unread: paged.unread,
         page: paged.page,
         pageSize: paged.pageSize,
-        messages: paged.messages,
+        messages: enrichedMessages,
       });
     }
 
@@ -191,6 +239,7 @@ export async function GET(req: NextRequest) {
     }
 
     const paged = await fetchImapInboxPage({ user, pass }, folder, limit, page);
+    const enrichedMessages = await attachSenderAvatars(paged.messages);
     return NextResponse.json({
       ok: true,
       configured: true,
@@ -201,7 +250,7 @@ export async function GET(req: NextRequest) {
       unread: paged.unread,
       page: paged.page,
       pageSize: paged.pageSize,
-      messages: paged.messages,
+      messages: enrichedMessages,
     });
   } catch (err) {
     return NextResponse.json(

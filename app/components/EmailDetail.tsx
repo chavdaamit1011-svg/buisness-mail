@@ -826,11 +826,21 @@ export default function EmailDetail({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className={`w-9 h-9 rounded-full text-white flex items-center justify-center text-xs font-semibold shrink-0 ${
+                      className={`w-9 h-9 rounded-full text-white flex items-center justify-center text-xs font-semibold shrink-0 overflow-hidden ${
                         isMe ? "bg-[#046638]" : "bg-[#2a7de1]"
                       }`}
                     >
-                      {getInitials(msg.senderName || msg.senderEmail)}
+                      {msg.senderAvatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={msg.senderAvatarUrl}
+                          alt={msg.senderName || msg.senderEmail}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        getInitials(msg.senderName || msg.senderEmail)
+                      )}
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-[#181c1a] truncate">
@@ -882,11 +892,21 @@ export default function EmailDetail({
                 >
                   <div className="flex items-start gap-3">
                     <div
-                      className={`w-10 h-10 rounded-full text-white flex items-center justify-center text-sm font-semibold shrink-0 ${
+                      className={`w-10 h-10 rounded-full text-white flex items-center justify-center text-sm font-semibold shrink-0 overflow-hidden ${
                         isMe ? "bg-[#046638]" : "bg-[#2a7de1]"
                       }`}
                     >
-                      {getInitials(msg.senderName || msg.senderEmail)}
+                      {msg.senderAvatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={msg.senderAvatarUrl}
+                          alt={msg.senderName || msg.senderEmail}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        getInitials(msg.senderName || msg.senderEmail)
+                      )}
                     </div>
                     <div>
                       <div className="flex flex-wrap items-center gap-2">

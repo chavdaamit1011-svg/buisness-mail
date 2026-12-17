@@ -37,6 +37,7 @@ export interface EmailMessage {
   id: string;
   senderName: string;
   senderEmail: string;
+  senderAvatarUrl?: string;
   senderCompany?: string;
   recipientEmail: string;
   accountEmail?: string;

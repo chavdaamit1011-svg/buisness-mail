@@ -301,11 +301,27 @@ export default function MailWorkspace({
       return {};
     }
   });
+  const [sentTrackingItems, setSentTrackingItems] = useState<
+    {
+      trackingId: string;
+      messageId?: string | null;
+      recipientEmail: string;
+      subject: string;
+      status: "sent" | "delivered" | "read";
+      sentAt?: string;
+      deliveredAt?: string;
+      readAt?: string;
+      readCount?: number;
+      editedBody?: string;
+      editedAt?: string;
+    }[]
+  >([]);
   const [sentTrackingMap, setSentTrackingMap] = useState<
     Record<
       string,
       {
         trackingId: string;
+        messageId?: string | null;
         recipientEmail: string;
         subject: string;
         status: "sent" | "delivered" | "read";
@@ -327,10 +343,11 @@ export default function MailWorkspace({
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (cancelled || !d?.ok || !Array.isArray(d.items)) return;
+          setSentTrackingItems(d.items);
           const next: typeof sentTrackingMap = {};
           for (const it of d.items) {
-            if (it.trackingId) next[it.trackingId] = it;
-            if (it.messageId) next[it.messageId] = it;
+            if (it.trackingId && !next[it.trackingId]) next[it.trackingId] = it;
+            if (it.messageId && !next[it.messageId]) next[it.messageId] = it;
             if (it.recipientEmail && it.subject) {
               const cleanRec = (
                 String(it.recipientEmail).match(/<([^>]+)>/)?.[1] ||
@@ -339,8 +356,13 @@ export default function MailWorkspace({
                 .trim()
                 .toLowerCase();
               const cleanSubj = String(it.subject).trim().toLowerCase();
-              next[`${cleanRec}::${cleanSubj}`] = it;
-              next[`${cleanRec}::${normalizeThreadSubject(cleanSubj)}`] = it;
+              if (!next[`${cleanRec}::${cleanSubj}`]) {
+                next[`${cleanRec}::${cleanSubj}`] = it;
+              }
+              const normKey = `${cleanRec}::${normalizeThreadSubject(cleanSubj)}`;
+              if (!next[normKey]) {
+                next[normKey] = it;
+              }
             }
           }
           setSentTrackingMap(next);
@@ -1011,6 +1033,79 @@ export default function MailWorkspace({
     });
   };
 
+  const enrichWithTracking = useCallback(
+    (m: EmailMessage): EmailMessage => {
+      const isOwnSender =
+        m.folder === "sent" ||
+        (loggedInEmail &&
+          m.senderEmail?.toLowerCase() === loggedInEmail.toLowerCase()) ||
+        accounts.some(
+          (a) => a.email.toLowerCase() === m.senderEmail?.toLowerCase()
+        );
+      if (!isOwnSender) return m;
+
+      const cleanRecipient = (
+        m.recipientEmail?.match(/<([^>]+)>/)?.[1] ||
+        m.recipientEmail ||
+        ""
+      )
+        .trim()
+        .toLowerCase();
+      const normSubj = m.subject ? normalizeThreadSubject(m.subject) : "";
+
+      let tr =
+        (m.trackingId ? sentTrackingMap[m.trackingId] : undefined) ||
+        sentTrackingMap[m.id];
+
+      if (!tr && cleanRecipient && normSubj && m.dateMs) {
+        let bestDiff = Infinity;
+        for (const item of sentTrackingItems) {
+          const itemRec = (
+            String(item.recipientEmail || "").match(/<([^>]+)>/)?.[1] ||
+            String(item.recipientEmail || "")
+          )
+            .trim()
+            .toLowerCase();
+          if (itemRec !== cleanRecipient) continue;
+          if (normalizeThreadSubject(String(item.subject || "")) !== normSubj) continue;
+          const itemMs = item.sentAt ? Date.parse(item.sentAt) : NaN;
+          if (!Number.isNaN(itemMs)) {
+            const diff = Math.abs(itemMs - m.dateMs);
+            if (diff < bestDiff && diff <= 10 * 60 * 1000) {
+              bestDiff = diff;
+              tr = item;
+            }
+          }
+        }
+      }
+
+      if (!tr && cleanRecipient && m.subject) {
+        const fallbackTrackKey = `${cleanRecipient}::${m.subject.trim().toLowerCase()}`;
+        const normTrackKey = `${cleanRecipient}::${normSubj}`;
+        tr = sentTrackingMap[fallbackTrackKey] || sentTrackingMap[normTrackKey];
+      }
+
+      if (!tr) return m;
+      return {
+        ...m,
+        trackingId: tr.trackingId,
+        deliveryStatus: tr.status,
+        sentAt: tr.sentAt,
+        deliveredAt: tr.deliveredAt,
+        readAt: tr.readAt,
+        readCount: tr.readCount,
+        editedAt: tr.editedAt,
+        ...(tr.editedBody
+          ? {
+              body: tr.editedBody,
+              snippet: tr.editedBody.slice(0, 110),
+            }
+          : {}),
+      };
+    },
+    [accounts, loggedInEmail, sentTrackingItems, sentTrackingMap]
+  );
+
   const filteredEmails = useMemo(() => {
     const rawQ = searchQuery.trim();
     const tokens = rawQ ? rawQ.split(/\s+/) : [];
@@ -1131,52 +1226,9 @@ export default function MailWorkspace({
       const key = normalizeThreadSubject(m.subject);
       if (seenThreads.has(key)) continue;
       seenThreads.add(key);
-      const trackKey =
-        m.trackingId ||
-        m.id;
-      const cleanRecipient = (
-        m.recipientEmail?.match(/<([^>]+)>/)?.[1] ||
-        m.recipientEmail ||
-        ""
-      )
-        .trim()
-        .toLowerCase();
-      const fallbackTrackKey =
-        cleanRecipient && m.subject
-          ? `${cleanRecipient}::${m.subject.trim().toLowerCase()}`
-          : "";
-      const normTrackKey =
-        cleanRecipient && m.subject
-          ? `${cleanRecipient}::${normalizeThreadSubject(m.subject)}`
-          : "";
-      const isOwnSender =
-        (loggedInEmail && m.senderEmail?.toLowerCase() === loggedInEmail.toLowerCase()) ||
-        accounts.some((a) => a.email.toLowerCase() === m.senderEmail?.toLowerCase());
-      const tr =
-        m.folder === "sent" || isOwnSender
-          ? sentTrackingMap[trackKey] ||
-            (fallbackTrackKey ? sentTrackingMap[fallbackTrackKey] : undefined) ||
-            (normTrackKey ? sentTrackingMap[normTrackKey] : undefined)
-          : undefined;
+      const enriched = enrichWithTracking(m);
       threaded.push({
-        ...m,
-        ...(tr
-          ? {
-              trackingId: tr.trackingId,
-              deliveryStatus: tr.status,
-              sentAt: tr.sentAt,
-              deliveredAt: tr.deliveredAt,
-              readAt: tr.readAt,
-              readCount: tr.readCount,
-              editedAt: tr.editedAt,
-              ...(tr.editedBody
-                ? {
-                    body: tr.editedBody,
-                    snippet: tr.editedBody.slice(0, 110),
-                  }
-                : {}),
-            }
-          : {}),
+        ...enriched,
         isPinned: pinnedSet.has(m.id) || Boolean(m.isPinned),
         isMuted: mutedSet.has(m.id) || Boolean(m.isMuted),
         starColor: starColors[m.id] || m.starColor,
@@ -1199,7 +1251,7 @@ export default function MailWorkspace({
     pinnedIds,
     mutedIds,
     starColors,
-    sentTrackingMap,
+    enrichWithTracking,
   ]);
 
   const activeEmail = useMemo(
@@ -1210,7 +1262,7 @@ export default function MailWorkspace({
   const activeThreadEmails = useMemo(() => {
     if (!activeEmail) return [];
     if (activeEmail.folder === "trash" || activeEmail.folder === "spam") {
-      return [activeEmail];
+      return [enrichWithTracking(activeEmail)];
     }
     const key = normalizeThreadSubject(activeEmail.subject);
     return emails
@@ -1220,8 +1272,9 @@ export default function MailWorkspace({
           m.folder !== "spam" &&
           normalizeThreadSubject(m.subject) === key
       )
+      .map(enrichWithTracking)
       .sort((a, b) => (a.dateMs || 0) - (b.dateMs || 0));
-  }, [emails, activeEmail]);
+  }, [emails, activeEmail, enrichWithTracking]);
 
   const handleSelectFolder = (folder: FolderId) => {
     setActiveLabel(null);

@@ -7,6 +7,7 @@ import {
   readAccountTokensCookie,
   signAccountTokensCookie,
   signAuthToken,
+  verifyAuthToken,
   verifyPassword,
 } from "@/lib/services/auth.service";
 import { fetchImapQuota } from "@/lib/services/imap.service";
@@ -25,6 +26,68 @@ async function ensureAvatarColumn() {
     `ALTER TABLE virtual_users ADD COLUMN IF NOT EXISTS avatar_url TEXT`
   ).catch(() => null);
   avatarColumnEnsured = true;
+}
+
+async function applyProfileMetaForAccount(params: {
+  email: string;
+  provider?: string;
+  avatarUrl?: string | null;
+  displayName?: string;
+}) {
+  const cleanEmail = params.email.trim().toLowerCase();
+  if (!cleanEmail) return;
+  if (params.provider && params.provider !== "stalwart") {
+    await updateStoredGoogleProfileMeta({
+      email: cleanEmail,
+      ...("avatarUrl" in params ? { avatarUrl: params.avatarUrl } : {}),
+      ...(typeof params.displayName === "string"
+        ? { displayName: params.displayName }
+        : {}),
+    });
+    return;
+  }
+  if ("avatarUrl" in params) {
+    await query(
+      `UPDATE virtual_users SET avatar_url = $1 WHERE LOWER(email) = $2`,
+      [params.avatarUrl ?? null, cleanEmail]
+    );
+  }
+  if (typeof params.displayName === "string") {
+    await query(
+      `UPDATE virtual_users SET display_name = $1 WHERE LOWER(email) = $2`,
+      [params.displayName, cleanEmail]
+    );
+  }
+}
+
+async function applyProfileMetaToLinkedAccounts(
+  req: NextRequest,
+  primarySession: { email: string; provider?: string },
+  meta: { avatarUrl?: string | null; displayName?: string }
+): Promise<number> {
+  const tokens = readAccountTokensCookie(req);
+  const targets = new Map<string, string | undefined>();
+  targets.set(primarySession.email.toLowerCase(), primarySession.provider);
+
+  for (const [emailKey, token] of Object.entries(tokens)) {
+    const cleanEmail = emailKey.trim().toLowerCase();
+    if (!cleanEmail || targets.has(cleanEmail)) continue;
+    try {
+      const dec = verifyAuthToken(token);
+      targets.set(cleanEmail, dec.provider);
+    } catch {
+      // Ignore expired or invalid linked account tokens
+    }
+  }
+
+  for (const [targetEmail, provider] of targets.entries()) {
+    await applyProfileMetaForAccount({
+      email: targetEmail,
+      provider,
+      ...meta,
+    });
+  }
+  return targets.size;
 }
 
 export async function GET(req: NextRequest) {
@@ -155,22 +218,54 @@ export async function PATCH(req: NextRequest) {
   try {
     await ensureAvatarColumn();
     const body = await req.json();
+    const applyToAllLinked = body.applyToAllLinked === true;
+
+    if (body.syncCurrentToAll === true) {
+      let currentAvatarUrl: string | null = session.avatarUrl || null;
+      let currentDisplayName =
+        session.displayName || session.email.split("@")[0] || "User";
+
+      if (session.provider !== "stalwart") {
+        const oauthMeta = await getStoredGoogleOAuthAccount(session.email).catch(
+          () => null
+        );
+        if (oauthMeta) {
+          if (oauthMeta.avatarUrl !== undefined) currentAvatarUrl = oauthMeta.avatarUrl;
+          if (oauthMeta.displayName) currentDisplayName = oauthMeta.displayName;
+        }
+      } else {
+        const uRes = await query<{
+          display_name: string | null;
+          avatar_url: string | null;
+        }>(
+          `SELECT display_name, avatar_url FROM virtual_users WHERE LOWER(email) = $1 LIMIT 1`,
+          [session.email.toLowerCase()]
+        );
+        if (uRes.rows[0]) {
+          currentDisplayName = uRes.rows[0].display_name || currentDisplayName;
+          currentAvatarUrl = uRes.rows[0].avatar_url || null;
+        }
+      }
+
+      const syncedCount = await applyProfileMetaToLinkedAccounts(req, session, {
+        avatarUrl: currentAvatarUrl,
+        displayName: currentDisplayName,
+      });
+      return NextResponse.json({ ok: true, syncedCount });
+    }
 
     if ("avatarUrl" in body) {
       const rawAvatar = body.avatarUrl;
       if (rawAvatar === null || rawAvatar === "") {
-        if (session.provider !== "stalwart") {
-          await updateStoredGoogleProfileMeta({
-            email: session.email,
-            avatarUrl: null,
-          });
-        } else {
-          await query(
-            `UPDATE virtual_users SET avatar_url = NULL WHERE LOWER(email) = $1`,
-            [session.email.toLowerCase()]
-          );
-        }
-        return NextResponse.json({ ok: true, avatarUrl: null });
+        const syncedCount = applyToAllLinked
+          ? await applyProfileMetaToLinkedAccounts(req, session, { avatarUrl: null })
+          : (await applyProfileMetaForAccount({
+              email: session.email,
+              provider: session.provider,
+              avatarUrl: null,
+            }),
+            1);
+        return NextResponse.json({ ok: true, avatarUrl: null, syncedCount });
       }
       if (typeof rawAvatar !== "string") {
         return NextResponse.json(
@@ -186,18 +281,15 @@ export async function PATCH(req: NextRequest) {
           { status: 400 }
         );
       }
-      if (session.provider !== "stalwart") {
-        await updateStoredGoogleProfileMeta({
-          email: session.email,
-          avatarUrl: trimmed,
-        });
-      } else {
-        await query(
-          `UPDATE virtual_users SET avatar_url = $1 WHERE LOWER(email) = $2`,
-          [trimmed, session.email.toLowerCase()]
-        );
-      }
-      return NextResponse.json({ ok: true, avatarUrl: trimmed });
+      const syncedCount = applyToAllLinked
+        ? await applyProfileMetaToLinkedAccounts(req, session, { avatarUrl: trimmed })
+        : (await applyProfileMetaForAccount({
+            email: session.email,
+            provider: session.provider,
+            avatarUrl: trimmed,
+          }),
+          1);
+      return NextResponse.json({ ok: true, avatarUrl: trimmed, syncedCount });
     }
 
     if (typeof body.displayName === "string") {
@@ -208,18 +300,15 @@ export async function PATCH(req: NextRequest) {
           { status: 400 }
         );
       }
-      if (session.provider !== "stalwart") {
-        await updateStoredGoogleProfileMeta({
-          email: session.email,
-          displayName: cleanName,
-        });
-      } else {
-        await query(
-          `UPDATE virtual_users SET display_name = $1 WHERE LOWER(email) = $2`,
-          [cleanName, session.email.toLowerCase()]
-        );
-      }
-      return NextResponse.json({ ok: true, displayName: cleanName });
+      const syncedCount = applyToAllLinked
+        ? await applyProfileMetaToLinkedAccounts(req, session, { displayName: cleanName })
+        : (await applyProfileMetaForAccount({
+            email: session.email,
+            provider: session.provider,
+            displayName: cleanName,
+          }),
+          1);
+      return NextResponse.json({ ok: true, displayName: cleanName, syncedCount });
     }
 
     if (typeof body.newPassword === "string") {

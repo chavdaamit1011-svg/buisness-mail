@@ -208,6 +208,7 @@ export default function AccountWorkspace() {
   const [disposables, setDisposables] = useState<string[]>([]);
   const [delegates, setDelegates] = useState<string[]>([]);
   const [newDelegate, setNewDelegate] = useState("");
+  const [applyToAllLinked, setApplyToAllLinked] = useState(true);
 
   const loadSecurityData = useCallback(async () => {
     const res = await fetch("/api/account/security", { cache: "no-store" });
@@ -304,7 +305,10 @@ export default function AccountWorkspace() {
       const res = await fetch("/api/account/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayName: displayNameInput.trim() }),
+        body: JSON.stringify({
+          displayName: displayNameInput.trim(),
+          applyToAllLinked,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data?.ok) {
@@ -314,7 +318,13 @@ export default function AccountWorkspace() {
         prev ? { ...prev, displayName: data.displayName } : prev
       );
       window.dispatchEvent(new Event("onebox-profile-updated"));
-      setNotice({ type: "ok", text: "Display name updated live." });
+      setNotice({
+        type: "ok",
+        text:
+          applyToAllLinked && Number(data.syncedCount || 0) > 1
+            ? `Display name updated across ${data.syncedCount} linked OneBox accounts.`
+            : "Display name updated live.",
+      });
     } catch (err) {
       setNotice({
         type: "err",
@@ -342,7 +352,7 @@ export default function AccountWorkspace() {
       const res = await fetch("/api/account/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ avatarUrl }),
+        body: JSON.stringify({ avatarUrl, applyToAllLinked }),
       });
       const data = await res.json();
       if (!res.ok || !data?.ok) {
@@ -352,7 +362,13 @@ export default function AccountWorkspace() {
         prev ? { ...prev, avatarUrl: data.avatarUrl } : prev
       );
       window.dispatchEvent(new Event("onebox-profile-updated"));
-      setNotice({ type: "ok", text: "Profile photo updated." });
+      setNotice({
+        type: "ok",
+        text:
+          applyToAllLinked && Number(data.syncedCount || 0) > 1
+            ? `Profile photo synced across ${data.syncedCount} linked OneBox accounts.`
+            : "Profile photo updated.",
+      });
     } catch (err) {
       setNotice({
         type: "err",
@@ -370,7 +386,7 @@ export default function AccountWorkspace() {
       const res = await fetch("/api/account/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ avatarUrl: null }),
+        body: JSON.stringify({ avatarUrl: null, applyToAllLinked }),
       });
       const data = await res.json();
       if (!res.ok || !data?.ok) {
@@ -378,11 +394,45 @@ export default function AccountWorkspace() {
       }
       setProfile((prev) => (prev ? { ...prev, avatarUrl: null } : prev));
       window.dispatchEvent(new Event("onebox-profile-updated"));
-      setNotice({ type: "ok", text: "Profile photo removed." });
+      setNotice({
+        type: "ok",
+        text:
+          applyToAllLinked && Number(data.syncedCount || 0) > 1
+            ? `Profile photo removed across ${data.syncedCount} linked OneBox accounts.`
+            : "Profile photo removed.",
+      });
     } catch (err) {
       setNotice({
         type: "err",
         text: err instanceof Error ? err.message : "Failed to remove photo.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSyncProfileToAll = async () => {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/account/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ syncCurrentToAll: true }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to sync profile.");
+      }
+      window.dispatchEvent(new Event("onebox-profile-updated"));
+      setNotice({
+        type: "ok",
+        text: `Current profile synced to ${data.syncedCount || 1} linked OneBox account(s).`,
+      });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to sync profile.",
       });
     } finally {
       setSaving(false);
@@ -728,8 +778,12 @@ export default function AccountWorkspace() {
                         className="w-full h-full rounded-full object-cover bg-white"
                       />
                     ) : (
-                      <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-xl font-semibold">
-                        {(profile.displayName[0] || profile.email[0] || "O").toUpperCase()}
+                      <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-lg font-semibold">
+                        {(() => {
+                          const parts = (profile.displayName || "").trim().split(/\s+/).filter(Boolean);
+                          if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+                          return ((profile.displayName || profile.email).slice(0, 2) || "O").toUpperCase();
+                        })()}
                       </div>
                     )}
                   </div>
@@ -763,6 +817,32 @@ export default function AccountWorkspace() {
                       </button>
                     )}
                   </div>
+                </div>
+
+                {/* Unified OneBox Profile Sync */}
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#2a7de1]/6 border border-[#2a7de1]/20">
+                  <label className="inline-flex items-center gap-2.5 text-xs text-[#181c1a] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={applyToAllLinked}
+                      onChange={(e) => setApplyToAllLinked(e.target.checked)}
+                      className="w-4 h-4 rounded border-[#d0d5dd] text-[#2a7de1] focus:ring-[#2a7de1]"
+                    />
+                    <span>
+                      <span className="font-semibold">Apply to all linked OneBox accounts</span>
+                      <span className="block text-[11px] text-[#5a655e]">
+                        Syncs your OneBox photo &amp; display name across all added mail accounts in OneBox.
+                      </span>
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleSyncProfileToAll}
+                    className="px-3.5 py-1.5 rounded-full border border-[#2a7de1]/30 bg-white hover:bg-[#2a7de1]/10 disabled:opacity-50 text-[#2a7de1] text-xs font-medium cursor-pointer transition-colors"
+                  >
+                    Sync now
+                  </button>
                 </div>
 
                 <form onSubmit={handleSaveDisplayName} className="space-y-4">

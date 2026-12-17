@@ -23,6 +23,19 @@ import BrandLogo from "./ui/BrandLogo";
 import Tooltip from "./ui/Tooltip";
 import { hoverScaleProps, modalVariants, springTransition } from "../../lib/motion";
 
+function getAvatarInitials(displayName?: string | null, email?: string | null): string {
+  const name = (displayName || "").trim();
+  if (name) {
+    const parts = name.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return name.slice(0, 2).toUpperCase();
+  }
+  const local = (email || "").split("@")[0]?.trim() || "O";
+  return local.slice(0, 2).toUpperCase();
+}
+
 interface TopBarProps {
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
@@ -415,8 +428,8 @@ export default function TopBar({
                     className="w-7 h-7 rounded-full object-cover"
                   />
                 ) : (
-                  <span className="w-7 h-7 rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-xs font-semibold">
-                    {(loggedInEmail[0] || "O").toUpperCase()}
+                  <span className="w-7 h-7 rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-[11px] font-semibold tracking-tight">
+                    {getAvatarInitials(activeProfile?.displayName, loggedInEmail)}
                   </span>
                 )}
               </div>
@@ -478,8 +491,8 @@ export default function TopBar({
                             className="w-full h-full rounded-full object-cover bg-white"
                           />
                         ) : (
-                          <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-base font-semibold">
-                            {(loggedInEmail[0] || "O").toUpperCase()}
+                          <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-sm font-semibold">
+                            {getAvatarInitials(activeProfile?.displayName, loggedInEmail)}
                           </div>
                         )}
                       </div>
@@ -554,7 +567,7 @@ export default function TopBar({
                                 className="w-full h-full object-cover"
                               />
                             ) : (
-                              (acc.email[0] || "U").toUpperCase()
+                              getAvatarInitials(acc.displayName, acc.email)
                             )}
                           </div>
                           <div className="min-w-0">

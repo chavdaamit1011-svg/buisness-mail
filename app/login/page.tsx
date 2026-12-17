@@ -12,10 +12,24 @@ import { hoverScaleProps, pageVariants } from "../../lib/motion";
 export default function LoginPage() {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
+  type ProviderHint =
+    | "auto"
+    | "stalwart"
+    | "gmail-app"
+    | "yahoo-app"
+    | "zoho-app"
+    | "outlook-app"
+    | "custom-imap";
+
   const [step, setStep] = useState<"email" | "password">("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [providerHint, setProviderHint] = useState<ProviderHint>("auto");
+  const [customImapHost, setCustomImapHost] = useState("");
+  const [customImapPort, setCustomImapPort] = useState("993");
+  const [customSmtpHost, setCustomSmtpHost] = useState("");
+  const [customSmtpPort, setCustomSmtpPort] = useState("465");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -44,15 +58,46 @@ export default function LoginPage() {
     return () => clearTimeout(id);
   }, []);
 
-  const isGmailEmail =
-    email.trim().toLowerCase().endsWith("@gmail.com") ||
-    email.trim().toLowerCase().endsWith("@googlemail.com");
+  const normalizedEmail = email.trim().toLowerCase();
+  const detectedProvider: Exclude<ProviderHint, "auto"> = (() => {
+    if (normalizedEmail.endsWith("@gmail.com") || normalizedEmail.endsWith("@googlemail.com")) {
+      return "gmail-app";
+    }
+    if (
+      normalizedEmail.includes("@yahoo.") ||
+      normalizedEmail.endsWith("@ymail.com") ||
+      normalizedEmail.endsWith("@rocketmail.com")
+    ) {
+      return "yahoo-app";
+    }
+    if (
+      normalizedEmail.endsWith("@zoho.com") ||
+      normalizedEmail.endsWith("@zoho.in") ||
+      normalizedEmail.endsWith("@zohomail.com") ||
+      normalizedEmail.endsWith("@zohomail.in")
+    ) {
+      return "zoho-app";
+    }
+    if (
+      normalizedEmail.endsWith("@outlook.com") ||
+      normalizedEmail.endsWith("@hotmail.com") ||
+      normalizedEmail.endsWith("@live.com") ||
+      normalizedEmail.endsWith("@msn.com")
+    ) {
+      return "outlook-app";
+    }
+    return "stalwart";
+  })();
+
+  const effectiveProvider: Exclude<ProviderHint, "auto"> =
+    providerHint === "auto" ? detectedProvider : providerHint;
+  const isGmailEmail = effectiveProvider === "gmail-app";
 
   const handleNextStep = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = email.trim();
     if (!clean || !clean.includes("@")) {
-      setError("Please enter a valid OneBox business email address.");
+      setError("Please enter a valid email address.");
       return;
     }
     setError("");
@@ -65,6 +110,10 @@ export default function LoginPage() {
       setError("Please enter your password.");
       return;
     }
+    if (effectiveProvider === "custom-imap" && !customImapHost.trim()) {
+      setError("Please enter your IMAP server host (e.g. imap.zoho.in).");
+      return;
+    }
     setError("");
     setLoading(true);
     try {
@@ -74,6 +123,15 @@ export default function LoginPage() {
         body: JSON.stringify({
           email: email.trim(),
           password,
+          providerHint,
+          ...(effectiveProvider === "custom-imap"
+            ? {
+                customImapHost: customImapHost.trim(),
+                customImapPort: Number(customImapPort) || 993,
+                customSmtpHost: customSmtpHost.trim() || customImapHost.trim().replace(/^imap\./i, "smtp."),
+                customSmtpPort: Number(customSmtpPort) || 465,
+              }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -279,10 +337,52 @@ export default function LoginPage() {
                         aria-hidden="true"
                         className="sr-only"
                       />
+                      <div className="mb-3">
+                        <span className="block text-[11px] font-medium text-[#5a655e] mb-1.5">
+                          Mail Provider
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              { id: "auto", label: `Auto (${detectedProvider === "stalwart" ? "OneBox" : detectedProvider.replace("-app", "")})` },
+                              { id: "stalwart", label: "OneBox" },
+                              { id: "gmail-app", label: "Gmail" },
+                              { id: "zoho-app", label: "Zoho" },
+                              { id: "yahoo-app", label: "Yahoo" },
+                              { id: "outlook-app", label: "Outlook" },
+                              { id: "custom-imap", label: "Custom IMAP" },
+                            ] as { id: ProviderHint; label: string }[]
+                          ).map((item) => {
+                            const active = providerHint === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => setProviderHint(item.id)}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                                  active
+                                    ? "bg-[#2a7de1] text-white border-[#2a7de1]"
+                                    : "bg-white text-[#5a655e] border-[#e5e7e2] hover:border-[#2a7de1]/50"
+                                }`}
+                              >
+                                {item.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                       <label className="block text-xs font-medium text-[#2a7de1] mb-1.5">
-                        {isGmailEmail
+                        {effectiveProvider === "gmail-app"
                           ? "Enter your 16-character Google App Password"
-                          : "Enter your password"}
+                          : effectiveProvider === "yahoo-app"
+                            ? "Enter your Yahoo App Password"
+                            : effectiveProvider === "zoho-app"
+                              ? "Enter your Zoho Mail Password / App Password"
+                              : effectiveProvider === "outlook-app"
+                                ? "Enter your Outlook Password / App Password"
+                                : effectiveProvider === "custom-imap"
+                                  ? "Enter your Email / IMAP Password"
+                                  : "Enter your password"}
                       </label>
                       <input
                         type={showPassword ? "text" : "password"}
@@ -292,9 +392,65 @@ export default function LoginPage() {
                         autoFocus
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder={isGmailEmail ? "xxxx xxxx xxxx xxxx" : "••••••••"}
+                        placeholder={
+                          effectiveProvider === "gmail-app" || effectiveProvider === "yahoo-app"
+                            ? "xxxx xxxx xxxx xxxx"
+                            : "••••••••"
+                        }
                         className="w-full px-4 py-3 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:ring-2 focus:ring-[#2a7de1]/15 focus:outline-none text-[#181c1a]"
                       />
+                      {effectiveProvider === "custom-imap" && (
+                        <div className="mt-3 grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-medium text-[#5a655e] mb-1">
+                              IMAP Host
+                            </label>
+                            <input
+                              type="text"
+                              value={customImapHost}
+                              onChange={(e) => setCustomImapHost(e.target.value)}
+                              placeholder="imap.zoho.in"
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none text-[#181c1a]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-[#5a655e] mb-1">
+                              IMAP Port
+                            </label>
+                            <input
+                              type="number"
+                              value={customImapPort}
+                              onChange={(e) => setCustomImapPort(e.target.value)}
+                              placeholder="993"
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none text-[#181c1a]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-[#5a655e] mb-1">
+                              SMTP Host
+                            </label>
+                            <input
+                              type="text"
+                              value={customSmtpHost}
+                              onChange={(e) => setCustomSmtpHost(e.target.value)}
+                              placeholder="smtp.zoho.in"
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none text-[#181c1a]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-[#5a655e] mb-1">
+                              SMTP Port
+                            </label>
+                            <input
+                              type="number"
+                              value={customSmtpPort}
+                              onChange={(e) => setCustomSmtpPort(e.target.value)}
+                              placeholder="465"
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none text-[#181c1a]"
+                            />
+                          </div>
+                        </div>
+                      )}
                       {isGmailEmail && (
                         <div className="mt-2.5 p-3 rounded-xl bg-[#2a7de1]/8 border border-[#2a7de1]/20 text-[11px] text-[#181c1a] space-y-1">
                           <p className="font-semibold text-[#2a7de1]">
@@ -313,6 +469,46 @@ export default function LoginPage() {
                               Sign in with Google
                             </button>{" "}
                             directly.
+                          </p>
+                        </div>
+                      )}
+                      {effectiveProvider === "zoho-app" && (
+                        <div className="mt-2.5 p-3 rounded-xl bg-[#2a7de1]/8 border border-[#2a7de1]/20 text-[11px] text-[#181c1a] space-y-1">
+                          <p className="font-semibold text-[#2a7de1]">
+                            Connecting Zoho Mail (IMAP/SMTP)
+                          </p>
+                          <p className="text-[#5a655e]">
+                            Zoho Mail → Settings → Mail Accounts → Enable IMAP Access. If 2FA is enabled, generate an App Password in Zoho Accounts → Security (both .com &amp; .in regions supported).
+                          </p>
+                        </div>
+                      )}
+                      {effectiveProvider === "yahoo-app" && (
+                        <div className="mt-2.5 p-3 rounded-xl bg-[#2a7de1]/8 border border-[#2a7de1]/20 text-[11px] text-[#181c1a] space-y-1">
+                          <p className="font-semibold text-[#2a7de1]">
+                            Connecting Yahoo Mail via App Password
+                          </p>
+                          <p className="text-[#5a655e]">
+                            Yahoo Account Info → Account Security → Generate app password (choose &quot;Other App&quot;). Regular Yahoo password will not work over IMAP.
+                          </p>
+                        </div>
+                      )}
+                      {effectiveProvider === "outlook-app" && (
+                        <div className="mt-2.5 p-3 rounded-xl bg-[#2a7de1]/8 border border-[#2a7de1]/20 text-[11px] text-[#181c1a] space-y-1">
+                          <p className="font-semibold text-[#2a7de1]">
+                            Connecting Outlook / Hotmail / Live
+                          </p>
+                          <p className="text-[#5a655e]">
+                            Uses outlook.office365.com (IMAP 993 / SMTP 587). If 2-Step Verification is enabled, use a Microsoft App Password.
+                          </p>
+                        </div>
+                      )}
+                      {effectiveProvider === "custom-imap" && (
+                        <div className="mt-2.5 p-3 rounded-xl bg-[#2a7de1]/8 border border-[#2a7de1]/20 text-[11px] text-[#181c1a] space-y-1">
+                          <p className="font-semibold text-[#2a7de1]">
+                            Custom Domain IMAP / SMTP
+                          </p>
+                          <p className="text-[#5a655e]">
+                            Use this for custom domains hosted on Zoho, Google Workspace, Hostinger, cPanel, or any standard IMAP/SMTP provider.
                           </p>
                         </div>
                       )}

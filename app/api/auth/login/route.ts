@@ -5,6 +5,7 @@ import {
   encryptMailSecret,
   hashPassword,
   isAdminEmail,
+  type MailAccountProvider,
   readAccountTokensCookie,
   signAccountTokensCookie,
   signAuthToken,
@@ -20,7 +21,15 @@ import {
 
 export async function POST(req: NextRequest) {
   try {
-    const { email, password } = await req.json();
+    const {
+      email,
+      password,
+      providerHint,
+      customImapHost,
+      customImapPort,
+      customSmtpHost,
+      customSmtpPort,
+    } = await req.json();
     const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
     const ipAddress = getClientIp(req);
     const userAgent = req.headers.get("user-agent") || "unknown";
@@ -32,26 +41,103 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const isGmailDomain =
-      cleanEmail.endsWith("@gmail.com") || cleanEmail.endsWith("@googlemail.com");
+    const domainPart = cleanEmail.split("@")[1] || "";
+    const detectedProvider: MailAccountProvider =
+      providerHint && providerHint !== "auto"
+        ? (providerHint as MailAccountProvider)
+        : domainPart === "gmail.com" || domainPart === "googlemail.com"
+        ? "gmail-app"
+        : domainPart.startsWith("yahoo.") ||
+          domainPart === "ymail.com" ||
+          domainPart === "rocketmail.com"
+        ? "yahoo-app"
+        : domainPart.startsWith("zoho.") || domainPart.startsWith("zohomail.")
+        ? "zoho-app"
+        : domainPart.startsWith("outlook.") ||
+          domainPart.startsWith("hotmail.") ||
+          domainPart.startsWith("live.") ||
+          domainPart === "msn.com"
+        ? "outlook-app"
+        : "stalwart";
 
-    if (isGmailDomain) {
-      const appPassword = String(password).replace(/\s+/g, "");
-      const gmailVerified = await verifyImapCredentials({
-        host: "imap.gmail.com",
-        port: 993,
-        secure: true,
+    if (detectedProvider !== "stalwart") {
+      const cleanPass =
+        detectedProvider === "gmail-app"
+          ? String(password).replace(/\s+/g, "")
+          : String(password);
+
+      let imapHost = "";
+      let imapPort = 993;
+      let smtpHost = "";
+      let smtpPort = 465;
+
+      if (detectedProvider === "gmail-app") {
+        imapHost = "imap.gmail.com";
+        smtpHost = "smtp.gmail.com";
+      } else if (detectedProvider === "yahoo-app") {
+        imapHost = "imap.mail.yahoo.com";
+        smtpHost = "smtp.mail.yahoo.com";
+      } else if (detectedProvider === "zoho-app") {
+        const isIn = cleanEmail.endsWith(".in");
+        imapHost = isIn ? "imap.zoho.in" : "imap.zoho.com";
+        smtpHost = isIn ? "smtp.zoho.in" : "smtp.zoho.com";
+      } else if (detectedProvider === "outlook-app") {
+        imapHost = "outlook.office365.com";
+        smtpHost = "smtp.office365.com";
+        smtpPort = 587;
+      } else if (detectedProvider === "custom-imap") {
+        imapHost = String(customImapHost || "").trim();
+        imapPort = Number(customImapPort || 993);
+        smtpHost = String(customSmtpHost || imapHost).trim();
+        smtpPort = Number(customSmtpPort || 465);
+        if (!imapHost) {
+          return NextResponse.json(
+            { ok: false, error: "IMAP host is required for Custom IMAP login." },
+            { status: 400 }
+          );
+        }
+      }
+
+      let verified = await verifyImapCredentials({
+        host: imapHost,
+        port: imapPort,
+        secure: imapPort === 993,
         user: cleanEmail,
-        pass: appPassword,
+        pass: cleanPass,
       }).catch(() => false);
 
-      if (!gmailVerified) {
+      // Zoho region fallback (.in <-> .com)
+      if (!verified && detectedProvider === "zoho-app") {
+        const altImap = imapHost === "imap.zoho.in" ? "imap.zoho.com" : "imap.zoho.in";
+        const altSmtp = smtpHost === "smtp.zoho.in" ? "smtp.zoho.com" : "smtp.zoho.in";
+        verified = await verifyImapCredentials({
+          host: altImap,
+          port: 993,
+          secure: true,
+          user: cleanEmail,
+          pass: cleanPass,
+        }).catch(() => false);
+        if (verified) {
+          imapHost = altImap;
+          smtpHost = altSmtp;
+        }
+      }
+
+      if (!verified) {
+        const helpMap: Record<string, string> = {
+          "gmail-app":
+            "Gmail login failed. Enter a valid 16-character Google App Password or use Sign in with Google.",
+          "yahoo-app":
+            "Yahoo login failed. Generate a Yahoo App Password in Yahoo Account Security and use it here.",
+          "zoho-app":
+            "Zoho login failed. Enable IMAP access in Zoho Mail Settings and use an App-Specific Password if 2FA is enabled.",
+          "outlook-app":
+            "Outlook login failed. Note that Microsoft personal accounts may require an App Password with IMAP enabled.",
+          "custom-imap":
+            "Custom IMAP login failed. Verify your IMAP host, port, email, and password.",
+        };
         return NextResponse.json(
-          {
-            ok: false,
-            error:
-              "Gmail login failed. Enter a valid 16-character Google App Password (with 2-Step Verification enabled) or use Sign in with Google.",
-          },
+          { ok: false, error: helpMap[detectedProvider] || "Login failed." },
           { status: 401 }
         );
       }
@@ -62,7 +148,7 @@ export async function POST(req: NextRequest) {
           email: cleanEmail,
           ipAddress,
           userAgent,
-          provider: "gmail-app",
+          provider: detectedProvider,
           status: "success",
         }),
         upsertDeviceSession({
@@ -70,7 +156,7 @@ export async function POST(req: NextRequest) {
           email: cleanEmail,
           ipAddress,
           userAgent,
-          provider: "gmail-app",
+          provider: detectedProvider,
         }),
       ]);
 
@@ -79,8 +165,16 @@ export async function POST(req: NextRequest) {
         email: cleanEmail,
         role: "user",
         sid,
-        provider: "gmail-app",
-        encryptedPass: encryptMailSecret(appPassword),
+        provider: detectedProvider,
+        ...(detectedProvider === "zoho-app" || detectedProvider === "custom-imap"
+          ? {
+              customImapHost: imapHost,
+              customImapPort: imapPort,
+              customSmtpHost: smtpHost,
+              customSmtpPort: smtpPort,
+            }
+          : {}),
+        encryptedPass: encryptMailSecret(cleanPass),
       });
 
       const response = NextResponse.json({
@@ -90,7 +184,7 @@ export async function POST(req: NextRequest) {
           email: cleanEmail,
           displayName: cleanEmail.split("@")[0],
           role: "user",
-          provider: "gmail-app",
+          provider: detectedProvider,
         },
       });
 

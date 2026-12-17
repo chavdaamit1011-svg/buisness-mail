@@ -217,7 +217,16 @@ export interface ResolvedMailCreds {
 export async function resolveSessionMailCreds(
   session: Pick<
     SessionInfo,
-    "email" | "password" | "provider" | "refreshToken" | "accessToken" | "accessTokenExpiresAt"
+    | "email"
+    | "password"
+    | "provider"
+    | "refreshToken"
+    | "accessToken"
+    | "accessTokenExpiresAt"
+    | "customImapHost"
+    | "customImapPort"
+    | "customSmtpHost"
+    | "customSmtpPort"
   >
 ): Promise<ResolvedMailCreds> {
   const provider = session.provider || "stalwart";
@@ -233,6 +242,65 @@ export async function resolveSessionMailCreds(
       smtpHost: "smtp.gmail.com",
       smtpPort: 465,
       smtpSecure: true,
+    };
+  }
+
+  if (provider === "yahoo-app") {
+    return {
+      provider,
+      user: session.email,
+      pass: session.password,
+      imapHost: "imap.mail.yahoo.com",
+      imapPort: 993,
+      imapSecure: true,
+      smtpHost: "smtp.mail.yahoo.com",
+      smtpPort: 465,
+      smtpSecure: true,
+    };
+  }
+
+  if (provider === "zoho-app") {
+    const isIn = session.email.toLowerCase().endsWith(".in");
+    return {
+      provider,
+      user: session.email,
+      pass: session.password,
+      imapHost: session.customImapHost || (isIn ? "imap.zoho.in" : "imap.zoho.com"),
+      imapPort: session.customImapPort || 993,
+      imapSecure: true,
+      smtpHost: session.customSmtpHost || (isIn ? "smtp.zoho.in" : "smtp.zoho.com"),
+      smtpPort: session.customSmtpPort || 465,
+      smtpSecure: true,
+    };
+  }
+
+  if (provider === "outlook-app") {
+    return {
+      provider,
+      user: session.email,
+      pass: session.password,
+      imapHost: "outlook.office365.com",
+      imapPort: 993,
+      imapSecure: true,
+      smtpHost: "smtp.office365.com",
+      smtpPort: 587,
+      smtpSecure: false,
+    };
+  }
+
+  if (provider === "custom-imap") {
+    const imapPort = session.customImapPort || 993;
+    const smtpPort = session.customSmtpPort || 465;
+    return {
+      provider,
+      user: session.email,
+      pass: session.password,
+      imapHost: session.customImapHost,
+      imapPort,
+      imapSecure: imapPort === 993,
+      smtpHost: session.customSmtpHost || session.customImapHost,
+      smtpPort,
+      smtpSecure: smtpPort === 465,
     };
   }
 

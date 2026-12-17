@@ -6,7 +6,14 @@ import { NextRequest, NextResponse } from "next/server";
 const JWT_EXPIRES_IN = "7d";
 
 export type UserRole = "admin" | "owner" | "user";
-export type MailAccountProvider = "stalwart" | "gmail-app" | "gmail-oauth";
+export type MailAccountProvider =
+  | "stalwart"
+  | "gmail-app"
+  | "gmail-oauth"
+  | "yahoo-app"
+  | "zoho-app"
+  | "outlook-app"
+  | "custom-imap";
 
 export interface AuthTokenPayload {
   userId: number;
@@ -14,6 +21,10 @@ export interface AuthTokenPayload {
   role: UserRole;
   sid?: string;
   provider?: MailAccountProvider;
+  customImapHost?: string;
+  customImapPort?: number;
+  customSmtpHost?: string;
+  customSmtpPort?: number;
   encryptedPass?: string;
   encryptedRefreshToken?: string;
   encryptedAccessToken?: string;
@@ -146,6 +157,10 @@ export interface SessionInfo {
   role: UserRole;
   sid?: string;
   provider: MailAccountProvider;
+  customImapHost?: string;
+  customImapPort?: number;
+  customSmtpHost?: string;
+  customSmtpPort?: number;
   refreshToken?: string;
   accessToken?: string;
   accessTokenExpiresAt?: number;
@@ -181,6 +196,10 @@ export function getSessionFromRequest(
       role: effectiveRole,
       sid: decoded.sid,
       provider: decoded.provider || "stalwart",
+      customImapHost: decoded.customImapHost,
+      customImapPort: decoded.customImapPort,
+      customSmtpHost: decoded.customSmtpHost,
+      customSmtpPort: decoded.customSmtpPort,
       refreshToken,
       accessToken,
       accessTokenExpiresAt: decoded.accessTokenExpiresAt,

@@ -71,14 +71,14 @@ export async function GET(req: NextRequest) {
           );
           const validSet = new Set(validRes.rows.map((r) => r.email));
           for (const em of candidateEmails) {
-            let isGmail = false;
+            let isExternal = false;
             try {
               const dec = verifyAuthToken(tokens[em]);
-              isGmail = dec.provider === "gmail-app" || dec.provider === "gmail-oauth";
+              isExternal = Boolean(dec.provider && dec.provider !== "stalwart");
             } catch {
-              isGmail = false;
+              isExternal = false;
             }
-            if (!isGmail && !validSet.has(em)) {
+            if (!isExternal && !validSet.has(em)) {
               delete tokens[em];
             } else if (!validNextEmail) {
               validNextEmail = em;

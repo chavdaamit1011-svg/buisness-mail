@@ -819,13 +819,15 @@ export async function connectWhatsApp(
     throw new Error("Enter a valid phone number with country code (e.g. 919876543210).");
   }
 
-  if ((cleanPhone || forceReconnect) && st.socket && st.status !== "connected") {
-    try {
-      st.socket.end(undefined);
-    } catch {
-      // ignore
+  if ((cleanPhone || forceReconnect) && st.status !== "connected") {
+    if (st.socket) {
+      try {
+        st.socket.end(undefined);
+      } catch {
+        // ignore
+      }
+      st.socket = null;
     }
-    st.socket = null;
     st.status = "disconnected";
     st.isConnecting = false;
   }
@@ -868,7 +870,12 @@ export async function connectWhatsApp(
     const authRes = await useMultiFileAuthState(authDir);
     state = authRes.state;
     saveCreds = authRes.saveCreds;
-    const { version } = await fetchLatestBaileysVersion().catch(() => ({
+    const { version } = await Promise.race([
+      fetchLatestBaileysVersion(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("WA version timeout")), 3000)
+      ),
+    ]).catch(() => ({
       version: [2, 3000, 1015901307] as [number, number, number],
     }));
 

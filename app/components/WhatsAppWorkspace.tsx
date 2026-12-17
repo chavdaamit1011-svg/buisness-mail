@@ -600,7 +600,7 @@ export default function WhatsAppWorkspace() {
 
                 <button
                   type="button"
-                  onClick={() => void triggerConnect()}
+                  onClick={() => void triggerConnect(true)}
                   className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#128C7E] hover:bg-[#0e7266] text-white text-xs font-medium cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />

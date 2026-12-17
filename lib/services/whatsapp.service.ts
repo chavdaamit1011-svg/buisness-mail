@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import pino from "pino";
 import QRCode from "qrcode";
 import makeWASocket, {
@@ -29,6 +30,7 @@ export interface WaChatItem {
 export interface WaMessageItem {
   id: string;
   jid: string;
+  senderJid?: string;
   fromMe: boolean;
   senderName: string;
   text: string;
@@ -63,6 +65,16 @@ interface WaClientState {
   mediaCache: Map<string, { buffer: Buffer; mimeType: string; fileName: string }>;
 }
 
+export interface WaProfileSummary {
+  id: string;
+  label: string;
+  phoneNumber: string | null;
+  pushName: string | null;
+  myAvatarUrl: string | null;
+  status: WaClientState["status"];
+  everConnected: boolean;
+}
+
 const globalForWa = globalThis as unknown as {
   __oneboxWaClients?: Map<string, WaClientState>;
 };
@@ -89,6 +101,79 @@ function getAuthDir(userEmail: string): string {
   }
   fs.mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+function getProfileRegistryPath(ownerEmail: string): string {
+  const baseDir =
+    process.env.WA_AUTH_DIR || path.join(os.homedir(), ".onebox-wa-auth");
+  fs.mkdirSync(baseDir, { recursive: true });
+  return path.join(baseDir, `${getSafeUserKey(ownerEmail)}.profiles.json`);
+}
+
+function readProfileRegistry(ownerEmail: string): Array<{ id: string; label: string }> {
+  try {
+    const raw = JSON.parse(fs.readFileSync(getProfileRegistryPath(ownerEmail), "utf8")) as unknown;
+    if (Array.isArray(raw)) {
+      return raw.filter(
+        (item): item is { id: string; label: string } =>
+          Boolean(item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string")
+      );
+    }
+  } catch {
+    // A missing registry is normal for existing single-profile installations.
+  }
+  return [];
+}
+
+function writeProfileRegistry(ownerEmail: string, profiles: Array<{ id: string; label: string }>) {
+  try {
+    fs.writeFileSync(getProfileRegistryPath(ownerEmail), JSON.stringify(profiles), "utf8");
+  } catch {
+    // Profile state remains usable in memory if persistence is unavailable.
+  }
+}
+
+function getProfileKey(ownerEmail: string, profileId = "default"): string {
+  return profileId === "default" ? ownerEmail : `${ownerEmail}::${profileId}`;
+}
+
+export function listWhatsAppProfiles(
+  ownerEmail: string,
+  activeDefaultKey = ownerEmail
+): WaProfileSummary[] {
+  const registry = readProfileRegistry(ownerEmail);
+  const profiles = [{ id: "default", label: "WhatsApp 1" }, ...registry.filter((p) => p.id !== "default")];
+  return profiles.map((profile) => {
+    const profileKey = profile.id === "default"
+      ? activeDefaultKey
+      : getProfileKey(ownerEmail, profile.id);
+    const st = getOrCreateState(profileKey);
+    return {
+      id: profile.id,
+      label: st.pushName || st.phoneNumber || profile.label,
+      phoneNumber: st.phoneNumber,
+      pushName: st.pushName,
+      myAvatarUrl: st.myAvatarUrl,
+      status: st.status,
+      everConnected: Boolean(st.everConnected),
+    };
+  });
+}
+
+export function createWhatsAppProfile(ownerEmail: string): WaProfileSummary {
+  const registry = readProfileRegistry(ownerEmail);
+  const profile = { id: `profile-${randomUUID()}`, label: `WhatsApp ${registry.length + 2}` };
+  registry.push(profile);
+  writeProfileRegistry(ownerEmail, registry);
+  const st = getOrCreateState(getProfileKey(ownerEmail, profile.id));
+  return {
+    ...profile,
+    phoneNumber: st.phoneNumber,
+    pushName: st.pushName,
+    myAvatarUrl: st.myAvatarUrl,
+    status: st.status,
+    everConnected: Boolean(st.everConnected),
+  };
 }
 
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -214,6 +299,30 @@ function formatPhoneFromJid(jid: string, lidToPn?: Map<string, string>): string 
     return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
   }
   return digits ? `+${digits}` : jid;
+}
+
+function isSyntheticGroupName(value?: string | null): boolean {
+  return Boolean(value && /^\d{8,}-\d{5,}$/.test(value.replace("@g.us", "")));
+}
+
+function resolveSenderName(
+  st: WaClientState,
+  senderJid: string | undefined,
+  pushName?: string | null
+): string {
+  if (senderJid?.endsWith("@g.us")) {
+    return pushName && !isSyntheticGroupName(pushName) ? pushName : "WhatsApp User";
+  }
+  if (!senderJid) return pushName && !isSyntheticGroupName(pushName) ? pushName : "WhatsApp User";
+  const phoneJid = senderJid.endsWith("@lid")
+    ? st.lidToPn.get(senderJid)
+    : senderJid;
+  return (
+    st.contacts.get(senderJid) ||
+    (phoneJid ? st.contacts.get(phoneJid) : undefined) ||
+    pushName ||
+    formatPhoneFromJid(senderJid, st.lidToPn)
+  );
 }
 
 function unwrapInnerMessage(m: WAMessage["message"]): WAMessage["message"] {
@@ -414,6 +523,12 @@ function recordIncomingMessage(
   if (jid.endsWith("@lid") && senderPn && senderPn.endsWith("@s.whatsapp.net")) {
     st.lidToPn.set(jid, senderPn);
   }
+  const participant = (msg.key as { participant?: string } | undefined)?.participant;
+  const senderJid = participant ||
+    (senderPn && (senderPn.endsWith("@s.whatsapp.net") || senderPn.endsWith("@lid"))
+      ? senderPn
+      : undefined) ||
+    (msg.key?.fromMe && st.phoneNumber ? `${st.phoneNumber}@s.whatsapp.net` : jid.endsWith("@g.us") ? undefined : jid);
 
   const embeddedReactions = Array.isArray(msg.reactions)
     ? Array.from(
@@ -442,8 +557,9 @@ function recordIncomingMessage(
   const item: WaMessageItem = {
     id,
     jid,
+    senderJid,
     fromMe: Boolean(msg.key?.fromMe),
-    senderName: msg.pushName || jid.split("@")[0],
+    senderName: resolveSenderName(st, senderJid, msg.pushName),
     text: parsed.text,
     timestamp: tsMs,
     status: typeof msg.status === "number" ? msg.status : msg.key?.fromMe ? 1 : undefined,
@@ -944,7 +1060,18 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
     lastError: st.lastError,
     totalUnread,
     chats,
-    messages: jid ? st.messages.get(jid) || [] : undefined,
+    messages: jid
+      ? (st.messages.get(jid) || []).map((message) => ({
+          ...message,
+          senderName: message.fromMe
+            ? "You"
+            : resolveSenderName(
+                st,
+                message.senderJid,
+                isSyntheticGroupName(message.senderName) ? undefined : message.senderName
+              ),
+        }))
+      : undefined,
   };
 }
 

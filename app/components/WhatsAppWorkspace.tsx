@@ -6,11 +6,11 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  ChevronDown,
   Download,
   FileText,
   Forward,
   Image as ImageIcon,
-  LogOut,
   Paperclip,
   Pin,
   QrCode,
@@ -39,6 +39,7 @@ interface WaChatItem {
 interface WaMessageItem {
   id: string;
   jid: string;
+  senderJid?: string;
   fromMe: boolean;
   senderName: string;
   text: string;
@@ -53,7 +54,20 @@ interface WaMessageItem {
   quotedText?: string;
 }
 
+interface WaProfile {
+  id: string;
+  label: string;
+  phoneNumber: string | null;
+  pushName: string | null;
+  myAvatarUrl: string | null;
+  status: "disconnected" | "connecting" | "qr" | "connected";
+  everConnected: boolean;
+}
+
 export default function WhatsAppWorkspace() {
+  const [profileId, setProfileId] = useState("default");
+  const [profiles, setProfiles] = useState<WaProfile[]>([]);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [status, setStatus] = useState<
     "disconnected" | "connecting" | "qr" | "connected"
   >("disconnected");
@@ -62,9 +76,6 @@ export default function WhatsAppWorkspace() {
   const [linkMode, setLinkMode] = useState<"qr" | "code">("qr");
   const [pairingPhone, setPairingPhone] = useState("");
   const [requestingCode, setRequestingCode] = useState(false);
-  const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
-  const [pushName, setPushName] = useState<string | null>(null);
-  const [myAvatarUrl, setMyAvatarUrl] = useState<string | null>(null);
   const [everConnected, setEverConnected] = useState(false);
   const [chats, setChats] = useState<WaChatItem[]>([]);
   const [activeJid, setActiveJid] = useState<string | null>(null);
@@ -85,19 +96,21 @@ export default function WhatsAppWorkspace() {
   const [dragOver, setDragOver] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const autoConnectCalledRef = useRef(false);
   const stateRequestRef = useRef<AbortController | null>(null);
   const stateRequestIdRef = useRef(0);
 
-  const fetchState = useCallback(async (targetJid?: string | null) => {
+  const fetchState = useCallback(async (targetJid?: string | null, requestedProfile = profileId) => {
     const requestId = ++stateRequestIdRef.current;
     stateRequestRef.current?.abort();
     const controller = new AbortController();
     stateRequestRef.current = controller;
-    const qs = targetJid ? `?jid=${encodeURIComponent(targetJid)}` : "";
+    const params = new URLSearchParams({ profileId: requestedProfile });
+    if (targetJid) params.set("jid", targetJid);
     try {
-      const res = await fetch(`/api/whatsapp${qs}`, {
+      const res = await fetch(`/api/whatsapp?${params.toString()}`, {
         cache: "no-store",
         signal: controller.signal,
       });
@@ -110,10 +123,8 @@ export default function WhatsAppWorkspace() {
       setQrDataUrl(data.qrDataUrl || null);
       if (data.pairingCode) setPairingCode(data.pairingCode);
       if (data.lastError) setError(data.lastError);
-      setPhoneNumber(data.phoneNumber || null);
-      setPushName(data.pushName || null);
-      setMyAvatarUrl(data.myAvatarUrl || null);
       setEverConnected(Boolean(data.everConnected));
+      if (Array.isArray(data.profiles)) setProfiles(data.profiles);
       if (Array.isArray(data.chats)) setChats(data.chats);
       if (targetJid && Array.isArray(data.messages)) setMessages(data.messages);
       return data.status as string;
@@ -121,7 +132,7 @@ export default function WhatsAppWorkspace() {
       if (err instanceof DOMException && err.name === "AbortError") return;
       throw err;
     }
-  }, []);
+  }, [profileId]);
 
   useEffect(() => () => stateRequestRef.current?.abort(), []);
 
@@ -130,7 +141,7 @@ export default function WhatsAppWorkspace() {
     const res = await fetch("/api/whatsapp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "connect", force }),
+      body: JSON.stringify({ action: "connect", force, profileId }),
     });
     const data = await res.json().catch(() => null);
     if (data?.ok) {
@@ -139,7 +150,65 @@ export default function WhatsAppWorkspace() {
     } else if (data?.error) {
       setError(data.error);
     }
+  }, [profileId]);
+
+  const addWhatsAppProfile = useCallback(async () => {
+    setError("");
+    const res = await fetch("/api/whatsapp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "create_profile" }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok || !data.profile?.id) {
+      setError(data?.error || "Could not create WhatsApp profile");
+      return;
+    }
+    setProfiles(Array.isArray(data.profiles) ? data.profiles : []);
+    setProfileId(data.profile.id);
+    setStatus("disconnected");
+    setQrDataUrl(null);
+    setPairingCode(null);
+    setActiveJid(null);
+    setMessages([]);
+    setChats([]);
+    setProfileMenuOpen(false);
+    const connectRes = await fetch("/api/whatsapp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "connect", profileId: data.profile.id }),
+    });
+    const connectData = await connectRes.json().catch(() => null);
+    if (connectData?.error) setError(connectData.error);
   }, []);
+
+  const switchWhatsAppProfile = useCallback((nextProfile: string) => {
+    setProfileId(nextProfile);
+    setStatus("disconnected");
+    setQrDataUrl(null);
+    setPairingCode(null);
+    setActiveJid(null);
+    setMessages([]);
+    setChats([]);
+    setError("");
+    setProfileMenuOpen(false);
+    void fetch("/api/whatsapp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "connect", profileId: nextProfile }),
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const close = (event: MouseEvent) => {
+      if (!profileMenuRef.current?.contains(event.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [profileMenuOpen]);
 
   useEffect(() => {
     const t = setTimeout(async () => {
@@ -208,6 +277,11 @@ export default function WhatsAppWorkspace() {
     [chats, activeJid]
   );
 
+  const activeProfile = useMemo(
+    () => profiles.find((profile) => profile.id === profileId) || null,
+    [profiles, profileId]
+  );
+
   const handleSendText = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!activeJid || !messageText.trim() || sending) return;
@@ -219,6 +293,7 @@ export default function WhatsAppWorkspace() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "send_text",
+          profileId,
           jid: activeJid,
           text: messageText.trim(),
           quotedId: replyingTo?.id,
@@ -258,6 +333,7 @@ export default function WhatsAppWorkspace() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "send_media",
+          profileId,
           jid: activeJid,
           base64,
           mimeType: file.type || "application/octet-stream",
@@ -287,6 +363,7 @@ export default function WhatsAppWorkspace() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "forward",
+        profileId,
         fromJid: activeJid,
         messageId: forwardingMsg.id,
         toJid,
@@ -313,53 +390,77 @@ export default function WhatsAppWorkspace() {
             <span className="inline-flex shrink-0 items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-[#25D366]/15 text-[#128C7E]">
               WhatsApp
             </span>
-            {(status === "connected" ||
-              (status === "connecting" && (chats.length > 0 || everConnected))) && (
-              <div className="hidden sm:inline-flex items-center gap-2 text-xs text-[#5a655e]">
-                {myAvatarUrl && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={myAvatarUrl}
-                    alt="Profile"
-                    className="w-6 h-6 rounded-full object-cover border border-[#e5e7e2]"
-                  />
-                )}
-                <span>{pushName || phoneNumber || "Connected"}</span>
-                {status === "connecting" && (
-                  <button
-                    type="button"
-                    onClick={() => void triggerConnect(true)}
-                    className="text-[10px] text-amber-600 hover:underline cursor-pointer"
-                  >
-                    (Reconnecting... Click to retry)
-                  </button>
-                )}
-              </div>
-            )}
           </div>
         </div>
 
         <div className="basis-full sm:basis-auto flex items-center justify-end gap-1.5 sm:gap-2">
-          {status === "connected" && (
+          <div ref={profileMenuRef} className="relative">
             <button
               type="button"
-              onClick={async () => {
-                await fetch("/api/whatsapp", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ action: "logout" }),
-                });
-                setActiveJid(null);
-                setMessages([]);
-                setChats([]);
-                void fetchState();
-              }}
-              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[11px] sm:text-xs font-medium cursor-pointer whitespace-nowrap"
+              aria-haspopup="menu"
+              aria-expanded={profileMenuOpen}
+              onClick={() => setProfileMenuOpen((open) => !open)}
+              className="inline-flex max-w-[170px] items-center gap-1.5 rounded-full border border-[#e5e7e2] bg-white px-3 py-1.5 text-[11px] text-[#181c1a] shadow-xs sm:text-xs"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline sm:inline">Unlink WhatsApp</span>
+              {activeProfile?.myAvatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={activeProfile.myAvatarUrl} alt="" className="h-5 w-5 shrink-0 rounded-full object-cover" />
+              ) : (
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#128C7E] text-[9px] font-semibold text-white">
+                  {(activeProfile?.label || "WhatsApp 1").slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="truncate">{activeProfile?.label || "WhatsApp 1"}</span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#5a655e]" />
             </button>
-          )}
+            <div
+              className={`absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-1.5rem))] origin-top-right overflow-hidden rounded-2xl border border-[#e5e7e2] bg-white p-2 shadow-xl transition duration-150 ease-out will-change-transform ${
+                profileMenuOpen
+                  ? "visible translate-y-0 scale-100 opacity-100"
+                  : "invisible -translate-y-1 scale-95 opacity-0 pointer-events-none"
+              }`}
+              aria-hidden={!profileMenuOpen}
+            >
+                <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#5a655e]">
+                  WhatsApp profiles
+                </div>
+                <div className="max-h-64 overflow-y-auto">
+                  {(profiles.length ? profiles : [{ id: "default", label: "WhatsApp 1", phoneNumber: null, pushName: null, myAvatarUrl: null, status: "disconnected" as const, everConnected: false }]).map((profile) => (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => switchWhatsAppProfile(profile.id)}
+                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors ${profile.id === profileId ? "bg-[#25D366]/10" : "hover:bg-[#f8f8f6]"}`}
+                    >
+                      {profile.myAvatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={profile.myAvatarUrl} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                      ) : (
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#128C7E] text-xs font-semibold text-white">
+                          {(profile.label || "W").slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-semibold text-[#181c1a]">{profile.label}</span>
+                        <span className="block truncate text-[10px] text-[#5a655e]">
+                          {profile.phoneNumber ? `+${profile.phoneNumber}` : profile.status === "connected" ? "Connected" : "Not linked"}
+                        </span>
+                      </span>
+                      {profile.id === profileId && <span className="text-xs font-semibold text-[#128C7E]">✓</span>}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void addWhatsAppProfile()}
+                  className="mt-2 flex w-full items-center gap-2 border-t border-[#f2f3ef] px-3 pt-3 text-left text-xs font-medium text-[#128C7E] hover:text-[#0e7266]"
+                >
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#25D366]/15 text-base">+</span>
+                  Add another profile
+                </button>
+            </div>
+          </div>
           <Link
             href="/inbox"
             className="inline-flex items-center gap-1 px-3 sm:px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-[11px] sm:text-xs font-medium whitespace-nowrap"
@@ -474,6 +575,7 @@ export default function WhatsAppWorkspace() {
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
                           action: "request_pairing_code",
+                          profileId,
                           phone: pairingPhone.trim(),
                         }),
                       });
@@ -604,7 +706,7 @@ export default function WhatsAppWorkspace() {
                       await fetch("/api/whatsapp", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ action: "logout" }),
+                        body: JSON.stringify({ action: "logout", profileId }),
                       });
                       setActiveJid(null);
                       setMessages([]);
@@ -622,6 +724,7 @@ export default function WhatsAppWorkspace() {
                   return (
                     <div
                       key={chat.jid}
+                      style={{ contentVisibility: "auto", containIntrinsicSize: "72px" }}
                       onClick={() => {
                         setActiveJid(chat.jid);
                         setReplyingTo(null);
@@ -678,6 +781,7 @@ export default function WhatsAppWorkspace() {
                                   headers: { "Content-Type": "application/json" },
                                   body: JSON.stringify({
                                     action: "archive_chat",
+                                    profileId,
                                     jid: chat.jid,
                                     archive: !chat.isArchived,
                                   }),
@@ -702,6 +806,7 @@ export default function WhatsAppWorkspace() {
                                   headers: { "Content-Type": "application/json" },
                                   body: JSON.stringify({
                                     action: "pin_chat",
+                                    profileId,
                                     jid: chat.jid,
                                     pin: !chat.isPinned,
                                   }),
@@ -801,7 +906,7 @@ export default function WhatsAppWorkspace() {
                 <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#efeae2]">
                   {messages.map((msg) => {
                     const mediaUrl = msg.hasMedia
-                      ? `/api/whatsapp?downloadJid=${encodeURIComponent(
+                      ? `/api/whatsapp?profileId=${encodeURIComponent(profileId)}&downloadJid=${encodeURIComponent(
                           msg.jid
                         )}&messageId=${encodeURIComponent(msg.id)}`
                       : null;
@@ -828,6 +933,11 @@ export default function WhatsAppWorkspace() {
                               : "bg-white text-[#181c1a] border border-[#e5e7e2]"
                           }`}
                         >
+                          {activeChat.isGroup && !msg.fromMe && (
+                            <p className="mb-1 text-[11px] font-semibold text-[#128C7E]">
+                              {msg.senderName || "WhatsApp User"}
+                            </p>
+                          )}
                           {msg.quotedText && (
                             <div className="mb-1.5 px-2.5 py-1 rounded-lg bg-black/5 border-l-2 border-[#128C7E] text-[11px] text-[#5a655e] truncate">
                               {msg.quotedText}
@@ -1071,6 +1181,7 @@ export default function WhatsAppWorkspace() {
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                       action: "react",
+                      profileId,
                       jid: target.jid,
                       messageId: target.id,
                       emoji,

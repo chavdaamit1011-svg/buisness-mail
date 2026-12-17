@@ -322,9 +322,25 @@ export default function WhatsAppWorkspace() {
 
   const handleSendText = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!activeJid || !messageText.trim() || sending) return;
-    setSending(true);
+    const trimmed = messageText.trim();
+    if (!activeJid || !trimmed) return;
+    const targetJid = activeJid;
+    const quoted = replyingTo;
+    const tempId = `temp-${Date.now()}`;
+    const optimisticMsg: WaMessageItem = {
+      id: tempId,
+      jid: targetJid,
+      fromMe: true,
+      senderName: "You",
+      text: trimmed,
+      timestamp: Date.now(),
+      status: 0,
+      quotedText: quoted?.text,
+    };
+    setMessageText("");
+    setReplyingTo(null);
     setError("");
+    setMessages((prev) => [...prev, optimisticMsg]);
     try {
       const res = await fetch("/api/whatsapp", {
         method: "POST",
@@ -332,23 +348,21 @@ export default function WhatsAppWorkspace() {
         body: JSON.stringify({
           action: "send_text",
           profileId,
-          jid: activeJid,
-          text: messageText.trim(),
-          quotedId: replyingTo?.id,
+          jid: targetJid,
+          text: trimmed,
+          quotedId: quoted?.id,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || "Failed to send message");
       }
-      setMessageText("");
-      setReplyingTo(null);
       if (Array.isArray(data.messages)) setMessages(data.messages);
       if (Array.isArray(data.chats)) setChats(data.chats);
     } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setMessageText(trimmed);
       setError(err instanceof Error ? err.message : "Failed to send");
-    } finally {
-      setSending(false);
     }
   };
 

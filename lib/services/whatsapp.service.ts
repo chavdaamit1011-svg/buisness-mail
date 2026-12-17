@@ -1426,14 +1426,14 @@ async function ensureConnectedSocket(userEmail: string): Promise<{
   if (!hasSavedWhatsAppSession(userEmail)) {
     throw new Error("WhatsApp is not linked. Please scan QR or enter pairing code.");
   }
-  if (!st.isConnecting) {
+  if (!st.isConnecting && st.status !== "connecting") {
     await connectWhatsApp(userEmail, undefined, Boolean(st.socket));
   }
-  for (let i = 0; i < 25; i++) {
+  for (let i = 0; i < 40; i++) {
     if (st.socket && st.status === "connected") {
       return { st, sock: st.socket };
     }
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(
     st.lastError || "WhatsApp is reconnecting. Please click 'Click to retry' at top and try again."

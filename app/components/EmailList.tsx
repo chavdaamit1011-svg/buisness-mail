@@ -12,9 +12,8 @@ import {
   Star,
   Paperclip,
   Inbox,
-  Briefcase,
-  IndianRupee,
-  ShieldAlert,
+  Users,
+  Bell,
   Columns2,
   Rows3,
   Pencil,
@@ -59,6 +58,7 @@ function renderSnippetLinks(snippet: string) {
 
 interface EmailListProps {
   emails: EmailMessage[];
+  allInboxEmails?: EmailMessage[];
   labels: BusinessLabel[];
   activeFolder: FolderId;
   activeCategory: CategoryTab;
@@ -105,13 +105,14 @@ const CATEGORY_TABS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: "primary", label: "Primary", icon: Inbox },
-  { id: "clients", label: "Clients", icon: Briefcase },
-  { id: "finance", label: "Finance", icon: IndianRupee },
-  { id: "system", label: "System", icon: ShieldAlert },
+  { id: "promotions", label: "Promotions", icon: Tag },
+  { id: "social", label: "Social", icon: Users },
+  { id: "updates", label: "Updates", icon: Bell },
 ];
 
 export default function EmailList({
   emails,
+  allInboxEmails,
   labels,
   activeFolder,
   activeCategory,
@@ -476,18 +477,21 @@ export default function EmailList({
         </div>
       </div>
 
-      {/* Spatial Segmented Category Pills (Inbox only) */}
-      {activeFolder === "inbox" && (
+      {/* Gmail-Style 4 Category Tabs (Inbox & All Inboxes) */}
+      {(activeFolder === "inbox" || activeFolder === "all-inboxes") && (
         <div className="px-3.5 pt-3 pb-2 shrink-0">
           <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#f2f3ef]/85 border border-[#e5e7e2]/70">
             {CATEGORY_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeCategory === tab.id;
+              const tabUnread = (allInboxEmails || []).filter(
+                (m) => m.category === tab.id && !m.isRead
+              ).length;
               return (
                 <button
                   key={tab.id}
                   onClick={() => onSelectCategory(tab.id)}
-                  className={`relative flex items-center justify-center sm:justify-start gap-2 px-3.5 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer truncate ${
+                  className={`relative flex items-center justify-center sm:justify-start gap-2 px-2.5 sm:px-3.5 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer truncate ${
                     active
                       ? "text-[#2a7de1] font-semibold"
                       : "text-[#5a655e] hover:text-[#181c1a]"
@@ -504,6 +508,17 @@ export default function EmailList({
                   <span className="relative z-10 truncate hidden sm:inline">
                     {tab.label}
                   </span>
+                  {tabUnread > 0 && (
+                    <span
+                      className={`relative z-10 ml-auto px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none ${
+                        active
+                          ? "bg-[#2a7de1]/12 text-[#2a7de1]"
+                          : "bg-[#046638]/10 text-[#046638]"
+                      }`}
+                    >
+                      {tabUnread > 99 ? "99+" : tabUnread}
+                    </span>
+                  )}
                 </button>
               );
             })}

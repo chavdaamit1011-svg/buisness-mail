@@ -12,7 +12,7 @@ export type FolderId =
   | "spam"
   | "trash";
 
-export type CategoryTab = "primary" | "clients" | "finance" | "system";
+export type CategoryTab = "primary" | "promotions" | "social" | "updates";
 
 export interface BusinessLabel {
   id: string;

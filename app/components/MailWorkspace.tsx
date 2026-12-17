@@ -79,6 +79,53 @@ function normalizeThreadSubject(subject: string): string {
   );
 }
 
+function classifyEmailCategory(m: {
+  from?: string;
+  fromName?: string;
+  subject?: string;
+  snippet?: string;
+  body?: string;
+  unsubscribeUrl?: string;
+}): CategoryTab {
+  const sender = `${m.fromName || ""} ${m.from || ""}`.toLowerCase();
+  const subject = (m.subject || "").toLowerCase();
+  const content = `${subject} ${m.snippet || ""} ${(m.body || "").slice(0, 800)}`.toLowerCase();
+
+  // 1. Social networks & community notifications
+  const socialSenders =
+    /(facebook|instagram|linkedin|twitter|x\.com|youtube|pinterest|snapchat|reddit|discord|quora|medium\.com|tiktok|threads\.net|meetup|github\.com)/i;
+  const socialKeywords =
+    /(sent you a message|friend request|tagged you|new follower|liked your|commented on|connection request|mentioned you|invited you to connect|subscribed to your channel)/i;
+  if (socialSenders.test(sender) || socialKeywords.test(content)) {
+    return "social";
+  }
+
+  // 2. Updates: OTPs, security alerts, invoices, receipts, shipping, bank alerts, bounces
+  const updatesSenders =
+    /(mailer-daemon|postmaster|security@|verify@|otp@|billing@|invoice@|receipts@|alerts@|notifications@|hdfc|icici|sbi|axis|kotak|razorpay|stripe|paypal|paytm|phonepe|irctc|aws\.amazon|accounts\.google|accountprotection\.microsoft)/i;
+  const updatesKeywords =
+    /(\botp\b|one-time password|verification code|verify your|security alert|new sign-in|login alert|password reset|reset your password|invoice|receipt|payment received|debited|credited|transaction alert|bank statement|order confirmed|has shipped|out for delivery|delivered|tracking number|flight|booking confirmed|delivery status notification|undelivered mail|mail delivery subsystem)/i;
+  if (updatesSenders.test(sender) || updatesKeywords.test(content)) {
+    return "updates";
+  }
+
+  // 3. Promotions: Deals, marketing, newsletters, coupons, shopping offers
+  const promoSenders =
+    /(newsletter@|marketing@|promo@|promotions@|offers@|deals@|sales@|campaigns@|digest@|store@|shop@|zomato|swiggy|amazon\.|flipkart|myntra|nykaa|ajio|meesho|makemytrip|goibibo|bookmyshow|substack|mailchimp)/i;
+  const promoKeywords =
+    /(%\s*off|flat\s+\d+|discount|coupon|promo code|limited time|special offer|exclusive deal|flash sale|mega sale|shop now|buy now|order now|cashback|gift card|free trial|upgrade today|webinar|unsubscribe|opt out|manage preferences|view in browser)/i;
+  if (
+    promoSenders.test(sender) ||
+    promoKeywords.test(content) ||
+    Boolean(m.unsubscribeUrl)
+  ) {
+    return "promotions";
+  }
+
+  // 4. Primary: Direct personal & business emails
+  return "primary";
+}
+
 function mapImapMessages(
   messages: ImapApiMessage[],
   folder: FolderId
@@ -124,7 +171,13 @@ function mapImapMessages(
         : "",
       dateMs: Number.isNaN(parsedTime) ? 0 : parsedTime,
       folder: mappedFolder,
-      category: "primary",
+      category: classifyEmailCategory({
+        from: m.from,
+        fromName: m.fromName,
+        subject: m.subject,
+        snippet: m.snippet,
+        body: m.body,
+      }),
       isRead: m.seen,
       isStarred: folder === "starred" ? true : m.flagged,
       isImportant: false,
@@ -1167,6 +1220,7 @@ export default function MailWorkspace({
         if (effectiveFolder === "trash" || effectiveFolder === "spam") return false;
       } else if (activeFolder === "all-inboxes") {
         if (effectiveFolder !== "all-inboxes" && effectiveFolder !== "archive") return false;
+        if (!rawQ && m.category !== activeCategory) return false;
       } else {
         if (effectiveFolder !== activeFolder) return false;
         if (activeFolder === "inbox" && !rawQ && m.category !== activeCategory) {
@@ -2296,6 +2350,11 @@ export default function MailWorkspace({
             >
               <EmailList
                 emails={filteredEmails}
+                allInboxEmails={emails.filter((m) =>
+                  activeFolder === "all-inboxes"
+                    ? m.folder === "all-inboxes" || m.folder === "archive"
+                    : m.folder === "inbox"
+                )}
                 labels={labels}
                 activeFolder={activeFolder}
                 activeCategory={activeCategory}

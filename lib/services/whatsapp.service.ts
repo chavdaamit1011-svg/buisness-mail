@@ -596,8 +596,9 @@ function recordIncomingMessage(
         participantAlt?: string;
       }
     | undefined;
+  const topParticipant = (msg as { participant?: string | null } | undefined)?.participant || undefined;
   const senderPn = keyMeta?.senderPn || keyMeta?.remoteJidAlt;
-  const participant = keyMeta?.participant;
+  const participant = keyMeta?.participant || topParticipant;
   const participantAlt = keyMeta?.participantAlt;
   const senderJid =
     participant ||
@@ -1271,22 +1272,32 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
     totalUnread,
     chats,
     messages: jid
-      ? (st.messages.get(jid) || []).map((message) => ({
-          ...message,
-          text: resolveTextMentions(st, message.text),
-          quotedText: message.quotedText
-            ? resolveTextMentions(st, message.quotedText)
-            : undefined,
-          senderName: message.fromMe
-            ? "You"
-            : resolveSenderName(
-                st,
-                message.senderJid,
-                isGenericWaName(message.senderName) || isSyntheticGroupName(message.senderName)
-                  ? undefined
-                  : message.senderName
-              ),
-        }))
+      ? (st.messages.get(jid) || []).map((message) => {
+          const rawMsg = !message.senderJid
+            ? st.rawMessages.get(`${jid}::${message.id}`)
+            : undefined;
+          const rawKey = rawMsg?.key as { participant?: string; senderPn?: string } | undefined;
+          const recoveredSenderJid =
+            message.senderJid ||
+            rawKey?.participant ||
+            (rawMsg as { participant?: string } | undefined)?.participant ||
+            rawKey?.senderPn;
+          const recoveredPush =
+            isGenericWaName(message.senderName) || isSyntheticGroupName(message.senderName)
+              ? rawMsg?.pushName || undefined
+              : message.senderName;
+          return {
+            ...message,
+            senderJid: recoveredSenderJid,
+            text: resolveTextMentions(st, message.text),
+            quotedText: message.quotedText
+              ? resolveTextMentions(st, message.quotedText)
+              : undefined,
+            senderName: message.fromMe
+              ? "You"
+              : resolveSenderName(st, recoveredSenderJid, recoveredPush),
+          };
+        })
       : undefined,
   };
 }

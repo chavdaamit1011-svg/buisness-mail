@@ -545,65 +545,67 @@ export default function AccountWorkspace() {
 
   return (
     <div className="h-full overflow-y-auto bg-[#f8f8f6] flex flex-col">
-      {/* Top Header */}
-      <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-[#e5e7e2] sticky top-0 z-30 shadow-2xs">
-        <div className="max-w-5xl mx-auto h-14 px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <BrandLogo size="sm" />
-            <div className="hidden sm:block pl-3 border-l border-[#e5e7e2] min-w-0">
-              <p className="text-xs font-semibold text-[#181c1a] leading-tight">
-                OneBox Account
-              </p>
-              <p className="text-[11px] text-[#5a655e] truncate max-w-[240px]">
-                {profile.email}
-              </p>
-            </div>
+      {/* Top Header (Matches OneBox Main Header) */}
+      <header className="h-16 px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0 bg-[#f8f8f6] border-b border-[#e5e7e2]/70 sticky top-0 z-30">
+        <div className="flex items-center gap-3 min-w-0">
+          <BrandLogo size="md" />
+          <div className="hidden sm:block pl-3 border-l border-[#e5e7e2] min-w-0">
+            <p className="text-xs font-semibold text-[#181c1a] leading-tight">
+              OneBox Account
+            </p>
+            <p className="text-[11px] text-[#5a655e] truncate max-w-[240px]">
+              {profile.email}
+            </p>
           </div>
+        </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {profile.role === "admin" && (
-              <Link
-                href="/admin"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-[#e5e7e2] bg-white hover:border-[#4a007e]/40 text-[#4a007e]"
-              >
-                Admin Portal
-              </Link>
-            )}
-            {profile.role === "owner" && (
-              <Link
-                href="/owner"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-[#e5e7e2] bg-white hover:border-[#2a7de1]/40 text-[#2a7de1]"
-              >
-                Owner Panel
-              </Link>
-            )}
+        <div className="flex items-center gap-2 shrink-0">
+          {profile.role === "admin" && (
             <Link
-              href="/inbox"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#2a7de1] text-white hover:bg-[#1e64c2] transition-colors"
+              href="/admin"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-[#e5e7e2] bg-white hover:border-[#4a007e]/40 text-[#4a007e]"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Mail</span>
+              Admin Portal
             </Link>
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] p-0.5 shrink-0">
-              {profile.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={profile.avatarUrl}
-                  alt={profile.displayName}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full rounded-full object-cover bg-white"
-                />
-              ) : (
-                <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-xs font-semibold">
-                  {(profile.displayName[0] || profile.email[0] || "O").toUpperCase()}
-                </div>
-              )}
-            </div>
+          )}
+          {profile.role === "owner" && (
+            <Link
+              href="/owner"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-[#e5e7e2] bg-white hover:border-[#2a7de1]/40 text-[#2a7de1]"
+            >
+              Owner Panel
+            </Link>
+          )}
+          <Link
+            href="/inbox"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#2a7de1] text-white hover:bg-[#1e64c2] transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Mail</span>
+          </Link>
+          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#2a7de1] via-[#046638] to-[#4a007e] p-0.5 shrink-0">
+            {profile.avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={profile.avatarUrl}
+                alt={profile.displayName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full rounded-full object-cover bg-white"
+              />
+            ) : (
+              <div className="w-full h-full rounded-full bg-[#2a7de1] text-white flex items-center justify-center text-[11px] font-semibold">
+                {(() => {
+                  const parts = (profile.displayName || "").trim().split(/\s+/).filter(Boolean);
+                  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+                  return ((profile.displayName || profile.email).slice(0, 2) || "O").toUpperCase();
+                })()}
+              </div>
+            )}
           </div>
         </div>
       </header>
 
-      <div className="flex-1 flex flex-col md:flex-row max-w-5xl w-full mx-auto px-4 sm:px-6 py-4 gap-5">
+      <div className="flex-1 flex flex-col md:flex-row max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 gap-5">
         {/* Left Navigation */}
         <aside className="w-full md:w-64 shrink-0">
           <div className="bg-white rounded-3xl border border-[#e5e7e2] p-3 space-y-1 shadow-xs">

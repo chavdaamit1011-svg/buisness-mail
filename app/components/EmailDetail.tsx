@@ -952,22 +952,29 @@ export default function EmailDetail({
                       <span className="text-xs text-[#5a655e] whitespace-nowrap mr-1">
                         {msg.timestamp}
                       </span>
-                      {(isMe || msg.folder === "sent") && msg.deliveryStatus && (
+                      {(isMe || msg.folder === "sent") && (
                         <span
                           title={
                             msg.deliveryStatus === "read"
-                              ? `Read${msg.readAt ? ` at ${new Date(msg.readAt).toLocaleString()}` : ""}`
+                              ? `Seen${msg.readAt ? ` at ${new Date(msg.readAt).toLocaleString()}` : ""}`
                               : msg.deliveryStatus === "delivered"
                               ? "Delivered"
                               : "Sent"
                           }
-                          className={`text-xs font-bold mr-1 ${
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold mr-1 ${
                             msg.deliveryStatus === "read"
-                              ? "text-[#2a7de1]"
-                              : "text-[#667781]"
+                              ? "bg-[#2a7de1]/10 text-[#2a7de1]"
+                              : "bg-[#f2f3ef] text-[#5a655e]"
                           }`}
                         >
-                          {msg.deliveryStatus === "sent" ? "✓" : "✓✓"}
+                          <span>{!msg.deliveryStatus || msg.deliveryStatus === "sent" ? "✓" : "✓✓"}</span>
+                          <span>
+                            {msg.deliveryStatus === "read"
+                              ? "Seen"
+                              : msg.deliveryStatus === "delivered"
+                              ? "Delivered"
+                              : "Sent"}
+                          </span>
                         </span>
                       )}
                       {(isMe || msg.folder === "sent") && onEditSentEmail && (

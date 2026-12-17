@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { getSessionFromRequest } from "@/lib/services/auth.service";
+import {
+  getSessionFromRequest,
+  readAccountTokensCookie,
+} from "@/lib/services/auth.service";
 import { ensureSentTrackingTable } from "@/lib/services/smtp.service";
 
 const TRANSPARENT_GIF = Buffer.from(
@@ -46,6 +49,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, items: [] });
     }
     await ensureSentTrackingTable();
+    const linkedTokens = readAccountTokensCookie(req);
+    const senderEmails = Array.from(
+      new Set([
+        session.email.toLowerCase(),
+        ...Object.keys(linkedTokens).map((e) => e.trim().toLowerCase()),
+      ])
+    ).filter(Boolean);
+
     const res = await query<{
       tracking_id: string;
       message_id: string | null;
@@ -62,10 +73,10 @@ export async function GET(req: NextRequest) {
       `SELECT tracking_id, message_id, recipient_email, subject,
               edited_body, edited_at, status, sent_at, delivered_at, read_at, read_count
        FROM sent_mail_tracking
-       WHERE LOWER(sender_email) = $1
+       WHERE LOWER(sender_email) = ANY($1)
        ORDER BY sent_at DESC
-       LIMIT 100`,
-      [session.email.toLowerCase()]
+       LIMIT 200`,
+      [senderEmails]
     ).catch(() => null);
 
     return NextResponse.json({

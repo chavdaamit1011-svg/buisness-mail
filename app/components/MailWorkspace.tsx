@@ -332,13 +332,15 @@ export default function MailWorkspace({
             if (it.trackingId) next[it.trackingId] = it;
             if (it.messageId) next[it.messageId] = it;
             if (it.recipientEmail && it.subject) {
-              next[
-                `${String(it.recipientEmail).toLowerCase()}::${String(
-                  it.subject
-                )
-                  .trim()
-                  .toLowerCase()}`
-              ] = it;
+              const cleanRec = (
+                String(it.recipientEmail).match(/<([^>]+)>/)?.[1] ||
+                String(it.recipientEmail)
+              )
+                .trim()
+                .toLowerCase();
+              const cleanSubj = String(it.subject).trim().toLowerCase();
+              next[`${cleanRec}::${cleanSubj}`] = it;
+              next[`${cleanRec}::${normalizeThreadSubject(cleanSubj)}`] = it;
             }
           }
           setSentTrackingMap(next);
@@ -1143,11 +1145,18 @@ export default function MailWorkspace({
         cleanRecipient && m.subject
           ? `${cleanRecipient}::${m.subject.trim().toLowerCase()}`
           : "";
+      const normTrackKey =
+        cleanRecipient && m.subject
+          ? `${cleanRecipient}::${normalizeThreadSubject(m.subject)}`
+          : "";
+      const isOwnSender =
+        (loggedInEmail && m.senderEmail?.toLowerCase() === loggedInEmail.toLowerCase()) ||
+        accounts.some((a) => a.email.toLowerCase() === m.senderEmail?.toLowerCase());
       const tr =
-        m.folder === "sent" ||
-        (loggedInEmail && m.senderEmail?.toLowerCase() === loggedInEmail.toLowerCase())
+        m.folder === "sent" || isOwnSender
           ? sentTrackingMap[trackKey] ||
-            (fallbackTrackKey ? sentTrackingMap[fallbackTrackKey] : undefined)
+            (fallbackTrackKey ? sentTrackingMap[fallbackTrackKey] : undefined) ||
+            (normTrackKey ? sentTrackingMap[normTrackKey] : undefined)
           : undefined;
       threaded.push({
         ...m,

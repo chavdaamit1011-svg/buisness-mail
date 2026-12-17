@@ -1132,12 +1132,20 @@ export default function MailWorkspace({
       const trackKey =
         m.trackingId ||
         m.id;
+      const cleanRecipient = (
+        m.recipientEmail?.match(/<([^>]+)>/)?.[1] ||
+        m.recipientEmail ||
+        ""
+      )
+        .trim()
+        .toLowerCase();
       const fallbackTrackKey =
-        m.recipientEmail && m.subject
-          ? `${m.recipientEmail.toLowerCase()}::${m.subject.trim().toLowerCase()}`
+        cleanRecipient && m.subject
+          ? `${cleanRecipient}::${m.subject.trim().toLowerCase()}`
           : "";
       const tr =
-        m.folder === "sent"
+        m.folder === "sent" ||
+        (loggedInEmail && m.senderEmail?.toLowerCase() === loggedInEmail.toLowerCase())
           ? sentTrackingMap[trackKey] ||
             (fallbackTrackKey ? sentTrackingMap[fallbackTrackKey] : undefined)
           : undefined;

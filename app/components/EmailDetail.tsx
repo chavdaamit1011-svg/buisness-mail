@@ -226,7 +226,7 @@ function EmailHtmlFrame({
   blockImages?: boolean;
 }) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const [height, setHeight] = useState(260);
+  const [height, setHeight] = useState(48);
 
   const safeHtml = useMemo(() => {
     if (typeof window === "undefined") return html;
@@ -257,7 +257,7 @@ function EmailHtmlFrame({
   // table to max-width:100% changes the layout before the browser can render it.
   // The iframe itself is allowed to scroll horizontally when a message is wider
   // than the available reading pane.
-  const injectedHead = `<meta charset="utf-8" />${cspMeta}<style>html, body { margin: 0; padding: 0; background: transparent; color: #181c1a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; overflow-x: auto; } img { max-width: 100%; height: auto; } :where(a) { color: #2a7de1; } pre, code { white-space: pre-wrap; word-break: break-word; }</style>`;
+  const injectedHead = `<meta charset="utf-8" />${cspMeta}<style>html { height: auto !important; } html, body { margin: 0; padding: 0; background: transparent; color: #181c1a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; overflow-x: auto; } body { display: flow-root; height: auto !important; } img { max-width: 100%; height: auto; } :where(a) { color: #2a7de1; } pre, code { white-space: pre-wrap; word-break: break-word; }</style>`;
   const srcDoc = /<head[\s>]/i.test(safeHtml)
     ? safeHtml.replace(/<head([^>]*)>/i, `<head$1>${injectedHead}`)
     : /<html[\s>]/i.test(safeHtml)
@@ -267,11 +267,10 @@ function EmailHtmlFrame({
   const syncHeight = () => {
     const doc = iframeRef.current?.contentDocument;
     if (!doc) return;
-    const h = Math.max(
-      doc.body?.scrollHeight || 0,
-      doc.documentElement?.scrollHeight || 0
-    );
-    if (h > 40) setHeight(h + 12);
+    const bodyHeight = doc.body?.scrollHeight || 0;
+    const rectHeight = doc.body?.getBoundingClientRect().height || 0;
+    const h = Math.max(bodyHeight, Math.ceil(rectHeight));
+    if (h > 0) setHeight(Math.max(32, h + 8));
   };
 
   return (

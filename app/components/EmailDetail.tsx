@@ -39,6 +39,7 @@ import {
   Pin,
   VolumeX,
   Sparkles,
+  Pencil,
 } from "lucide-react";
 import { BusinessLabel, EmailAttachment, EmailMessage } from "../types/mail";
 import { OutgoingAttachment } from "./ComposeModal";
@@ -75,6 +76,11 @@ interface EmailDetailProps {
   onToggleMute?: (id: string) => void;
   isSafeSender?: boolean;
   onTrustSender?: (senderEmail: string) => void;
+  onEditSentEmail?: (
+    msg: EmailMessage,
+    newBody: string,
+    resendCorrection?: boolean
+  ) => Promise<void>;
   blockExternalImages?: boolean;
   isSplitPane: boolean;
 }
@@ -340,6 +346,7 @@ export default function EmailDetail({
   onToggleMute,
   isSafeSender = false,
   onTrustSender,
+  onEditSentEmail,
   blockExternalImages = false,
   isSplitPane,
 }: EmailDetailProps) {
@@ -375,6 +382,10 @@ export default function EmailDetail({
   const [attachments, setAttachments] = useState<OutgoingAttachment[]>([]);
   const [sending, setSending] = useState(false);
   const [inlineError, setInlineError] = useState("");
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editBodyText, setEditBodyText] = useState("");
+  const [resendOnEdit, setResendOnEdit] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const replyFormRef = useRef<HTMLFormElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
@@ -922,6 +933,39 @@ export default function EmailDetail({
                       <span className="text-xs text-[#5a655e] whitespace-nowrap mr-1">
                         {msg.timestamp}
                       </span>
+                      {(isMe || msg.folder === "sent") && msg.deliveryStatus && (
+                        <span
+                          title={
+                            msg.deliveryStatus === "read"
+                              ? `Read${msg.readAt ? ` at ${new Date(msg.readAt).toLocaleString()}` : ""}`
+                              : msg.deliveryStatus === "delivered"
+                              ? "Delivered"
+                              : "Sent"
+                          }
+                          className={`text-xs font-bold mr-1 ${
+                            msg.deliveryStatus === "read"
+                              ? "text-[#2a7de1]"
+                              : "text-[#667781]"
+                          }`}
+                        >
+                          {msg.deliveryStatus === "sent" ? "✓" : "✓✓"}
+                        </span>
+                      )}
+                      {(isMe || msg.folder === "sent") && onEditSentEmail && (
+                        <Tooltip content="Edit sent message" side="top">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMsgId(msg.id);
+                              setEditBodyText(msg.body || "");
+                              setResendOnEdit(false);
+                            }}
+                            className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#2a7de1] cursor-pointer transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        </Tooltip>
+                      )}
                       <Tooltip content={msg.isStarred ? "Unstar" : "Star"} side="top">
                         <button
                           type="button"
@@ -1157,6 +1201,108 @@ export default function EmailDetail({
                     blockExternalImages && hasRemoteImgs && !allowImagesMap[msg.id];
                   return (
                     <>
+                      {(isMe || msg.folder === "sent") &&
+                        (msg.deliveryStatus || msg.editedAt) && (
+                          <div className="mt-3 px-3.5 py-2 rounded-xl bg-[#f8f8f6] border border-[#e5e7e2] text-[11px] text-[#5a655e] flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-3">
+                              {msg.deliveryStatus && (
+                                <span className="inline-flex items-center gap-1 font-medium text-[#181c1a]">
+                                  <span
+                                    className={
+                                      msg.deliveryStatus === "read"
+                                        ? "text-[#2a7de1] font-bold"
+                                        : "text-[#667781] font-bold"
+                                    }
+                                  >
+                                    {msg.deliveryStatus === "sent" ? "✓" : "✓✓"}
+                                  </span>
+                                  <span>
+                                    {msg.deliveryStatus === "read"
+                                      ? `Read${
+                                          msg.readAt
+                                            ? ` at ${new Date(msg.readAt).toLocaleString()}`
+                                            : ""
+                                        }${
+                                          msg.readCount && msg.readCount > 1
+                                            ? ` (${msg.readCount}x)`
+                                            : ""
+                                        }`
+                                      : msg.deliveryStatus === "delivered"
+                                      ? `Delivered${
+                                          msg.deliveredAt
+                                            ? ` at ${new Date(msg.deliveredAt).toLocaleTimeString()}`
+                                            : ""
+                                        }`
+                                      : "Sent"}
+                                  </span>
+                                </span>
+                              )}
+                              {msg.sentAt && (
+                                <span>
+                                  Sent {new Date(msg.sentAt).toLocaleString()}
+                                </span>
+                              )}
+                            </div>
+                            {msg.editedAt && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] font-medium">
+                                Edited {new Date(msg.editedAt).toLocaleTimeString()}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      {editingMsgId === msg.id && onEditSentEmail && (
+                        <div className="mt-3 p-3.5 rounded-2xl bg-[#f8f8f6] border border-[#2a7de1]/30 space-y-2.5">
+                          <p className="text-xs font-semibold text-[#181c1a]">
+                            Edit Sent Message
+                          </p>
+                          <textarea
+                            rows={4}
+                            value={editBodyText}
+                            onChange={(e) => setEditBodyText(e.target.value)}
+                            className="w-full px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-white focus:border-[#2a7de1] focus:outline-none"
+                          />
+                          <label className="flex items-center gap-2 text-[11px] text-[#5a655e] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={resendOnEdit}
+                              onChange={(e) => setResendOnEdit(e.target.checked)}
+                              className="accent-[#2a7de1]"
+                            />
+                            <span>
+                              Also send an updated correction email to {msg.recipientEmail}
+                            </span>
+                          </label>
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingMsgId(null)}
+                              className="px-3 py-1.5 rounded-full text-xs text-[#5a655e] hover:bg-[#e5e7e2] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingEdit || !editBodyText.trim()}
+                              onClick={async () => {
+                                setSavingEdit(true);
+                                try {
+                                  await onEditSentEmail(
+                                    msg,
+                                    editBodyText.trim(),
+                                    resendOnEdit
+                                  );
+                                  setEditingMsgId(null);
+                                } finally {
+                                  setSavingEdit(false);
+                                }
+                              }}
+                              className="px-4 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              {savingEdit ? "Saving..." : "Save Edit"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       {warnings.length > 0 && (
                         <div className="mt-3 px-3.5 py-2.5 rounded-xl bg-[#b42318]/10 border border-[#b42318]/30 text-xs text-[#b42318] flex items-start gap-2">
                           <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />

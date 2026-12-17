@@ -68,6 +68,13 @@ export interface EmailMessage {
     tls: boolean;
   };
   threadCount?: number;
+  trackingId?: string;
+  deliveryStatus?: "sent" | "delivered" | "read";
+  sentAt?: string;
+  deliveredAt?: string;
+  readAt?: string;
+  readCount?: number;
+  editedAt?: string;
 }
 
 export interface SmtpConfig {

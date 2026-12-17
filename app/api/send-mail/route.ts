@@ -1,9 +1,16 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import { getSessionFromRequest } from "@/lib/services/auth.service";
-import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
+import {
+  getPublicOrigin,
+  resolveSessionMailCreds,
+} from "@/lib/services/google-oauth.service";
 import { fetchImapQuota } from "@/lib/services/imap.service";
-import { sendMailViaSmtp } from "@/lib/services/smtp.service";
+import {
+  ensureSentTrackingTable,
+  sendMailViaSmtp,
+} from "@/lib/services/smtp.service";
 
 export async function POST(req: NextRequest) {
   try {
@@ -109,14 +116,29 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const trackingId = crypto.randomUUID();
+    const publicOrigin = getPublicOrigin(req);
+    const trackingPixel = `<img src="${publicOrigin}/api/mail/track?id=${encodeURIComponent(
+      trackingId
+    )}" width="1" height="1" alt="" style="display:none;width:1px;height:1px;opacity:0;" />`;
+    const plainText = typeof text === "string" ? text : "";
+    const escapedPlain = plainText
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    const trackedHtml =
+      typeof html === "string" && html.trim()
+        ? `${html}${trackingPixel}`
+        : `<div style="white-space:pre-wrap;font-family:sans-serif;font-size:14px;">${escapedPlain}</div>${trackingPixel}`;
+
     const result = await sendMailViaSmtp({
       from: resolvedFrom,
       to,
       cc,
       bcc: typeof bcc === "string" ? bcc : undefined,
       subject,
-      text: typeof text === "string" ? text : "",
-      html: typeof html === "string" ? html : undefined,
+      text: plainText,
+      html: trackedHtml,
       confidentialExpiresAt:
         typeof confidentialExpiresAt === "string"
           ? confidentialExpiresAt
@@ -134,7 +156,37 @@ export async function POST(req: NextRequest) {
         resolvedSession?.provider === "gmail-oauth",
     });
 
-    return NextResponse.json({ ok: true, ...result });
+    const deliveryStatus: "sent" | "delivered" =
+      Array.isArray(result.accepted) && result.accepted.length > 0
+        ? "delivered"
+        : "sent";
+    const nowIso = new Date().toISOString();
+
+    if (isDatabaseConfigured()) {
+      await ensureSentTrackingTable();
+      await query(
+        `INSERT INTO sent_mail_tracking (tracking_id, message_id, sender_email, recipient_email, subject, status, sent_at, delivered_at)
+         VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7)`,
+        [
+          trackingId,
+          result.messageId || null,
+          resolvedFrom.toLowerCase(),
+          to.toLowerCase(),
+          subject,
+          deliveryStatus,
+          deliveryStatus === "delivered" ? nowIso : null,
+        ]
+      ).catch(() => null);
+    }
+
+    return NextResponse.json({
+      ok: true,
+      ...result,
+      trackingId,
+      deliveryStatus,
+      sentAt: nowIso,
+      deliveredAt: deliveryStatus === "delivered" ? nowIso : undefined,
+    });
   } catch (err) {
     return NextResponse.json(
       {

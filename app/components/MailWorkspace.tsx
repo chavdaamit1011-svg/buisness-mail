@@ -297,6 +297,57 @@ export default function MailWorkspace({
       return {};
     }
   });
+  const [sentTrackingMap, setSentTrackingMap] = useState<
+    Record<
+      string,
+      {
+        trackingId: string;
+        recipientEmail: string;
+        subject: string;
+        status: "sent" | "delivered" | "read";
+        sentAt?: string;
+        deliveredAt?: string;
+        readAt?: string;
+        readCount?: number;
+        editedBody?: string;
+        editedAt?: string;
+      }
+    >
+  >({});
+
+  useEffect(() => {
+    if (!loggedInEmail) return;
+    let cancelled = false;
+    const loadTracking = () => {
+      fetch("/api/mail/track?action=list", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (cancelled || !d?.ok || !Array.isArray(d.items)) return;
+          const next: typeof sentTrackingMap = {};
+          for (const it of d.items) {
+            if (it.trackingId) next[it.trackingId] = it;
+            if (it.messageId) next[it.messageId] = it;
+            if (it.recipientEmail && it.subject) {
+              next[
+                `${String(it.recipientEmail).toLowerCase()}::${String(
+                  it.subject
+                )
+                  .trim()
+                  .toLowerCase()}`
+              ] = it;
+            }
+          }
+          setSentTrackingMap(next);
+        })
+        .catch(() => null);
+    };
+    loadTracking();
+    const t = setInterval(loadTracking, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [loggedInEmail, activeFolder]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -969,8 +1020,37 @@ export default function MailWorkspace({
       const key = normalizeThreadSubject(m.subject);
       if (seenThreads.has(key)) continue;
       seenThreads.add(key);
+      const trackKey =
+        m.trackingId ||
+        m.id;
+      const fallbackTrackKey =
+        m.recipientEmail && m.subject
+          ? `${m.recipientEmail.toLowerCase()}::${m.subject.trim().toLowerCase()}`
+          : "";
+      const tr =
+        m.folder === "sent"
+          ? sentTrackingMap[trackKey] ||
+            (fallbackTrackKey ? sentTrackingMap[fallbackTrackKey] : undefined)
+          : undefined;
       threaded.push({
         ...m,
+        ...(tr
+          ? {
+              trackingId: tr.trackingId,
+              deliveryStatus: tr.status,
+              sentAt: tr.sentAt,
+              deliveredAt: tr.deliveredAt,
+              readAt: tr.readAt,
+              readCount: tr.readCount,
+              editedAt: tr.editedAt,
+              ...(tr.editedBody
+                ? {
+                    body: tr.editedBody,
+                    snippet: tr.editedBody.slice(0, 110),
+                  }
+                : {}),
+            }
+          : {}),
         isPinned: pinnedSet.has(m.id) || Boolean(m.isPinned),
         isMuted: mutedSet.has(m.id) || Boolean(m.isMuted),
         starColor: starColors[m.id] || m.starColor,
@@ -993,6 +1073,7 @@ export default function MailWorkspace({
     pinnedIds,
     mutedIds,
     starColors,
+    sentTrackingMap,
   ]);
 
   const activeEmail = useMemo(
@@ -1355,6 +1436,10 @@ export default function MailWorkspace({
         isStarred: false,
         isImportant: false,
         labels: [],
+        trackingId: data.trackingId,
+        deliveryStatus: data.deliveryStatus || "delivered",
+        sentAt: data.sentAt,
+        deliveredAt: data.deliveredAt,
       };
 
       setEmails((prev) => [newMsg, ...prev]);
@@ -2054,6 +2139,47 @@ export default function MailWorkspace({
                     preferences.safeSenders
                   )}
                   onTrustSender={handleAddSafeSender}
+                  onEditSentEmail={async (msg, newBody, resendCorrection) => {
+                    const res = await fetch("/api/mail/track", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "edit",
+                        trackingId: msg.trackingId || msg.id,
+                        messageId: msg.id,
+                        recipientEmail: msg.recipientEmail,
+                        subject: msg.subject,
+                        editedBody: newBody,
+                      }),
+                    });
+                    const d = await res.json().catch(() => null);
+                    const editedAt = d?.editedAt || new Date().toISOString();
+                    setEmails((prev) =>
+                      prev.map((m) =>
+                        m.id === msg.id
+                          ? {
+                              ...m,
+                              body: newBody,
+                              bodyHtml: undefined,
+                              snippet: newBody.slice(0, 110),
+                              editedAt,
+                            }
+                          : m
+                      )
+                    );
+                    if (resendCorrection && msg.recipientEmail) {
+                      await dispatchEmail({
+                        from: smtpConfig.username || msg.senderEmail || "",
+                        to: msg.recipientEmail,
+                        subject: msg.subject.startsWith("Updated:")
+                          ? msg.subject
+                          : `Updated: ${msg.subject}`,
+                        body: newBody,
+                      });
+                    } else {
+                      showToast("Sent email updated");
+                    }
+                  }}
                   blockExternalImages={preferences.blockExternalImages ?? true}
                   onDownloadAttachment={(fileName) =>
                     showToast(`Downloading ${fileName}...`)

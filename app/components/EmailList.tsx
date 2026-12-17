@@ -729,12 +729,35 @@ export default function EmailList({
                   )}
 
                   <span
-                    className={`text-xs whitespace-nowrap transition-opacity duration-150 group-hover:opacity-0 group-hover:pointer-events-none ${
+                    className={`inline-flex items-center gap-1 text-xs whitespace-nowrap transition-opacity duration-150 group-hover:opacity-0 group-hover:pointer-events-none ${
                       email.isRead
                         ? "text-[#5a655e] font-normal"
                         : "text-[#2a7de1] font-semibold"
                     }`}
                   >
+                    {email.editedAt && (
+                      <span className="text-[10px] text-[#5a655e] italic">
+                        (edited)
+                      </span>
+                    )}
+                    {email.folder === "sent" && email.deliveryStatus && (
+                      <span
+                        title={
+                          email.deliveryStatus === "read"
+                            ? `Read${email.readAt ? ` at ${new Date(email.readAt).toLocaleString()}` : ""}`
+                            : email.deliveryStatus === "delivered"
+                            ? "Delivered"
+                            : "Sent"
+                        }
+                        className={`text-[11px] font-bold leading-none ${
+                          email.deliveryStatus === "read"
+                            ? "text-[#2a7de1]"
+                            : "text-[#667781]"
+                        }`}
+                      >
+                        {email.deliveryStatus === "sent" ? "✓" : "✓✓"}
+                      </span>
+                    )}
                     {email.timestamp}
                   </span>
 

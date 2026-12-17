@@ -4,6 +4,26 @@ import { isDatabaseConfigured, query } from "../config/db";
 import { checkAndIncrementDailyLimit } from "../config/redis";
 import { appendSentMessage } from "./imap.service";
 
+export async function ensureSentTrackingTable() {
+  if (!isDatabaseConfigured()) return;
+  await query(`
+    CREATE TABLE IF NOT EXISTS sent_mail_tracking (
+      tracking_id TEXT PRIMARY KEY,
+      message_id TEXT,
+      sender_email TEXT NOT NULL,
+      recipient_email TEXT NOT NULL,
+      subject TEXT NOT NULL DEFAULT '',
+      edited_body TEXT,
+      edited_at TIMESTAMPTZ,
+      status TEXT NOT NULL DEFAULT 'sent',
+      sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      delivered_at TIMESTAMPTZ,
+      read_at TIMESTAMPTZ,
+      read_count INTEGER NOT NULL DEFAULT 0
+    );
+  `).catch(() => null);
+}
+
 export interface MailAttachmentInput {
   filename: string;
   content: string; // base64

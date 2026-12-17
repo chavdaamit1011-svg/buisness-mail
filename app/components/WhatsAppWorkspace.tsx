@@ -538,9 +538,13 @@ export default function WhatsAppWorkspace() {
           </div>
         </div>
       ) : (
-        <div className="flex-1 flex min-h-0 p-3 gap-3">
+        <div className="flex-1 flex min-h-0 p-2 sm:p-3 gap-3">
           {/* Left Pane: Chats List */}
-          <aside className="w-80 sm:w-96 bg-white rounded-3xl border border-[#e5e7e2] flex flex-col min-h-0 shrink-0 overflow-hidden">
+          <aside
+            className={`${
+              activeJid ? "hidden md:flex" : "flex"
+            } w-full md:w-80 lg:w-96 bg-white rounded-3xl border border-[#e5e7e2] flex-col min-h-0 shrink-0 overflow-hidden`}
+          >
             <div className="p-3 border-b border-[#f2f3ef] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[#181c1a]">
@@ -779,7 +783,9 @@ export default function WhatsAppWorkspace() {
                 void handleSendFile(file);
               }
             }}
-            className={`flex-1 bg-white rounded-3xl border flex flex-col min-w-0 min-h-0 overflow-hidden ${
+            className={`${
+              activeJid ? "flex" : "hidden md:flex"
+            } flex-1 bg-white rounded-3xl border flex-col min-w-0 min-h-0 overflow-hidden ${
               dragOver ? "border-[#128C7E] ring-2 ring-[#128C7E]/20" : "border-[#e5e7e2]"
             }`}
           >
@@ -795,7 +801,15 @@ export default function WhatsAppWorkspace() {
               </div>
             ) : (
               <>
-                <div className="px-5 py-3 border-b border-[#f2f3ef] flex items-center gap-3">
+                <div className="px-3 sm:px-5 py-3 border-b border-[#f2f3ef] flex items-center gap-2.5 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setActiveJid(null)}
+                    aria-label="Back to chats"
+                    className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
                   {activeChat.avatarUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -843,7 +857,7 @@ export default function WhatsAppWorkspace() {
                               y: Math.min(e.clientY, window.innerHeight - 210),
                             });
                           }}
-                          className={`relative max-w-[75%] rounded-2xl px-3.5 py-2 text-xs shadow-xs ${
+                          className={`relative max-w-[85%] sm:max-w-[75%] rounded-2xl px-3.5 py-2 text-xs shadow-xs ${
                             msg.fromMe
                               ? "bg-[#d9fdd3] text-[#181c1a]"
                               : "bg-white text-[#181c1a] border border-[#e5e7e2]"

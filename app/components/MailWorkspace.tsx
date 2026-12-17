@@ -192,6 +192,7 @@ export default function MailWorkspace({
   } | null>(null);
   const [loadedFolders, setLoadedFolders] = useState<Record<string, boolean>>({});
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const activeFolder: FolderId = VALID_FOLDERS.includes(params?.folder as FolderId)
     ? (params.folder as FolderId)
     : initialFolder;
@@ -2069,7 +2070,13 @@ export default function MailWorkspace({
     >
       <TopBar
         sidebarCollapsed={sidebarCollapsed}
-        onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+        onToggleSidebar={() => {
+          if (typeof window !== "undefined" && window.innerWidth < 768) {
+            setMobileSidebarOpen((v) => !v);
+          } else {
+            setSidebarCollapsed((v) => !v);
+          }
+        }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onlyUnread={onlyUnread}
@@ -2090,43 +2097,104 @@ export default function MailWorkspace({
         onLogout={handleLogout}
       />
 
-      <div className="flex-1 flex min-h-0 px-2 sm:pr-4 pb-3.5 pt-1 gap-3">
-        <Sidebar
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
-          activeFolder={activeFolder}
-          activeLabel={activeLabel}
-          labels={labels}
-          labelsLoading={!labelsLoaded}
-          loggedInEmail={loggedInEmail}
-          onSelectFolder={(f) => {
-            setSmtpModalOpen(false);
-            handleSelectFolder(f);
-          }}
-          onSelectLabel={(l) => {
-            setSmtpModalOpen(false);
-            handleSelectLabel(l);
-          }}
-          onCompose={() => {
-            setComposeDraft({});
-            setComposeOpen(true);
-          }}
-          unreadCounts={unreadCounts}
-          hiddenFolders={hiddenFolders}
-          hasWallpaper={hasWallpaper}
-          lightText={effectiveLightText}
-          smtpConfig={smtpConfig}
-          onOpenSmtpSettings={() => setSmtpModalOpen(true)}
-          onDropMessages={handleDropMessages}
-          onCreateLabel={(parentId) =>
-            setLabelModalState({ mode: "create", parentId: parentId ?? null })
-          }
-          onEditLabel={(label) =>
-            setLabelModalState({ mode: "edit", label })
-          }
-          onDeleteLabel={handleDeleteLabel}
-          onUpdateLabel={handleUpdateLabel}
-        />
+      <div className="flex-1 flex min-h-0 px-2 sm:pr-4 pb-3.5 pt-1 gap-3 relative">
+        <div className="hidden md:flex h-full shrink-0">
+          <Sidebar
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+            activeFolder={activeFolder}
+            activeLabel={activeLabel}
+            labels={labels}
+            labelsLoading={!labelsLoaded}
+            loggedInEmail={loggedInEmail}
+            onSelectFolder={(f) => {
+              setSmtpModalOpen(false);
+              handleSelectFolder(f);
+            }}
+            onSelectLabel={(l) => {
+              setSmtpModalOpen(false);
+              handleSelectLabel(l);
+            }}
+            onCompose={() => {
+              setComposeDraft({});
+              setComposeOpen(true);
+            }}
+            unreadCounts={unreadCounts}
+            hiddenFolders={hiddenFolders}
+            hasWallpaper={hasWallpaper}
+            lightText={effectiveLightText}
+            smtpConfig={smtpConfig}
+            onOpenSmtpSettings={() => setSmtpModalOpen(true)}
+            onDropMessages={handleDropMessages}
+            onCreateLabel={(parentId) =>
+              setLabelModalState({ mode: "create", parentId: parentId ?? null })
+            }
+            onEditLabel={(label) =>
+              setLabelModalState({ mode: "edit", label })
+            }
+            onDeleteLabel={(labelId) => handleDeleteLabel(labelId)}
+            onUpdateLabel={(labelId, patch) =>
+              handleUpdateLabel(labelId, patch)
+            }
+          />
+        </div>
+
+        {mobileSidebarOpen && (
+          <div className="md:hidden fixed inset-0 z-50 flex">
+            <div
+              className="fixed inset-0 bg-black/35 backdrop-blur-[1px]"
+              onClick={() => setMobileSidebarOpen(false)}
+            />
+            <div className="relative z-10 h-full bg-[#f8f8f6] p-2 shadow-2xl overflow-y-auto">
+              <Sidebar
+                collapsed={false}
+                onToggleCollapse={() => setMobileSidebarOpen(false)}
+                activeFolder={activeFolder}
+                activeLabel={activeLabel}
+                labels={labels}
+                labelsLoading={!labelsLoaded}
+                loggedInEmail={loggedInEmail}
+                onSelectFolder={(f) => {
+                  setMobileSidebarOpen(false);
+                  setSmtpModalOpen(false);
+                  handleSelectFolder(f);
+                }}
+                onSelectLabel={(l) => {
+                  setMobileSidebarOpen(false);
+                  setSmtpModalOpen(false);
+                  handleSelectLabel(l);
+                }}
+                onCompose={() => {
+                  setMobileSidebarOpen(false);
+                  setComposeDraft({});
+                  setComposeOpen(true);
+                }}
+                unreadCounts={unreadCounts}
+                hiddenFolders={hiddenFolders}
+                hasWallpaper={false}
+                lightText={false}
+                smtpConfig={smtpConfig}
+                onOpenSmtpSettings={() => {
+                  setMobileSidebarOpen(false);
+                  setSmtpModalOpen(true);
+                }}
+                onDropMessages={handleDropMessages}
+                onCreateLabel={(parentId) => {
+                  setMobileSidebarOpen(false);
+                  setLabelModalState({ mode: "create", parentId: parentId ?? null });
+                }}
+                onEditLabel={(label) => {
+                  setMobileSidebarOpen(false);
+                  setLabelModalState({ mode: "edit", label });
+                }}
+                onDeleteLabel={(labelId) => handleDeleteLabel(labelId)}
+                onUpdateLabel={(labelId, patch) =>
+                  handleUpdateLabel(labelId, patch)
+                }
+              />
+            </div>
+          </div>
+        )}
 
         {/* Main Workspace Area */}
         <main className="flex-1 min-w-0 flex gap-3 min-h-0">
@@ -2204,7 +2272,15 @@ export default function MailWorkspace({
           ) : (
           <>
           {(splitPane || !activeEmail) && (
-            <div className={splitPane ? "w-1/2 min-w-[340px] h-full" : "w-full h-full"}>
+            <div
+              className={
+                splitPane
+                  ? activeEmail
+                    ? "hidden lg:block lg:w-1/2 lg:min-w-[340px] h-full"
+                    : "w-full lg:w-1/2 lg:min-w-[340px] h-full"
+                  : "w-full h-full"
+              }
+            >
               <EmailList
                 emails={filteredEmails}
                 labels={labels}
@@ -2282,7 +2358,7 @@ export default function MailWorkspace({
 
           <AnimatePresence mode="wait">
             {activeEmail ? (
-              <div className={splitPane ? "w-1/2 h-full" : "w-full h-full"}>
+              <div className={splitPane ? "w-full lg:w-1/2 h-full" : "w-full h-full"}>
                 <EmailDetail
                   email={activeEmail}
                   threadEmails={activeThreadEmails}
@@ -2368,7 +2444,7 @@ export default function MailWorkspace({
               </div>
             ) : (
               splitPane && (
-                <div className="w-1/2 h-full bg-white/85 backdrop-blur-xl rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] flex flex-col items-center justify-center text-center p-8">
+                <div className="hidden lg:flex lg:w-1/2 h-full bg-white/85 backdrop-blur-xl rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] flex-col items-center justify-center text-center p-8">
                   <p className="text-sm font-semibold text-[#181c1a]">
                     {!loadedFolders[activeFolder] ? "Loading..." : "No message selected"}
                   </p>

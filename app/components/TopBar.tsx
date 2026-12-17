@@ -17,6 +17,7 @@ import {
   Plus,
   Check,
   Cloud,
+  Menu,
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
 import BrandLogo from "./ui/BrandLogo";
@@ -65,6 +66,7 @@ interface TopBarProps {
 }
 
 export default function TopBar({
+  onToggleSidebar,
   searchQuery,
   onSearchChange,
   onlyUnread,
@@ -202,7 +204,7 @@ export default function TopBar({
 
   return (
     <header
-      className={`h-16 px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0 transition-colors ${
+      className={`h-16 px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-3 shrink-0 transition-colors ${
         hasWallpaper
           ? lightText
             ? "bg-transparent text-white"
@@ -210,9 +212,23 @@ export default function TopBar({
           : "bg-[#f8f8f6] border-b border-[#e5e7e2]/70"
       }`}
     >
-      {/* Left: OneBox Brand Logo */}
-      <div className="flex items-center gap-2 min-w-[160px]">
-        <div className="flex items-center gap-2.5 pl-1">
+      {/* Left: Mobile Menu + OneBox Brand Logo */}
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 sm:min-w-[150px] shrink-0">
+        {onToggleSidebar && (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            aria-label="Toggle navigation menu"
+            className={`md:hidden p-2 rounded-full transition-colors cursor-pointer ${
+              hasWallpaper && lightText
+                ? "hover:bg-white/15 text-white"
+                : "hover:bg-[#e5e7e2]/70 text-[#181c1a]"
+            }`}
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        )}
+        <div className="flex items-center gap-2 pl-0.5 sm:pl-1">
           <BrandLogo size="md" lightText={hasWallpaper && lightText} />
         </div>
       </div>

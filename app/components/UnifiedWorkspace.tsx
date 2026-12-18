@@ -1,0 +1,951 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Link2,
+  Mail,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Trash2,
+  UserPlus,
+  X,
+} from "lucide-react";
+import BrandLogo from "./ui/BrandLogo";
+import OneBoxLoader from "./ui/OneBoxLoader";
+
+interface UnifiedContact {
+  id: string;
+  ownerEmail: string;
+  displayName: string;
+  email: string;
+  whatsappJid: string;
+  whatsappPhone: string | null;
+  whatsappProfileId: string;
+  verified: boolean;
+}
+
+interface RealEmailItem {
+  id: string;
+  from: string;
+  fromName: string;
+  to: string;
+  subject: string;
+  snippet: string;
+  body: string;
+  date: string;
+  dateMs: number;
+  folder: "inbox" | "sent";
+}
+
+interface RealWaChat {
+  jid: string;
+  name: string;
+  phone?: string;
+  avatarUrl?: string | null;
+  isGroup: boolean;
+  lastMessageText: string;
+  lastMessageAt: number;
+}
+
+interface RealWaMessage {
+  id: string;
+  fromMe: boolean;
+  text: string;
+  timestamp: number;
+  mediaType?: string;
+  fileName?: string;
+}
+
+type TimelineItem =
+  | {
+      kind: "email";
+      id: string;
+      timeMs: number;
+      fromMe: boolean;
+      subject: string;
+      text: string;
+      meta: string;
+    }
+  | {
+      kind: "whatsapp";
+      id: string;
+      timeMs: number;
+      fromMe: boolean;
+      text: string;
+      meta: string;
+    };
+
+function extractCleanEmail(raw: string): string {
+  const m = (raw || "").match(/<([^>]+)>/);
+  return (m ? m[1] : raw || "").trim().toLowerCase();
+}
+
+export default function UnifiedWorkspace() {
+  const [loading, setLoading] = useState(true);
+  const [contacts, setContacts] = useState<UnifiedContact[]>([]);
+  const [activeContactId, setActiveContactId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const [allEmails, setAllEmails] = useState<RealEmailItem[]>([]);
+  const [waChats, setWaChats] = useState<RealWaChat[]>([]);
+  const [waProfileId, setWaProfileId] = useState("default");
+  const [waMessages, setWaMessages] = useState<RealWaMessage[]>([]);
+  const [loadingTimeline, setLoadingTimeline] = useState(false);
+
+  // Link modal state
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [emailSearch, setEmailSearch] = useState("");
+  const [selectedEmail, setSelectedEmail] = useState("");
+  const [waSearch, setWaSearch] = useState("");
+  const [selectedWaJid, setSelectedWaJid] = useState("");
+  const [linkDisplayName, setLinkDisplayName] = useState("");
+  const [savingLink, setSavingLink] = useState(false);
+  const [linkError, setLinkError] = useState("");
+
+  // Reply bar state
+  const [replyChannel, setReplyChannel] = useState<"whatsapp" | "email">("whatsapp");
+  const [replySubject, setReplySubject] = useState("");
+  const [replyText, setReplyText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const timelineEndRef = useRef<HTMLDivElement | null>(null);
+
+  const loadBaseData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [contactsRes, inboxRes, sentRes, waRes] = await Promise.all([
+        fetch("/api/unified/contacts", { cache: "no-store" }),
+        fetch("/api/mail/inbox?folder=all-inboxes&limit=100", { cache: "no-store" }),
+        fetch("/api/mail/inbox?folder=sent&limit=100", { cache: "no-store" }),
+        fetch("/api/whatsapp?action=chats", { cache: "no-store" }),
+      ]);
+
+      if (contactsRes.ok) {
+        const cData = await contactsRes.json().catch(() => null);
+        if (Array.isArray(cData?.contacts)) {
+          setContacts(cData.contacts);
+        }
+      }
+
+      const combinedEmails: RealEmailItem[] = [];
+      if (inboxRes.ok) {
+        const iData = await inboxRes.json().catch(() => null);
+        for (const m of iData?.messages || []) {
+          combinedEmails.push({
+            id: `in-${m.uid}-${m.accountEmail || ""}`,
+            from: m.from || "",
+            fromName: m.fromName || m.from || "",
+            to: m.to || "",
+            subject: m.subject || "(No subject)",
+            snippet: m.snippet || "",
+            body: m.body || m.snippet || "",
+            date: m.date || "",
+            dateMs: m.date ? new Date(m.date).getTime() : 0,
+            folder: "inbox",
+          });
+        }
+      }
+      if (sentRes.ok) {
+        const sData = await sentRes.json().catch(() => null);
+        for (const m of sData?.messages || []) {
+          combinedEmails.push({
+            id: `sent-${m.uid}-${m.accountEmail || ""}`,
+            from: m.from || "",
+            fromName: m.fromName || m.from || "",
+            to: m.to || "",
+            subject: m.subject || "(No subject)",
+            snippet: m.snippet || "",
+            body: m.body || m.snippet || "",
+            date: m.date || "",
+            dateMs: m.date ? new Date(m.date).getTime() : 0,
+            folder: "sent",
+          });
+        }
+      }
+      setAllEmails(combinedEmails);
+
+      if (waRes.ok) {
+        const wData = await waRes.json().catch(() => null);
+        if (wData?.profileId) setWaProfileId(wData.profileId);
+        if (Array.isArray(wData?.chats)) {
+          setWaChats(wData.chats.filter((c: RealWaChat) => !c.isGroup));
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const id = setTimeout(() => {
+      void loadBaseData();
+    }, 0);
+    return () => clearTimeout(id);
+  }, [loadBaseData]);
+
+  const activeContact = useMemo(
+    () => contacts.find((c) => c.id === activeContactId) || null,
+    [contacts, activeContactId]
+  );
+
+  const loadWhatsAppForContact = useCallback(async (contact: UnifiedContact) => {
+    setLoadingTimeline(true);
+    try {
+      const res = await fetch(
+        `/api/whatsapp?action=messages&jid=${encodeURIComponent(
+          contact.whatsappJid
+        )}&profileId=${encodeURIComponent(contact.whatsappProfileId || "default")}`,
+        { cache: "no-store" }
+      );
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (Array.isArray(data?.messages)) {
+          setWaMessages(data.messages);
+        }
+      }
+    } finally {
+      setLoadingTimeline(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeContact) return;
+    const initId = setTimeout(() => {
+      void loadWhatsAppForContact(activeContact);
+    }, 0);
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadWhatsAppForContact(activeContact);
+      }
+    }, 6000);
+    return () => {
+      clearTimeout(initId);
+      clearInterval(t);
+    };
+  }, [activeContact, loadWhatsAppForContact]);
+
+  // Unique real email contacts extracted from actual Inbox + Sent emails
+  const realEmailDirectory = useMemo(() => {
+    const byEmail = new Map<string, { email: string; name: string }>();
+    for (const m of allEmails) {
+      const candidates =
+        m.folder === "sent"
+          ? [{ raw: m.to, name: "" }]
+          : [{ raw: m.from, name: m.fromName }];
+      for (const c of candidates) {
+        const clean = extractCleanEmail(c.raw);
+        if (!clean || !clean.includes("@")) continue;
+        if (!byEmail.has(clean)) {
+          byEmail.set(clean, {
+            email: clean,
+            name: c.name && c.name !== clean ? c.name : clean.split("@")[0],
+          });
+        }
+      }
+    }
+    return Array.from(byEmail.values()).sort((a, b) => a.email.localeCompare(b.email));
+  }, [allEmails]);
+
+  const filteredEmailDirectory = useMemo(() => {
+    const q = emailSearch.trim().toLowerCase();
+    if (!q) return realEmailDirectory.slice(0, 40);
+    return realEmailDirectory
+      .filter(
+        (e) =>
+          e.email.includes(q) || e.name.toLowerCase().includes(q)
+      )
+      .slice(0, 40);
+  }, [realEmailDirectory, emailSearch]);
+
+  const filteredWaChats = useMemo(() => {
+    const q = waSearch.trim().toLowerCase();
+    if (!q) return waChats.slice(0, 40);
+    return waChats
+      .filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          (c.phone || "").includes(q) ||
+          c.jid.toLowerCase().includes(q)
+      )
+      .slice(0, 40);
+  }, [waChats, waSearch]);
+
+  const filteredContacts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return contacts;
+    return contacts.filter(
+      (c) =>
+        c.displayName.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        (c.whatsappPhone || "").includes(q)
+    );
+  }, [contacts, searchQuery]);
+
+  const timelineItems = useMemo<TimelineItem[]>(() => {
+    if (!activeContact) return [];
+    const targetEmail = activeContact.email.toLowerCase();
+
+    const emailItems: TimelineItem[] = allEmails
+      .filter((m) => {
+        const fromClean = extractCleanEmail(m.from);
+        const toClean = extractCleanEmail(m.to);
+        return fromClean === targetEmail || toClean === targetEmail;
+      })
+      .map((m) => ({
+        kind: "email",
+        id: m.id,
+        timeMs: m.dateMs || 0,
+        fromMe: m.folder === "sent",
+        subject: m.subject,
+        text: (m.body || m.snippet || "").trim(),
+        meta: m.folder === "sent" ? `Email Sent` : `Email Received`,
+      }));
+
+    const waItems: TimelineItem[] = waMessages.map((w) => ({
+      kind: "whatsapp",
+      id: `wa-${w.id}`,
+      timeMs: (w.timestamp || 0) * 1000,
+      fromMe: w.fromMe,
+      text: w.text || (w.mediaType ? `[${w.mediaType}${w.fileName ? `: ${w.fileName}` : ""}]` : ""),
+      meta: w.fromMe ? "WhatsApp Sent" : "WhatsApp Received",
+    }));
+
+    return [...emailItems, ...waItems].sort((a, b) => a.timeMs - b.timeMs);
+  }, [activeContact, allEmails, waMessages]);
+
+  useEffect(() => {
+    if (timelineItems.length > 0) {
+      timelineEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [timelineItems.length, activeContactId]);
+
+  const handleSaveLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLinkError("");
+    const emailToSave = (selectedEmail || emailSearch).trim().toLowerCase();
+    const waChat = waChats.find((c) => c.jid === selectedWaJid);
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailToSave)) {
+      setLinkError("Please select or enter a valid real email address.");
+      return;
+    }
+    if (!waChat) {
+      setLinkError("Please select a real WhatsApp contact from your chats.");
+      return;
+    }
+
+    setSavingLink(true);
+    try {
+      const res = await fetch("/api/unified/contacts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          displayName: linkDisplayName.trim() || waChat.name || emailToSave.split("@")[0],
+          email: emailToSave,
+          whatsappJid: waChat.jid,
+          whatsappPhone: waChat.phone || waChat.jid.split("@")[0],
+          whatsappProfileId: waProfileId,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setLinkError(data?.error || "Failed to link contact.");
+        return;
+      }
+      setContacts((prev) => {
+        const filtered = prev.filter((p) => p.id !== data.contact.id);
+        return [data.contact, ...filtered];
+      });
+      setActiveContactId(data.contact.id);
+      setLinkModalOpen(false);
+      setSelectedEmail("");
+      setEmailSearch("");
+      setSelectedWaJid("");
+      setWaSearch("");
+      setLinkDisplayName("");
+      setNotice(`Linked ${data.contact.displayName} (Email + WhatsApp)`);
+      setTimeout(() => setNotice(null), 3000);
+    } finally {
+      setSavingLink(false);
+    }
+  };
+
+  const handleDeleteLink = async (id: string) => {
+    await fetch(`/api/unified/contacts?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }).catch(() => null);
+    setContacts((prev) => prev.filter((c) => c.id !== id));
+    if (activeContactId === id) setActiveContactId(null);
+  };
+
+  const handleSendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeContact || !replyText.trim() || sending) return;
+    setSending(true);
+    try {
+      if (replyChannel === "whatsapp") {
+        const res = await fetch("/api/whatsapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "send",
+            jid: activeContact.whatsappJid,
+            text: replyText.trim(),
+            profileId: activeContact.whatsappProfileId || waProfileId,
+          }),
+        });
+        if (res.ok) {
+          setReplyText("");
+          await loadWhatsAppForContact(activeContact);
+          setNotice("WhatsApp message sent");
+        }
+      } else {
+        const lastEmail = [...allEmails]
+          .reverse()
+          .find(
+            (m) =>
+              extractCleanEmail(m.from) === activeContact.email.toLowerCase() ||
+              extractCleanEmail(m.to) === activeContact.email.toLowerCase()
+          );
+        const subj =
+          replySubject.trim() ||
+          (lastEmail?.subject
+            ? lastEmail.subject.startsWith("Re:")
+              ? lastEmail.subject
+              : `Re: ${lastEmail.subject}`
+            : `Message for ${activeContact.displayName}`);
+        const res = await fetch("/api/send-mail", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: activeContact.email,
+            subject: subj,
+            text: replyText.trim(),
+          }),
+        });
+        if (res.ok) {
+          setAllEmails((prev) => [
+            ...prev,
+            {
+              id: `local-sent-${Date.now()}`,
+              from: "Me",
+              fromName: "Me",
+              to: activeContact.email,
+              subject: subj,
+              snippet: replyText.trim().slice(0, 110),
+              body: replyText.trim(),
+              date: new Date().toISOString(),
+              dateMs: Date.now(),
+              folder: "sent",
+            },
+          ]);
+          setReplyText("");
+          setReplySubject("");
+          setNotice(`Email sent to ${activeContact.email}`);
+        }
+      }
+      setTimeout(() => setNotice(null), 3000);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="h-screen w-full bg-[#f8f8f6] flex items-center justify-center">
+        <OneBoxLoader label="Loading Unified Messenger..." />
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-screen w-full bg-[#f8f8f6] flex flex-col overflow-hidden">
+      {/* Top Header */}
+      <header className="h-16 px-3 sm:px-5 bg-white border-b border-[#e5e7e2] flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <BrandLogo size="md" />
+          <div className="hidden sm:flex items-center gap-2 pl-3 border-l border-[#e5e7e2]">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-xs font-semibold">
+              Unified Messenger
+            </span>
+            <span className="text-xs text-[#5a655e]">Email + WhatsApp Timeline</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setLinkModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181c1a] hover:bg-[#2c332f] text-white text-xs font-medium cursor-pointer transition-colors"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>Link Contact</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadBaseData()}
+            title="Refresh contacts & messages"
+            className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+          <Link
+            href="/inbox"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Mail</span>
+          </Link>
+        </div>
+      </header>
+
+      {notice && (
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-2xl bg-white border border-[#e5e7e2] shadow-lg flex items-center gap-2 text-xs font-medium text-[#181c1a]">
+          <CheckCircle2 className="w-4 h-4 text-[#046638]" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {/* Main Split Workspace */}
+      <div className="flex-1 flex min-h-0">
+        {/* Left Contacts List */}
+        <aside
+          className={`${
+            activeContact ? "hidden md:flex" : "flex"
+          } w-full md:w-80 lg:w-96 bg-white border-r border-[#e5e7e2] flex-col shrink-0`}
+        >
+          <div className="p-3.5 border-b border-[#f2f3ef] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#181c1a]">
+                Linked Contacts ({contacts.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setLinkModalOpen(true)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add</span>
+              </button>
+            </div>
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#f8f8f6] border border-[#e5e7e2]">
+              <Search className="w-3.5 h-3.5 text-[#5a655e]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search linked contacts..."
+                className="w-full bg-transparent text-xs text-[#181c1a] placeholder-[#5a655e] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto divide-y divide-[#f2f3ef]">
+            {filteredContacts.length === 0 ? (
+              <div className="p-8 text-center space-y-3">
+                <div className="w-11 h-11 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center mx-auto">
+                  <Link2 className="w-5 h-5" />
+                </div>
+                <p className="text-sm font-semibold text-[#181c1a]">
+                  No unified contacts yet
+                </p>
+                <p className="text-xs text-[#5a655e]">
+                  Link a real email contact with their real WhatsApp chat to view both timelines together.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setLinkModalOpen(true)}
+                  className="px-4 py-2 rounded-full bg-[#2a7de1] text-white text-xs font-medium cursor-pointer"
+                >
+                  Link First Contact
+                </button>
+              </div>
+            ) : (
+              filteredContacts.map((c) => {
+                const isActive = c.id === activeContactId;
+                return (
+                  <div
+                    key={c.id}
+                    className={`flex items-center justify-between gap-2 px-3.5 py-3 cursor-pointer transition-colors ${
+                      isActive ? "bg-[#2a7de1]/8" : "hover:bg-[#f8f8f6]"
+                    }`}
+                    onClick={() => setActiveContactId(c.id)}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#2a7de1] to-[#128C7E] text-white flex items-center justify-center text-xs font-semibold shrink-0">
+                        {c.displayName.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#181c1a] truncate">
+                          {c.displayName}
+                        </p>
+                        <p className="text-[11px] text-[#2a7de1] truncate">
+                          {c.email}
+                        </p>
+                        <p className="text-[10px] text-[#128C7E] truncate">
+                          WhatsApp: {c.whatsappPhone ? `+${c.whatsappPhone}` : c.whatsappJid}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDeleteLink(c.id);
+                      }}
+                      title="Unlink contact"
+                      className="p-1.5 rounded-full text-[#5a655e] hover:bg-[#fee4e2] hover:text-[#b42318] cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* Right Unified Timeline */}
+        <section
+          className={`${
+            activeContact ? "flex" : "hidden md:flex"
+          } flex-1 flex-col min-w-0 bg-[#f8f8f6]`}
+        >
+          {!activeContact ? (
+            <div className="flex-1 flex flex-col items-center justify-center text-center p-8 space-y-3">
+              <div className="w-14 h-14 rounded-2xl bg-white border border-[#e5e7e2] shadow-xs flex items-center justify-center gap-1">
+                <Mail className="w-5 h-5 text-[#2a7de1]" />
+                <MessageSquare className="w-5 h-5 text-[#128C7E]" />
+              </div>
+              <h3 className="text-base font-semibold text-[#181c1a]">
+                Select a Unified Contact
+              </h3>
+              <p className="text-xs text-[#5a655e] max-w-sm">
+                View all Emails and WhatsApp messages for a real contact in one chronological timeline, and reply on either channel.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Contact Header */}
+              <div className="px-4 py-3 bg-white border-b border-[#e5e7e2] flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveContactId(null)}
+                    className="md:hidden p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#2a7de1] to-[#128C7E] text-white flex items-center justify-center text-xs font-semibold shrink-0">
+                    {activeContact.displayName.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[#181c1a] truncate">
+                      {activeContact.displayName}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#5a655e]">
+                      <span className="inline-flex items-center gap-1 text-[#2a7de1]">
+                        <Mail className="w-3 h-3" />
+                        {activeContact.email}
+                      </span>
+                      <span>•</span>
+                      <span className="inline-flex items-center gap-1 text-[#128C7E]">
+                        <MessageSquare className="w-3 h-3" />
+                        {activeContact.whatsappPhone
+                          ? `+${activeContact.whatsappPhone}`
+                          : activeContact.whatsappJid}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                {loadingTimeline && (
+                  <span className="text-[11px] text-[#5a655e]">Syncing...</span>
+                )}
+              </div>
+
+              {/* Combined Timeline */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3">
+                {timelineItems.length === 0 ? (
+                  <div className="py-16 text-center text-xs text-[#5a655e]">
+                    No Email or WhatsApp history found for this contact yet.
+                  </div>
+                ) : (
+                  timelineItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`flex ${item.fromMe ? "justify-end" : "justify-start"}`}
+                    >
+                      <div
+                        className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-4 py-2.5 shadow-xs border ${
+                          item.kind === "whatsapp"
+                            ? item.fromMe
+                              ? "bg-[#e7ffdb] border-[#25D366]/30 text-[#181c1a]"
+                              : "bg-white border-[#e5e7e2] text-[#181c1a]"
+                            : item.fromMe
+                            ? "bg-[#eef5ff] border-[#2a7de1]/25 text-[#181c1a]"
+                            : "bg-white border-[#2a7de1]/20 text-[#181c1a]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3 mb-1">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              item.kind === "whatsapp"
+                                ? "bg-[#25D366]/15 text-[#128C7E]"
+                                : "bg-[#2a7de1]/12 text-[#2a7de1]"
+                            }`}
+                          >
+                            {item.kind === "whatsapp" ? (
+                              <MessageSquare className="w-2.5 h-2.5" />
+                            ) : (
+                              <Mail className="w-2.5 h-2.5" />
+                            )}
+                            <span>{item.meta}</span>
+                          </span>
+                          <span className="text-[10px] text-[#5a655e]">
+                            {item.timeMs ? new Date(item.timeMs).toLocaleString() : ""}
+                          </span>
+                        </div>
+                        {item.kind === "email" && item.subject && (
+                          <p className="text-xs font-semibold text-[#181c1a] mb-1">
+                            {item.subject}
+                          </p>
+                        )}
+                        <p className="text-xs sm:text-[13px] whitespace-pre-wrap break-words leading-relaxed">
+                          {item.text || "(No text)"}
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                )}
+                <div ref={timelineEndRef} />
+              </div>
+
+              {/* Dual-Channel Reply Composer */}
+              <form
+                onSubmit={handleSendReply}
+                className="p-3 sm:p-4 bg-white border-t border-[#e5e7e2] space-y-2 shrink-0"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-medium text-[#5a655e]">Reply via:</span>
+                  <button
+                    type="button"
+                    onClick={() => setReplyChannel("whatsapp")}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                      replyChannel === "whatsapp"
+                        ? "bg-[#128C7E] text-white"
+                        : "bg-[#f2f3ef] text-[#5a655e]"
+                    }`}
+                  >
+                    <MessageSquare className="w-3 h-3" />
+                    <span>WhatsApp</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReplyChannel("email")}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                      replyChannel === "email"
+                        ? "bg-[#2a7de1] text-white"
+                        : "bg-[#f2f3ef] text-[#5a655e]"
+                    }`}
+                  >
+                    <Mail className="w-3 h-3" />
+                    <span>Email</span>
+                  </button>
+                </div>
+
+                {replyChannel === "email" && (
+                  <input
+                    type="text"
+                    value={replySubject}
+                    onChange={(e) => setReplySubject(e.target.value)}
+                    placeholder="Subject (optional — auto-threads Re:)"
+                    className="w-full px-3.5 py-1.5 rounded-xl border border-[#e5e7e2] text-xs text-[#181c1a] focus:border-[#2a7de1] focus:outline-none"
+                  />
+                )}
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder={
+                      replyChannel === "whatsapp"
+                        ? `Message ${activeContact.displayName} on WhatsApp...`
+                        : `Email ${activeContact.email}...`
+                    }
+                    className="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-[#f8f8f6] border border-[#e5e7e2] text-xs sm:text-sm text-[#181c1a] focus:border-[#2a7de1] focus:bg-white focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending || !replyText.trim()}
+                    className={`px-4 py-2.5 rounded-full text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer transition-colors ${
+                      replyChannel === "whatsapp"
+                        ? "bg-[#128C7E] hover:bg-[#0e7266]"
+                        : "bg-[#2a7de1] hover:bg-[#1e64c2]"
+                    }`}
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{sending ? "Sending..." : "Send"}</span>
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
+        </section>
+      </div>
+
+      {/* Link Real Email + Real WhatsApp Contact Modal */}
+      {linkModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveLink}
+            className="w-full max-w-lg bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-semibold text-[#181c1a]">
+                  Link Real Email + WhatsApp Contact
+                </h3>
+                <p className="text-xs text-[#5a655e]">
+                  Select the exact real email address and matching WhatsApp chat for this contact.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLinkModalOpen(false)}
+                className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {linkError && (
+              <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                {linkError}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#181c1a]">
+                1. Real Email Address
+              </label>
+              <input
+                type="text"
+                value={emailSearch}
+                onChange={(e) => {
+                  setEmailSearch(e.target.value);
+                  setSelectedEmail("");
+                }}
+                placeholder="Search mailbox contacts or type email..."
+                className="w-full px-3.5 py-2 rounded-xl border border-[#e5e7e2] text-xs text-[#181c1a] focus:border-[#2a7de1] focus:outline-none"
+              />
+              {filteredEmailDirectory.length > 0 && (
+                <div className="max-h-32 overflow-y-auto rounded-xl border border-[#e5e7e2] divide-y divide-[#f2f3ef]">
+                  {filteredEmailDirectory.map((item) => (
+                    <button
+                      key={item.email}
+                      type="button"
+                      onClick={() => {
+                        setSelectedEmail(item.email);
+                        setEmailSearch(item.email);
+                        if (!linkDisplayName) setLinkDisplayName(item.name);
+                      }}
+                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between cursor-pointer ${
+                        selectedEmail === item.email
+                          ? "bg-[#2a7de1]/10 text-[#2a7de1] font-semibold"
+                          : "hover:bg-[#f8f8f6] text-[#181c1a]"
+                      }`}
+                    >
+                      <span className="truncate">{item.name}</span>
+                      <span className="text-[11px] text-[#5a655e] truncate ml-2">
+                        {item.email}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#181c1a]">
+                2. Real WhatsApp Contact
+              </label>
+              <input
+                type="text"
+                value={waSearch}
+                onChange={(e) => setWaSearch(e.target.value)}
+                placeholder="Search your real WhatsApp chats..."
+                className="w-full px-3.5 py-2 rounded-xl border border-[#e5e7e2] text-xs text-[#181c1a] focus:border-[#128C7E] focus:outline-none"
+              />
+              <div className="max-h-36 overflow-y-auto rounded-xl border border-[#e5e7e2] divide-y divide-[#f2f3ef]">
+                {filteredWaChats.length === 0 ? (
+                  <p className="p-3 text-xs text-[#5a655e]">
+                    No WhatsApp chats found. Connect WhatsApp first.
+                  </p>
+                ) : (
+                  filteredWaChats.map((chat) => (
+                    <button
+                      key={chat.jid}
+                      type="button"
+                      onClick={() => {
+                        setSelectedWaJid(chat.jid);
+                        if (!linkDisplayName) setLinkDisplayName(chat.name);
+                      }}
+                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between cursor-pointer ${
+                        selectedWaJid === chat.jid
+                          ? "bg-[#25D366]/15 text-[#128C7E] font-semibold"
+                          : "hover:bg-[#f8f8f6] text-[#181c1a]"
+                      }`}
+                    >
+                      <span className="truncate">{chat.name}</span>
+                      <span className="text-[11px] text-[#5a655e] shrink-0 ml-2">
+                        {chat.phone ? `+${chat.phone}` : chat.jid}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#181c1a]">
+                Contact Display Name
+              </label>
+              <input
+                type="text"
+                value={linkDisplayName}
+                onChange={(e) => setLinkDisplayName(e.target.value)}
+                placeholder="e.g. Amit Chavda"
+                className="w-full px-3.5 py-2 rounded-xl border border-[#e5e7e2] text-xs text-[#181c1a] focus:border-[#2a7de1] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setLinkModalOpen(false)}
+                className="px-4 py-2 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingLink}
+                className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {savingLink ? "Linking..." : "Save Unified Contact"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

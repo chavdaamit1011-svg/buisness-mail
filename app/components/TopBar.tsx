@@ -19,6 +19,7 @@ import {
   Check,
   Cloud,
   Menu,
+  MessagesSquare,
   Paperclip,
 } from "lucide-react";
 import { EmailMessage, SmtpConfig } from "../types/mail";
@@ -401,6 +402,22 @@ export default function TopBar({
             </Tooltip>
           )
         )}
+
+        <Tooltip content="Unified Messenger (Email + WhatsApp)" side="bottom">
+          <Link
+            href="/unified"
+            aria-label="Unified Messenger"
+            className={`relative p-2.5 rounded-full transition-colors cursor-pointer inline-flex items-center justify-center ${
+              hasWallpaper
+                ? lightText
+                  ? "hover:bg-white/15 text-white"
+                  : "hover:bg-black/10 text-[#181c1a]"
+                : "hover:bg-[#2a7de1]/12 text-[#2a7de1]"
+            }`}
+          >
+            <MessagesSquare className="w-5 h-5" />
+          </Link>
+        </Tooltip>
 
         <Tooltip content="Open WhatsApp Chats" side="bottom">
           <Link

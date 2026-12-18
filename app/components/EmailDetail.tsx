@@ -33,9 +33,7 @@ import {
   Tag,
   Check,
   Printer,
-  FileCode,
   Eye,
-  Languages,
   Pin,
   VolumeX,
   Sparkles,
@@ -414,13 +412,6 @@ export default function EmailDetail({
     }));
   };
   const [previewAtt, setPreviewAtt] = useState<EmailAttachment | null>(null);
-  const [rawModal, setRawModal] = useState<{
-    loading: boolean;
-    headers?: string;
-    raw?: string;
-    error?: string;
-    downloadUrl?: string;
-  } | null>(null);
   const [reactionsByMsg, setReactionsByMsg] = useState<Record<string, Record<string, number>>>({});
 
   // Inline Reply / Forward composer state
@@ -707,64 +698,6 @@ export default function EmailDetail({
               className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
             >
               <Printer className="w-4 h-4" />
-            </motion.button>
-          </Tooltip>
-          {latestMsg.id.startsWith("imap-") && (
-            <Tooltip content="Show original / Raw headers & .eml" side="bottom">
-              <motion.button
-                {...hoverScaleProps}
-                onClick={async () => {
-                  const uidMatch = latestMsg.id.match(/-(\d+)$/);
-                  if (!uidMatch) return;
-                  const uid = uidMatch[1];
-                  const folder = latestMsg.folder || "inbox";
-                  const acc = latestMsg.accountEmail
-                    ? `&account=${encodeURIComponent(latestMsg.accountEmail)}`
-                    : "";
-                  const dlUrl = `/api/mail/raw?folder=${encodeURIComponent(folder)}&uid=${uid}${acc}&download=1`;
-                  setRawModal({ loading: true, downloadUrl: dlUrl });
-                  try {
-                    const r = await fetch(
-                      `/api/mail/raw?folder=${encodeURIComponent(folder)}&uid=${uid}${acc}`
-                    );
-                    const d = await r.json();
-                    if (!r.ok || !d?.ok) {
-                      throw new Error(d?.error || "Could not load original");
-                    }
-                    setRawModal({
-                      loading: false,
-                      headers: d.headers,
-                      raw: d.raw,
-                      downloadUrl: dlUrl,
-                    });
-                  } catch (e) {
-                    setRawModal({
-                      loading: false,
-                      error: e instanceof Error ? e.message : "Failed",
-                      downloadUrl: dlUrl,
-                    });
-                  }
-                }}
-                className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
-              >
-                <FileCode className="w-4 h-4" />
-              </motion.button>
-            </Tooltip>
-          )}
-          <Tooltip content="Translate message" side="bottom">
-            <motion.button
-              {...hoverScaleProps}
-              onClick={() => {
-                const snippet = (latestMsg.body || "").slice(0, 1500);
-                window.open(
-                  `https://translate.google.com/?sl=auto&tl=en&text=${encodeURIComponent(snippet)}`,
-                  "_blank",
-                  "noopener,noreferrer"
-                );
-              }}
-              className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
-            >
-              <Languages className="w-4 h-4" />
             </motion.button>
           </Tooltip>
           {onToggleMessageLabel && labels.length > 0 && (
@@ -1978,59 +1911,6 @@ export default function EmailDetail({
                   alt={previewAtt.name}
                   className="max-w-full max-h-[70vh] rounded-xl object-contain shadow-sm"
                 />
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Show Original / Raw Headers & .eml Export Modal */}
-      {rawModal && (
-        <div
-          className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setRawModal(null)}
-        >
-          <div
-            className="bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-3.5 border-b border-[#e5e7e2] flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-[#181c1a]">
-                  Original Message Headers &amp; Source
-                </p>
-                <p className="text-xs text-[#5a655e]">
-                  Raw RFC 5322 headers and MIME source
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {rawModal.downloadUrl && (
-                  <a
-                    href={rawModal.downloadUrl}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#046638] text-white text-xs font-medium hover:bg-[#03522d]"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download .eml</span>
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setRawModal(null)}
-                  className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 overflow-auto p-4 bg-[#f8f8f6]">
-              {rawModal.loading ? (
-                <p className="text-xs text-[#5a655e]">Loading raw source...</p>
-              ) : rawModal.error ? (
-                <p className="text-xs text-[#b42318]">{rawModal.error}</p>
-              ) : (
-                <pre className="text-[11px] leading-relaxed font-mono text-[#181c1a] whitespace-pre-wrap break-all bg-white p-4 rounded-2xl border border-[#e5e7e2]">
-                  {rawModal.raw || rawModal.headers}
-                </pre>
               )}
             </div>
           </div>

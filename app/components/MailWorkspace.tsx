@@ -425,9 +425,17 @@ export default function MailWorkspace({
         .catch(() => null);
     };
     loadTracking();
-    const t = setInterval(loadTracking, 15000);
+    const onFocus = () => loadTracking();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") loadTracking();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    const t = setInterval(loadTracking, 10000);
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
       clearInterval(t);
     };
   }, [loggedInEmail, activeFolder]);
@@ -1457,6 +1465,18 @@ export default function MailWorkspace({
     );
     if (target && !target.isRead) {
       void runImapAction(target.folder || activeFolder, [id], "read");
+    }
+    if (target && target.folder !== "sent" && target.senderEmail) {
+      void fetch("/api/mail/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "mark_read",
+          senderEmail: target.senderEmail,
+          recipientEmail: target.accountEmail || loggedInEmail || "",
+          subject: target.subject,
+        }),
+      }).catch(() => null);
     }
   };
 

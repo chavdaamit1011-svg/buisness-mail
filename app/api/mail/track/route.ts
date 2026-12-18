@@ -17,22 +17,44 @@ export async function GET(req: NextRequest) {
 
   // 1. Tracking pixel hit from recipient's email client
   if (id) {
-    // Ignore hits from the logged-in OneBox sender's own browser session
-    const viewerSession = getSessionFromRequest(req);
-    const linkedTokens = readAccountTokensCookie(req);
-    const isOneBoxBrowser =
-      Boolean(viewerSession?.email) || Object.keys(linkedTokens).length > 0;
-
-    if (!isOneBoxBrowser && isDatabaseConfigured()) {
+    if (isDatabaseConfigured()) {
       await ensureSentTrackingTable();
-      await query(
-        `UPDATE sent_mail_tracking
-         SET status = 'read',
-             read_at = COALESCE(read_at, NOW()),
-             read_count = read_count + 1
-         WHERE tracking_id = $1`,
-        [id]
-      ).catch(() => null);
+      const viewerSession = getSessionFromRequest(req);
+      const linkedTokens = readAccountTokensCookie(req);
+      const viewerEmails = new Set(
+        [
+          viewerSession?.email?.toLowerCase(),
+          ...Object.keys(linkedTokens).map((e) => e.trim().toLowerCase()),
+        ].filter((e): e is string => Boolean(e))
+      );
+
+      let skipSelfOpen = false;
+      if (viewerEmails.size > 0) {
+        const rowRes = await query<{ sender_email: string; recipient_email: string }>(
+          `SELECT LOWER(sender_email) AS sender_email, LOWER(recipient_email) AS recipient_email
+           FROM sent_mail_tracking WHERE tracking_id = $1 LIMIT 1`,
+          [id]
+        ).catch(() => null);
+        const row = rowRes?.rows[0];
+        if (
+          row &&
+          viewerEmails.has(row.sender_email) &&
+          !viewerEmails.has(row.recipient_email)
+        ) {
+          skipSelfOpen = true;
+        }
+      }
+
+      if (!skipSelfOpen) {
+        await query(
+          `UPDATE sent_mail_tracking
+           SET status = 'read',
+               read_at = COALESCE(read_at, NOW()),
+               read_count = read_count + 1
+           WHERE tracking_id = $1`,
+          [id]
+        ).catch(() => null);
+      }
     }
     return new NextResponse(TRANSPARENT_GIF, {
       status: 200,
@@ -112,6 +134,43 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
   const body = await req.json().catch(() => ({}));
+
+  if (body?.action === "mark_read") {
+    const senderEmail = String(body?.senderEmail || "")
+      .replace(/^.*<([^>]+)>.*$/, "$1")
+      .trim()
+      .toLowerCase();
+    const recipientEmail = String(body?.recipientEmail || session.email || "")
+      .replace(/^.*<([^>]+)>.*$/, "$1")
+      .trim()
+      .toLowerCase();
+    const subject = String(body?.subject || "").trim().toLowerCase();
+    if (
+      isDatabaseConfigured() &&
+      senderEmail &&
+      recipientEmail &&
+      senderEmail !== recipientEmail
+    ) {
+      await ensureSentTrackingTable();
+      await query(
+        `UPDATE sent_mail_tracking
+         SET status = 'read',
+             read_at = COALESCE(read_at, NOW()),
+             read_count = read_count + 1
+         WHERE tracking_id = (
+           SELECT tracking_id FROM sent_mail_tracking
+           WHERE LOWER(sender_email) = $1
+             AND LOWER(recipient_email) = $2
+             AND ($3 = '' OR LOWER(TRIM(subject)) = $3)
+           ORDER BY sent_at DESC
+           LIMIT 1
+         )`,
+        [senderEmail, recipientEmail, subject]
+      ).catch(() => null);
+    }
+    return NextResponse.json({ ok: true });
+  }
+
   if (body?.action !== "edit") {
     return NextResponse.json({ ok: false, error: "Unknown action" }, { status: 400 });
   }

@@ -221,9 +221,11 @@ function detectPhishingWarnings(msg: EmailMessage): string[] {
 function EmailHtmlFrame({
   html,
   blockImages = false,
+  stripTrackingPixel = false,
 }: {
   html: string;
   blockImages?: boolean;
+  stripTrackingPixel?: boolean;
 }) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState(48);
@@ -247,9 +249,11 @@ function EmailHtmlFrame({
       ],
       FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "meta", "base"],
     });
-    // Never fire our own read-tracking pixel when viewing emails inside OneBox
-    return sanitized.replace(/<img\b[^>]*\/api\/mail\/track[^>]*>/gi, "");
-  }, [html]);
+    // Never fire our own read-tracking pixel when the sender views their own email inside OneBox
+    return stripTrackingPixel
+      ? sanitized.replace(/<img\b[^>]*\/api\/mail\/track[^>]*>/gi, "")
+      : sanitized;
+  }, [html, stripTrackingPixel]);
 
   const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${
     blockImages ? "data:" : "https: http: data:"
@@ -1387,6 +1391,7 @@ export default function EmailDetail({
                           <EmailHtmlFrame
                             html={msg.bodyHtml}
                             blockImages={imagesBlocked}
+                            stripTrackingPixel={isMe || msg.folder === "sent"}
                           />
                         ) : (
                           <LinkifiedText text={main} />

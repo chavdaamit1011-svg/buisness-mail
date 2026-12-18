@@ -8,8 +8,6 @@ import {
   type TrackingBroadcastPayload,
 } from "@/lib/services/tracking.service";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session?.email) {

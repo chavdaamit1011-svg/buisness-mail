@@ -641,19 +641,19 @@ export default function UnifiedWorkspace() {
 
   if (loading) {
     return (
-      <div className="h-screen w-full bg-[#f8f8f6] flex items-center justify-center">
+      <div className="h-[100dvh] w-full bg-[#f8f8f6] flex items-center justify-center">
         <OneBoxLoader label="Loading Unified Messenger..." />
       </div>
     );
   }
 
   return (
-    <div className="h-screen w-full bg-[#f8f8f6] flex flex-col overflow-hidden">
+    <div className="h-[100dvh] w-full bg-[#f8f8f6] flex flex-col overflow-hidden">
       {/* Top Header */}
-      <header className="h-16 px-3 sm:px-5 bg-white border-b border-[#e5e7e2] flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <BrandLogo size="md" />
-          <div className="hidden sm:flex items-center gap-2 pl-3 border-l border-[#e5e7e2]">
+      <header className="h-14 sm:h-16 px-2.5 sm:px-5 bg-white border-b border-[#e5e7e2] flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <BrandLogo size="sm" />
+          <div className="hidden md:flex items-center gap-2 pl-3 border-l border-[#e5e7e2]">
             <span className="px-2.5 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-xs font-semibold">
               Unified Messenger
             </span>
@@ -663,14 +663,15 @@ export default function UnifiedWorkspace() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={openNewLinkModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181c1a] hover:bg-[#2c332f] text-white text-xs font-medium cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[#181c1a] hover:bg-[#2c332f] text-white text-xs font-medium cursor-pointer transition-colors"
           >
             <UserPlus className="w-3.5 h-3.5" />
-            <span>Link Contact</span>
+            <span className="hidden sm:inline">Link Contact</span>
+            <span className="sm:hidden">Link</span>
           </button>
           <button
             type="button"
@@ -682,10 +683,11 @@ export default function UnifiedWorkspace() {
           </button>
           <Link
             href="/inbox"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Mail</span>
+            <span className="hidden sm:inline">Back to Mail</span>
+            <span className="sm:hidden">Mail</span>
           </Link>
         </div>
       </header>
@@ -888,10 +890,11 @@ export default function UnifiedWorkspace() {
                   <button
                     type="button"
                     onClick={() => openEditLinkModal(activeContact)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f8f8f6] text-[11px] font-medium text-[#181c1a] cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f8f8f6] text-[11px] font-medium text-[#181c1a] cursor-pointer shrink-0"
                   >
                     <Pencil className="w-3 h-3" />
-                    <span>Edit Emails</span>
+                    <span className="hidden sm:inline">Edit Emails</span>
+                    <span className="sm:hidden">Edit</span>
                   </button>
                 </div>
               </div>
@@ -979,7 +982,7 @@ export default function UnifiedWorkspace() {
               {/* Dual-Channel Reply Composer */}
               <form
                 onSubmit={handleSendReply}
-                className="p-3 sm:p-4 bg-white border-t border-[#e5e7e2] space-y-2 shrink-0"
+                className="p-2.5 sm:p-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white border-t border-[#e5e7e2] space-y-2 shrink-0"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-medium text-[#5a655e]">Reply via:</span>
@@ -1066,10 +1069,10 @@ export default function UnifiedWorkspace() {
 
       {/* Step 1: Verified WhatsApp Number -> Step 2: Multi-Email + Auto-Detect OneBox Modal */}
       {linkModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleSaveLink}
-            className="w-full max-w-lg bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl border border-[#e5e7e2] shadow-2xl p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div>

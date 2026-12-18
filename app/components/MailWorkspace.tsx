@@ -2627,10 +2627,9 @@ export default function MailWorkspace({
             </div>
           )}
 
-          <AnimatePresence mode="wait">
-            {activeEmail ? (
-              <div className={splitPane ? "w-full lg:w-1/2 h-full" : "w-full h-full"}>
-                <EmailDetail
+          {activeEmail ? (
+            <div className={splitPane ? "w-full lg:w-1/2 h-full" : "w-full h-full"}>
+              <EmailDetail
                   email={activeEmail}
                   threadEmails={activeThreadEmails}
                   labels={labels}
@@ -2727,22 +2726,21 @@ export default function MailWorkspace({
                   onDownloadAttachment={(fileName) =>
                     showToast(`Downloading ${fileName}...`)
                   }
-                  isSplitPane={splitPane}
-                />
+                isSplitPane={splitPane}
+              />
+            </div>
+          ) : (
+            splitPane && (
+              <div className="hidden lg:flex lg:w-1/2 h-full bg-white/85 backdrop-blur-xl rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] flex-col items-center justify-center text-center p-8">
+                <p className="text-sm font-semibold text-[#181c1a]">
+                  {!loadedFolders[activeFolder] ? "Loading..." : "No message selected"}
+                </p>
+                <p className="text-xs text-[#5a655e] mt-1">
+                  Select an email from the list to read it here.
+                </p>
               </div>
-            ) : (
-              splitPane && (
-                <div className="hidden lg:flex lg:w-1/2 h-full bg-white/85 backdrop-blur-xl rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] flex-col items-center justify-center text-center p-8">
-                  <p className="text-sm font-semibold text-[#181c1a]">
-                    {!loadedFolders[activeFolder] ? "Loading..." : "No message selected"}
-                  </p>
-                  <p className="text-xs text-[#5a655e] mt-1">
-                    Select an email from the list to read it here.
-                  </p>
-                </div>
-              )
-            )}
-          </AnimatePresence>
+            )
+          )}
           </>
           )}
         </main>

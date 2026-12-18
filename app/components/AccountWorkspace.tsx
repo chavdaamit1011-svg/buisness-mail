@@ -20,6 +20,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   LogIn,
+  LogOut,
   Mail,
   Menu,
   Paperclip,
@@ -211,6 +212,7 @@ export default function AccountWorkspace() {
   const [newDelegate, setNewDelegate] = useState("");
   const [applyToAllLinked, setApplyToAllLinked] = useState(true);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [accountActionEmail, setAccountActionEmail] = useState<string | null>(null);
 
   const loadSecurityData = useCallback(async () => {
     const res = await fetch("/api/account/security", { cache: "no-store" });
@@ -251,6 +253,95 @@ export default function AccountWorkspace() {
       setLoading(false);
     }
   }, []);
+
+  const clearMailCache = () => {
+    try {
+      sessionStorage.removeItem("kalpit_mail_cache_v1");
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleRemoveAccount = async (targetEmail: string) => {
+    setAccountActionEmail(targetEmail);
+    setNotice(null);
+    try {
+      clearMailCache();
+      const res = await fetch("/api/auth/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "remove", email: targetEmail }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setNotice({
+          type: "err",
+          text: data?.error || `Failed to sign out ${targetEmail}.`,
+        });
+        return;
+      }
+
+      const accRes = await fetch("/api/auth/accounts", { cache: "no-store" });
+      const accData = accRes.ok ? await accRes.json().catch(() => null) : null;
+      const remaining = Array.isArray(accData?.accounts) ? accData.accounts : [];
+
+      if (remaining.length === 0 || !accData?.activeEmail) {
+        router.push("/login");
+        return;
+      }
+
+      await Promise.all([loadAccount(), loadSecurityData()]);
+      setNotice({
+        type: "ok",
+        text: `Signed out and removed ${targetEmail}.`,
+      });
+    } finally {
+      setAccountActionEmail(null);
+    }
+  };
+
+  const handleSwitchAccount = async (targetEmail: string) => {
+    setAccountActionEmail(targetEmail);
+    setNotice(null);
+    try {
+      clearMailCache();
+      const res = await fetch("/api/auth/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "switch", email: targetEmail }),
+      });
+      if (!res.ok) {
+        setNotice({
+          type: "err",
+          text: "Session expired — please sign in again.",
+        });
+        router.push("/login");
+        return;
+      }
+      await Promise.all([loadAccount(), loadSecurityData()]);
+      setNotice({
+        type: "ok",
+        text: `Switched active account to ${targetEmail}.`,
+      });
+    } finally {
+      setAccountActionEmail(null);
+    }
+  };
+
+  const handleSignOutAll = async () => {
+    setAccountActionEmail("__all__");
+    try {
+      clearMailCache();
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ all: true }),
+      }).catch(() => null);
+      router.push("/login");
+    } finally {
+      setAccountActionEmail(null);
+    }
+  };
 
   const loadStorageBreakdown = useCallback(async () => {
     setStorageLoading(true);
@@ -649,6 +740,32 @@ export default function AccountWorkspace() {
                 </button>
               );
             })}
+            <div className="pt-2 mt-2 border-t border-[#f2f3ef] space-y-1">
+              <button
+                type="button"
+                disabled={accountActionEmail !== null}
+                onClick={() => handleRemoveAccount(profile.email)}
+                className="w-full px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-[13px] font-medium text-[#b42318] hover:bg-[#fef3f2] disabled:opacity-50 cursor-pointer transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>
+                  {accountActionEmail === profile.email
+                    ? "Signing out..."
+                    : "Sign out"}
+                </span>
+              </button>
+              {linkedAccounts.length > 1 && (
+                <button
+                  type="button"
+                  disabled={accountActionEmail !== null}
+                  onClick={handleSignOutAll}
+                  className="w-full px-3.5 py-2 rounded-2xl flex items-center gap-3 text-xs font-medium text-[#5a655e] hover:bg-[#f8f8f6] disabled:opacity-50 cursor-pointer transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign out all accounts</span>
+                </button>
+              )}
+            </div>
           </div>
         </aside>
 
@@ -709,6 +826,38 @@ export default function AccountWorkspace() {
                       </button>
                     );
                   })}
+                </div>
+                <div className="pt-2 mt-auto border-t border-[#f2f3ef] space-y-1">
+                  <button
+                    type="button"
+                    disabled={accountActionEmail !== null}
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      handleRemoveAccount(profile.email);
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-[13px] font-medium text-[#b42318] hover:bg-[#fef3f2] disabled:opacity-50 cursor-pointer transition-colors"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>
+                      {accountActionEmail === profile.email
+                        ? "Signing out..."
+                        : "Sign out"}
+                    </span>
+                  </button>
+                  {linkedAccounts.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={accountActionEmail !== null}
+                      onClick={() => {
+                        setMobileNavOpen(false);
+                        handleSignOutAll();
+                      }}
+                      className="w-full px-3.5 py-2 rounded-2xl flex items-center gap-3 text-xs font-medium text-[#5a655e] hover:bg-[#f8f8f6] disabled:opacity-50 cursor-pointer transition-colors"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign out all accounts</span>
+                    </button>
+                  )}
                 </div>
               </motion.aside>
             </div>
@@ -792,6 +941,31 @@ export default function AccountWorkspace() {
                   <span className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#046638]/10 text-[#046638]">
                     {roleBadge} · {profile.domainName}
                   </span>
+                  <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      disabled={accountActionEmail !== null}
+                      onClick={() => handleRemoveAccount(profile.email)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#f2d0ce] bg-[#fef3f2] hover:bg-[#fee4e2] text-[#b42318] text-xs font-medium disabled:opacity-50 cursor-pointer transition-colors"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>
+                        {accountActionEmail === profile.email
+                          ? "Signing out..."
+                          : "Sign out of this account"}
+                      </span>
+                    </button>
+                    {linkedAccounts.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={accountActionEmail !== null}
+                        onClick={handleSignOutAll}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f8f8f6] text-[#5a655e] text-xs font-medium disabled:opacity-50 cursor-pointer transition-colors"
+                      >
+                        <span>Sign out all ({linkedAccounts.length})</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1114,27 +1288,65 @@ export default function AccountWorkspace() {
                 </div>
 
                 <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
-                    <Users className="w-4 h-4 text-[#4a007e]" />
-                    <span>Signed-in Browser Accounts ({linkedAccounts.length})</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
+                      <Users className="w-4 h-4 text-[#4a007e]" />
+                      <span>Signed-in Browser Accounts ({linkedAccounts.length})</span>
+                    </div>
+                    {linkedAccounts.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={accountActionEmail !== null}
+                        onClick={handleSignOutAll}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[#f2d0ce] bg-[#fef3f2] hover:bg-[#fee4e2] text-[#b42318] text-[11px] font-medium disabled:opacity-50 cursor-pointer transition-colors"
+                      >
+                        <LogOut className="w-3 h-3" />
+                        <span>Sign out all</span>
+                      </button>
+                    )}
                   </div>
                   <div className="divide-y divide-[#f2f3ef] text-xs">
-                    {linkedAccounts.map((acc) => (
-                      <div
-                        key={acc.email}
-                        className="py-2.5 flex items-center justify-between"
-                      >
-                        <span className="font-medium text-[#181c1a]">
-                          {acc.email}
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#f2f3ef] text-[#5a655e] capitalize">
-                          {acc.email.toLowerCase() ===
-                          profile.email.toLowerCase()
-                            ? `Active (${acc.role})`
-                            : acc.role}
-                        </span>
-                      </div>
-                    ))}
+                    {linkedAccounts.map((acc) => {
+                      const isActive =
+                        acc.email.toLowerCase() === profile.email.toLowerCase();
+                      const isBusy = accountActionEmail === acc.email;
+                      return (
+                        <div
+                          key={acc.email}
+                          className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-medium text-[#181c1a] truncate">
+                              {acc.email}
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#f2f3ef] text-[#5a655e] capitalize shrink-0">
+                              {isActive ? `Active (${acc.role})` : acc.role}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!isActive && (
+                              <button
+                                type="button"
+                                disabled={accountActionEmail !== null}
+                                onClick={() => handleSwitchAccount(acc.email)}
+                                className="px-2.5 py-1 rounded-full border border-[#e5e7e2] bg-white hover:border-[#2a7de1]/40 text-[#2a7de1] text-[11px] font-medium disabled:opacity-50 cursor-pointer transition-colors"
+                              >
+                                Switch
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={accountActionEmail !== null}
+                              onClick={() => handleRemoveAccount(acc.email)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#f2d0ce] bg-[#fef3f2] hover:bg-[#fee4e2] text-[#b42318] text-[11px] font-medium disabled:opacity-50 cursor-pointer transition-colors"
+                            >
+                              <LogOut className="w-3 h-3" />
+                              <span>{isBusy ? "Removing..." : "Log out"}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 

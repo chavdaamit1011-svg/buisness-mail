@@ -57,6 +57,7 @@ interface TopBarProps {
     avatarUrl?: string | null;
   }[];
   onSwitchAccount?: (email: string) => void;
+  onRemoveAccount?: (email: string) => void;
   isAdmin?: boolean;
   isOwner?: boolean;
   authLoading?: boolean;
@@ -78,6 +79,7 @@ export default function TopBar({
   loggedInEmail,
   accounts = [],
   onSwitchAccount,
+  onRemoveAccount,
   isAdmin = false,
   isOwner = false,
   authLoading = false,
@@ -579,42 +581,57 @@ export default function TopBar({
                 {accountsExpanded && (
                   <div className="bg-white rounded-2xl border border-[#e5e7e2] divide-y divide-[#f2f3ef] overflow-hidden">
                     {otherAccounts.map((acc) => (
-                      <button
+                      <div
                         key={acc.email}
-                        type="button"
-                        onClick={() => {
-                          setAccountMenuOpen(false);
-                          onSwitchAccount?.(acc.email);
-                        }}
-                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer transition-colors"
+                        className="w-full px-2 py-1.5 flex items-center justify-between gap-1 hover:bg-[#f2f3ef] transition-colors"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-full bg-[#4a007e] text-white flex items-center justify-center text-xs font-semibold shrink-0 overflow-hidden">
-                            {acc.avatarUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={acc.avatarUrl}
-                                alt={acc.displayName || acc.email}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              getAvatarInitials(acc.displayName, acc.email)
-                            )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            onSwitchAccount?.(acc.email);
+                          }}
+                          className="flex-1 min-w-0 px-1.5 py-1 flex items-center justify-between gap-2.5 text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-full bg-[#4a007e] text-white flex items-center justify-center text-xs font-semibold shrink-0 overflow-hidden">
+                              {acc.avatarUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={acc.avatarUrl}
+                                  alt={acc.displayName || acc.email}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                getAvatarInitials(acc.displayName, acc.email)
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-[#181c1a] truncate">
+                                {acc.displayName || acc.email.split("@")[0]}
+                              </p>
+                              <p className="text-[11px] text-[#5a655e] truncate">
+                                {acc.email}
+                              </p>
+                            </div>
                           </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-[#181c1a] truncate">
-                              {acc.displayName || acc.email.split("@")[0]}
-                            </p>
-                            <p className="text-[11px] text-[#5a655e] truncate">
-                              {acc.email}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#f2f3ef] text-[#5a655e] capitalize shrink-0">
-                          {acc.role}
-                        </span>
-                      </button>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#f2f3ef] text-[#5a655e] capitalize shrink-0">
+                            {acc.role}
+                          </span>
+                        </button>
+                        {onRemoveAccount && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveAccount(acc.email)}
+                            title={`Remove ${acc.email}`}
+                            aria-label={`Remove ${acc.email}`}
+                            className="p-1.5 rounded-full hover:bg-[#fee4e2] text-[#5a655e] hover:text-[#b42318] cursor-pointer transition-colors shrink-0"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     ))}
 
                     <Link

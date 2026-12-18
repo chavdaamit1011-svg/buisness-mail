@@ -847,6 +847,22 @@ export default function MailWorkspace({
     showToast("Signed out of OneBox");
   };
 
+  const handleRemoveAccount = async (targetEmail: string) => {
+    const res = await fetch("/api/auth/accounts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "remove", email: targetEmail }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      showToast(`Failed to remove ${targetEmail}`);
+      return;
+    }
+    setAccounts((prev) =>
+      prev.filter((a) => a.email.toLowerCase() !== targetEmail.toLowerCase())
+    );
+    showToast(`Removed ${targetEmail}`);
+  };
+
   const handleSwitchAccount = async (targetEmail: string) => {
     try {
       sessionStorage.removeItem("kalpit_mail_cache_v1");
@@ -2143,6 +2159,7 @@ export default function MailWorkspace({
         loggedInEmail={loggedInEmail}
         accounts={accounts}
         onSwitchAccount={handleSwitchAccount}
+        onRemoveAccount={handleRemoveAccount}
         isAdmin={loggedInRole === "admin"}
         isOwner={loggedInRole === "owner"}
         authLoading={authLoading}

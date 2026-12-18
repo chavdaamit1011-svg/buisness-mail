@@ -14,14 +14,17 @@ async function ensureUnifiedContactsTable() {
       owner_email TEXT NOT NULL,
       display_name TEXT NOT NULL,
       email TEXT NOT NULL,
+      emails JSONB NOT NULL DEFAULT '[]'::jsonb,
       whatsapp_jid TEXT NOT NULL,
       whatsapp_phone TEXT,
       whatsapp_profile_id TEXT NOT NULL DEFAULT 'default',
       verified BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (owner_email, email, whatsapp_jid)
+      UNIQUE (owner_email, whatsapp_jid)
     );
+    ALTER TABLE unified_contacts
+      ADD COLUMN IF NOT EXISTS emails JSONB NOT NULL DEFAULT '[]'::jsonb;
     CREATE INDEX IF NOT EXISTS idx_unified_contacts_owner
       ON unified_contacts (LOWER(owner_email), updated_at DESC);
   `).catch(() => null);
@@ -39,51 +42,103 @@ function getOwnerEmails(req: NextRequest): string[] {
   ).filter(Boolean);
 }
 
+async function detectOneBoxEmails(emails: string[]): Promise<string[]> {
+  if (!isDatabaseConfigured() || emails.length === 0) return [];
+  const clean = Array.from(new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean)));
+  const domains = Array.from(
+    new Set(clean.map((e) => e.split("@")[1] || "").filter(Boolean))
+  );
+  const [usersRes, domainsRes] = await Promise.all([
+    query<{ email: string }>(
+      `SELECT LOWER(email) AS email FROM virtual_users WHERE LOWER(email) = ANY($1)`,
+      [clean]
+    ).catch(() => null),
+    domains.length > 0
+      ? query<{ name: string }>(
+          `SELECT LOWER(name) AS name FROM virtual_domains WHERE LOWER(name) = ANY($1)`,
+          [domains]
+        ).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const userSet = new Set((usersRes?.rows || []).map((r) => r.email));
+  const domainSet = new Set((domainsRes?.rows || []).map((r) => r.name));
+  return clean.filter((e) => {
+    const dom = e.split("@")[1] || "";
+    return userSet.has(e) || domainSet.has(dom);
+  });
+}
+
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session?.email) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
   if (!isDatabaseConfigured()) {
-    return NextResponse.json({ ok: true, contacts: [] });
+    return NextResponse.json({ ok: true, contacts: [], oneboxDomains: [] });
   }
 
   await ensureUnifiedContactsTable();
   const owners = getOwnerEmails(req);
-  const res = await query<{
-    id: string;
-    owner_email: string;
-    display_name: string;
-    email: string;
-    whatsapp_jid: string;
-    whatsapp_phone: string | null;
-    whatsapp_profile_id: string;
-    verified: boolean;
-    created_at: string;
-    updated_at: string;
-  }>(
-    `SELECT id, owner_email, display_name, email, whatsapp_jid, whatsapp_phone,
-            whatsapp_profile_id, verified, created_at, updated_at
-     FROM unified_contacts
-     WHERE LOWER(owner_email) = ANY($1)
-     ORDER BY updated_at DESC`,
-    [owners]
-  ).catch(() => null);
+  const [res, domainsRes] = await Promise.all([
+    query<{
+      id: string;
+      owner_email: string;
+      display_name: string;
+      email: string;
+      emails: string[] | null;
+      whatsapp_jid: string;
+      whatsapp_phone: string | null;
+      whatsapp_profile_id: string;
+      verified: boolean;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `SELECT id, owner_email, display_name, email, emails, whatsapp_jid, whatsapp_phone,
+              whatsapp_profile_id, verified, created_at, updated_at
+       FROM unified_contacts
+       WHERE LOWER(owner_email) = ANY($1)
+       ORDER BY updated_at DESC`,
+      [owners]
+    ).catch(() => null),
+    query<{ name: string }>(`SELECT LOWER(name) AS name FROM virtual_domains`).catch(() => null),
+  ]);
+
+  const allLinkedEmails: string[] = [];
+  const rows = res?.rows || [];
+  for (const r of rows) {
+    const list = Array.isArray(r.emails) && r.emails.length > 0 ? r.emails : [r.email];
+    for (const em of list) {
+      if (em) allLinkedEmails.push(em.toLowerCase());
+    }
+  }
+  const oneboxEmailSet = new Set(await detectOneBoxEmails(allLinkedEmails));
 
   return NextResponse.json({
     ok: true,
-    contacts: (res?.rows || []).map((r) => ({
-      id: r.id,
-      ownerEmail: r.owner_email,
-      displayName: r.display_name,
-      email: r.email,
-      whatsappJid: r.whatsapp_jid,
-      whatsappPhone: r.whatsapp_phone,
-      whatsappProfileId: r.whatsapp_profile_id || "default",
-      verified: r.verified,
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-    })),
+    oneboxDomains: (domainsRes?.rows || []).map((d) => d.name),
+    contacts: rows.map((r) => {
+      const emailsList = Array.from(
+        new Set(
+          (Array.isArray(r.emails) && r.emails.length > 0 ? r.emails : [r.email])
+            .map((e) => String(e || "").trim().toLowerCase())
+            .filter(Boolean)
+        )
+      );
+      return {
+        id: r.id,
+        ownerEmail: r.owner_email,
+        displayName: r.display_name,
+        email: emailsList[0] || r.email,
+        emails: emailsList,
+        oneboxEmails: emailsList.filter((e) => oneboxEmailSet.has(e)),
+        whatsappJid: r.whatsapp_jid,
+        whatsappPhone: r.whatsapp_phone,
+        whatsappProfileId: r.whatsapp_profile_id || "default",
+        verified: r.verified,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      };
+    }),
   });
 }
 
@@ -97,7 +152,15 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json().catch(() => ({}));
-  const email = String(body?.email || "").trim().toLowerCase();
+  const rawEmails: string[] = Array.isArray(body?.emails)
+    ? body.emails.map((e: unknown) => String(e || "").trim().toLowerCase())
+    : body?.email
+    ? [String(body.email).trim().toLowerCase()]
+    : [];
+  const emails = Array.from(
+    new Set(rawEmails.filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))
+  );
+
   const whatsappJid = String(body?.whatsappJid || "").trim();
   const whatsappPhone = body?.whatsappPhone
     ? String(body.whatsappPhone).replace(/\D/g, "")
@@ -105,9 +168,9 @@ export async function POST(req: NextRequest) {
   const whatsappProfileId = String(body?.whatsappProfileId || "default").trim() || "default";
   const displayName = String(body?.displayName || "").trim();
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (emails.length === 0) {
     return NextResponse.json(
-      { ok: false, error: "Valid real email address is required." },
+      { ok: false, error: "At least one valid email address is required." },
       { status: 400 }
     );
   }
@@ -121,41 +184,86 @@ export async function POST(req: NextRequest) {
   await ensureUnifiedContactsTable();
   const id = crypto.randomUUID();
   const ownerEmail = session.email.toLowerCase();
-  const finalName = displayName || email.split("@")[0];
+  const primaryEmail = emails[0];
+  const finalName = displayName || primaryEmail.split("@")[0];
 
-  const upserted = await query<{
-    id: string;
-    owner_email: string;
-    display_name: string;
-    email: string;
-    whatsapp_jid: string;
-    whatsapp_phone: string | null;
-    whatsapp_profile_id: string;
-    verified: boolean;
-    created_at: string;
-    updated_at: string;
-  }>(
-    `INSERT INTO unified_contacts
-       (id, owner_email, display_name, email, whatsapp_jid, whatsapp_phone, whatsapp_profile_id, verified)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
-     ON CONFLICT (owner_email, email, whatsapp_jid) DO UPDATE
-       SET display_name = EXCLUDED.display_name,
-           whatsapp_phone = COALESCE(EXCLUDED.whatsapp_phone, unified_contacts.whatsapp_phone),
-           whatsapp_profile_id = EXCLUDED.whatsapp_profile_id,
+  const existingRes = await query<{ id: string }>(
+    `SELECT id FROM unified_contacts WHERE LOWER(owner_email) = $1 AND whatsapp_jid = $2 LIMIT 1`,
+    [ownerEmail, whatsappJid]
+  ).catch(() => null);
+  const existingId = existingRes?.rows[0]?.id;
+
+  let row;
+  if (existingId) {
+    const upd = await query<{
+      id: string;
+      owner_email: string;
+      display_name: string;
+      email: string;
+      emails: string[];
+      whatsapp_jid: string;
+      whatsapp_phone: string | null;
+      whatsapp_profile_id: string;
+      verified: boolean;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `UPDATE unified_contacts
+       SET display_name = $2,
+           email = $3,
+           emails = $4::jsonb,
+           whatsapp_phone = COALESCE($5, whatsapp_phone),
+           whatsapp_profile_id = $6,
            updated_at = NOW()
-     RETURNING id, owner_email, display_name, email, whatsapp_jid, whatsapp_phone,
-               whatsapp_profile_id, verified, created_at, updated_at`,
-    [id, ownerEmail, finalName, email, whatsappJid, whatsappPhone, whatsappProfileId]
-  );
+       WHERE id = $1
+       RETURNING id, owner_email, display_name, email, emails, whatsapp_jid, whatsapp_phone,
+                 whatsapp_profile_id, verified, created_at, updated_at`,
+      [existingId, finalName, primaryEmail, JSON.stringify(emails), whatsappPhone, whatsappProfileId]
+    );
+    row = upd.rows[0];
+  } else {
+    const ins = await query<{
+      id: string;
+      owner_email: string;
+      display_name: string;
+      email: string;
+      emails: string[];
+      whatsapp_jid: string;
+      whatsapp_phone: string | null;
+      whatsapp_profile_id: string;
+      verified: boolean;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `INSERT INTO unified_contacts
+         (id, owner_email, display_name, email, emails, whatsapp_jid, whatsapp_phone, whatsapp_profile_id, verified)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, TRUE)
+       RETURNING id, owner_email, display_name, email, emails, whatsapp_jid, whatsapp_phone,
+                 whatsapp_profile_id, verified, created_at, updated_at`,
+      [
+        id,
+        ownerEmail,
+        finalName,
+        primaryEmail,
+        JSON.stringify(emails),
+        whatsappJid,
+        whatsappPhone,
+        whatsappProfileId,
+      ]
+    );
+    row = ins.rows[0];
+  }
 
-  const row = upserted.rows[0];
+  const oneboxEmails = await detectOneBoxEmails(emails);
   return NextResponse.json({
     ok: true,
     contact: {
       id: row.id,
       ownerEmail: row.owner_email,
       displayName: row.display_name,
-      email: row.email,
+      email: primaryEmail,
+      emails,
+      oneboxEmails,
       whatsappJid: row.whatsapp_jid,
       whatsappPhone: row.whatsapp_phone,
       whatsappProfileId: row.whatsapp_profile_id,

@@ -4,6 +4,7 @@ import {
   readAccountTokensCookie,
 } from "@/lib/services/auth.service";
 import {
+  checkWhatsAppAccount,
   connectWhatsApp,
   createWhatsAppProfile,
   disconnectWhatsApp,
@@ -168,6 +169,12 @@ export async function POST(req: NextRequest) {
     if (action === "logout") {
       await disconnectWhatsApp(waUserKey, true);
       return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey) });
+    }
+
+    if (action === "check_number") {
+      const phone = String(body?.phone || "");
+      const check = await checkWhatsAppAccount(waUserKey, phone);
+      return NextResponse.json({ ok: true, ...check });
     }
 
     if (action === "send_text") {

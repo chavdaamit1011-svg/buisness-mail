@@ -1672,3 +1672,66 @@ export async function toggleArchiveWhatsAppChat(
   }
   scheduleSaveStore(userEmail, st);
 }
+
+export async function checkWhatsAppAccount(
+  userEmail: string,
+  phoneInput: string
+): Promise<{
+  exists: boolean;
+  jid?: string;
+  phone?: string;
+  name?: string;
+  error?: string;
+}> {
+  const digits = phoneInput.replace(/\D/g, "");
+  if (digits.length < 7) {
+    return { exists: false, error: "Enter a valid phone number with country code." };
+  }
+  const st = getOrCreateState(userEmail);
+  const tail10 = digits.slice(-10);
+
+  for (const chat of st.chats.values()) {
+    if (chat.isGroup) continue;
+    const cDigits = (chat.phone || chat.jid.split("@")[0] || "").replace(/\D/g, "");
+    if (cDigits === digits || (tail10.length === 10 && cDigits.endsWith(tail10))) {
+      return {
+        exists: true,
+        jid: chat.jid,
+        phone: cDigits,
+        name: chat.name || cDigits,
+      };
+    }
+  }
+
+  if (!st.socket || st.status !== "connected") {
+    return {
+      exists: false,
+      error: "WhatsApp is not connected. Connect WhatsApp first to verify this number.",
+    };
+  }
+
+  try {
+    const candidates = digits.length === 10 ? [`91${digits}`, digits] : [digits];
+    const results = await st.socket.onWhatsApp(...candidates);
+    const match = Array.isArray(results) ? results.find((r) => r?.exists) : undefined;
+    if (!match?.jid) {
+      return {
+        exists: false,
+        error: "This number does not have an active WhatsApp account.",
+      };
+    }
+    const cleanPhone = match.jid.split("@")[0].replace(/\D/g, "") || digits;
+    const contactName = st.contacts.get(match.jid) || st.chats.get(match.jid)?.name || cleanPhone;
+    return {
+      exists: true,
+      jid: match.jid,
+      phone: cleanPhone,
+      name: contactName,
+    };
+  } catch {
+    return {
+      exists: false,
+      error: "Could not verify WhatsApp number right now.",
+    };
+  }
+}

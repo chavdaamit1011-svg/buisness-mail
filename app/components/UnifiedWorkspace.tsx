@@ -8,6 +8,8 @@ import {
   Link2,
   Mail,
   MessageSquare,
+  Pencil,
+  Phone,
   Plus,
   RefreshCw,
   Search,
@@ -24,6 +26,8 @@ interface UnifiedContact {
   ownerEmail: string;
   displayName: string;
   email: string;
+  emails: string[];
+  oneboxEmails?: string[];
   whatsappJid: string;
   whatsappPhone: string | null;
   whatsappProfileId: string;
@@ -70,6 +74,7 @@ type TimelineItem =
       fromMe: boolean;
       subject: string;
       text: string;
+      peerEmail: string;
       meta: string;
     }
   | {
@@ -86,9 +91,41 @@ function extractCleanEmail(raw: string): string {
   return (m ? m[1] : raw || "").trim().toLowerCase();
 }
 
+function formatPhoneLabel(phone?: string | null, jid?: string): string {
+  const raw = (phone || jid?.split("@")[0] || "").trim();
+  if (!raw) return "";
+  return raw.startsWith("+") ? raw : `+${raw}`;
+}
+
+function getEmailProviderBadge(
+  email: string,
+  oneboxDomains: string[],
+  oneboxEmails?: string[]
+): { label: string; isOneBox: boolean } {
+  const clean = email.trim().toLowerCase();
+  const domain = clean.split("@")[1] || "";
+  if (oneboxEmails?.includes(clean) || oneboxDomains.includes(domain)) {
+    return { label: "OneBox", isOneBox: true };
+  }
+  if (domain === "gmail.com" || domain === "googlemail.com") {
+    return { label: "Gmail", isOneBox: false };
+  }
+  if (domain.includes("zoho")) {
+    return { label: "Zoho", isOneBox: false };
+  }
+  if (domain.includes("yahoo")) {
+    return { label: "Yahoo", isOneBox: false };
+  }
+  if (domain.includes("outlook") || domain.includes("hotmail") || domain.includes("live.com")) {
+    return { label: "Outlook", isOneBox: false };
+  }
+  return { label: "External", isOneBox: false };
+}
+
 export default function UnifiedWorkspace() {
   const [loading, setLoading] = useState(true);
   const [contacts, setContacts] = useState<UnifiedContact[]>([]);
+  const [oneboxDomains, setOneboxDomains] = useState<string[]>([]);
   const [activeContactId, setActiveContactId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -98,18 +135,24 @@ export default function UnifiedWorkspace() {
   const [waMessages, setWaMessages] = useState<RealWaMessage[]>([]);
   const [loadingTimeline, setLoadingTimeline] = useState(false);
 
-  // Link modal state
+  // Link modal state (Step 1: WhatsApp number -> Step 2: Multi-email)
   const [linkModalOpen, setLinkModalOpen] = useState(false);
-  const [emailSearch, setEmailSearch] = useState("");
-  const [selectedEmail, setSelectedEmail] = useState("");
-  const [waSearch, setWaSearch] = useState("");
-  const [selectedWaJid, setSelectedWaJid] = useState("");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [checkingPhone, setCheckingPhone] = useState(false);
+  const [verifiedWa, setVerifiedWa] = useState<{
+    jid: string;
+    phone: string;
+    name: string;
+  } | null>(null);
+  const [emailInput, setEmailInput] = useState("");
+  const [linkedEmails, setLinkedEmails] = useState<string[]>([]);
   const [linkDisplayName, setLinkDisplayName] = useState("");
   const [savingLink, setSavingLink] = useState(false);
   const [linkError, setLinkError] = useState("");
 
   // Reply bar state
   const [replyChannel, setReplyChannel] = useState<"whatsapp" | "email">("whatsapp");
+  const [replyTargetEmail, setReplyTargetEmail] = useState("");
   const [replySubject, setReplySubject] = useState("");
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
@@ -131,6 +174,9 @@ export default function UnifiedWorkspace() {
         const cData = await contactsRes.json().catch(() => null);
         if (Array.isArray(cData?.contacts)) {
           setContacts(cData.contacts);
+        }
+        if (Array.isArray(cData?.oneboxDomains)) {
+          setOneboxDomains(cData.oneboxDomains);
         }
       }
 
@@ -218,6 +264,7 @@ export default function UnifiedWorkspace() {
   useEffect(() => {
     if (!activeContact) return;
     const initId = setTimeout(() => {
+      setReplyTargetEmail(activeContact.emails?.[0] || activeContact.email || "");
       void loadWhatsAppForContact(activeContact);
     }, 0);
     const t = setInterval(() => {
@@ -254,28 +301,28 @@ export default function UnifiedWorkspace() {
   }, [allEmails]);
 
   const filteredEmailDirectory = useMemo(() => {
-    const q = emailSearch.trim().toLowerCase();
-    if (!q) return realEmailDirectory.slice(0, 40);
-    return realEmailDirectory
-      .filter(
-        (e) =>
-          e.email.includes(q) || e.name.toLowerCase().includes(q)
-      )
-      .slice(0, 40);
-  }, [realEmailDirectory, emailSearch]);
+    const q = emailInput.trim().toLowerCase();
+    const list = q
+      ? realEmailDirectory.filter(
+          (e) => e.email.includes(q) || e.name.toLowerCase().includes(q)
+        )
+      : realEmailDirectory;
+    return list.slice(0, 30);
+  }, [realEmailDirectory, emailInput]);
 
   const filteredWaChats = useMemo(() => {
-    const q = waSearch.trim().toLowerCase();
-    if (!q) return waChats.slice(0, 40);
-    return waChats
-      .filter(
-        (c) =>
-          c.name.toLowerCase().includes(q) ||
-          (c.phone || "").includes(q) ||
-          c.jid.toLowerCase().includes(q)
-      )
-      .slice(0, 40);
-  }, [waChats, waSearch]);
+    const q = phoneInput.trim().toLowerCase();
+    const qDigits = phoneInput.replace(/\D/g, "");
+    const list = q
+      ? waChats.filter(
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            (qDigits && (c.phone || "").replace(/\D/g, "").includes(qDigits)) ||
+            c.jid.toLowerCase().includes(q)
+        )
+      : waChats;
+    return list.slice(0, 30);
+  }, [waChats, phoneInput]);
 
   const filteredContacts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -283,37 +330,50 @@ export default function UnifiedWorkspace() {
     return contacts.filter(
       (c) =>
         c.displayName.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
+        (c.emails || [c.email]).some((em) => em.toLowerCase().includes(q)) ||
         (c.whatsappPhone || "").includes(q)
     );
   }, [contacts, searchQuery]);
 
   const timelineItems = useMemo<TimelineItem[]>(() => {
     if (!activeContact) return [];
-    const targetEmail = activeContact.email.toLowerCase();
+    const targetSet = new Set(
+      (activeContact.emails && activeContact.emails.length > 0
+        ? activeContact.emails
+        : [activeContact.email]
+      ).map((e) => e.toLowerCase())
+    );
 
     const emailItems: TimelineItem[] = allEmails
       .filter((m) => {
         const fromClean = extractCleanEmail(m.from);
         const toClean = extractCleanEmail(m.to);
-        return fromClean === targetEmail || toClean === targetEmail;
+        return targetSet.has(fromClean) || targetSet.has(toClean);
       })
-      .map((m) => ({
-        kind: "email",
-        id: m.id,
-        timeMs: m.dateMs || 0,
-        fromMe: m.folder === "sent",
-        subject: m.subject,
-        text: (m.body || m.snippet || "").trim(),
-        meta: m.folder === "sent" ? `Email Sent` : `Email Received`,
-      }));
+      .map((m) => {
+        const fromClean = extractCleanEmail(m.from);
+        const toClean = extractCleanEmail(m.to);
+        const peer = m.folder === "sent" ? toClean : fromClean;
+        return {
+          kind: "email",
+          id: m.id,
+          timeMs: m.dateMs || 0,
+          fromMe: m.folder === "sent",
+          subject: m.subject,
+          text: (m.body || m.snippet || "").trim(),
+          peerEmail: peer,
+          meta: m.folder === "sent" ? `Email Sent` : `Email Received`,
+        };
+      });
 
     const waItems: TimelineItem[] = waMessages.map((w) => ({
       kind: "whatsapp",
       id: `wa-${w.id}`,
       timeMs: (w.timestamp || 0) * 1000,
       fromMe: w.fromMe,
-      text: w.text || (w.mediaType ? `[${w.mediaType}${w.fileName ? `: ${w.fileName}` : ""}]` : ""),
+      text:
+        w.text ||
+        (w.mediaType ? `[${w.mediaType}${w.fileName ? `: ${w.fileName}` : ""}]` : ""),
       meta: w.fromMe ? "WhatsApp Sent" : "WhatsApp Received",
     }));
 
@@ -326,18 +386,94 @@ export default function UnifiedWorkspace() {
     }
   }, [timelineItems.length, activeContactId]);
 
+  const openNewLinkModal = () => {
+    setPhoneInput("");
+    setVerifiedWa(null);
+    setEmailInput("");
+    setLinkedEmails([]);
+    setLinkDisplayName("");
+    setLinkError("");
+    setLinkModalOpen(true);
+  };
+
+  const openEditLinkModal = (contact: UnifiedContact) => {
+    setPhoneInput(formatPhoneLabel(contact.whatsappPhone, contact.whatsappJid));
+    setVerifiedWa({
+      jid: contact.whatsappJid,
+      phone: contact.whatsappPhone || contact.whatsappJid.split("@")[0],
+      name: contact.displayName,
+    });
+    setEmailInput("");
+    setLinkedEmails(
+      contact.emails && contact.emails.length > 0 ? contact.emails : [contact.email]
+    );
+    setLinkDisplayName(contact.displayName);
+    setLinkError("");
+    setLinkModalOpen(true);
+  };
+
+  const handleVerifyPhone = async () => {
+    setLinkError("");
+    if (phoneInput.replace(/\D/g, "").length < 7) {
+      setLinkError("Enter a valid phone number (with country code, e.g. 919870083301).");
+      return;
+    }
+    setCheckingPhone(true);
+    try {
+      const res = await fetch("/api/whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "check_number",
+          phone: phoneInput,
+          profileId: waProfileId,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.exists || !data?.jid) {
+        setVerifiedWa(null);
+        setLinkError(data?.error || "This number does not have an active WhatsApp account.");
+        return;
+      }
+      setVerifiedWa({
+        jid: data.jid,
+        phone: data.phone || phoneInput.replace(/\D/g, ""),
+        name: data.name || data.phone || phoneInput,
+      });
+      if (!linkDisplayName) setLinkDisplayName(data.name || "");
+    } finally {
+      setCheckingPhone(false);
+    }
+  };
+
+  const addEmailToList = (candidateRaw?: string) => {
+    const clean = (candidateRaw ?? emailInput).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      setLinkError("Enter a valid email address.");
+      return;
+    }
+    setLinkError("");
+    setLinkedEmails((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+    if (!candidateRaw) setEmailInput("");
+  };
+
   const handleSaveLink = async (e: React.FormEvent) => {
     e.preventDefault();
     setLinkError("");
-    const emailToSave = (selectedEmail || emailSearch).trim().toLowerCase();
-    const waChat = waChats.find((c) => c.jid === selectedWaJid);
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailToSave)) {
-      setLinkError("Please select or enter a valid real email address.");
+    const pendingEmail = emailInput.trim().toLowerCase();
+    const finalEmails =
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pendingEmail) &&
+      !linkedEmails.includes(pendingEmail)
+        ? [...linkedEmails, pendingEmail]
+        : linkedEmails;
+
+    if (!verifiedWa) {
+      setLinkError("Step 1: Verify or select a contact number with an active WhatsApp account.");
       return;
     }
-    if (!waChat) {
-      setLinkError("Please select a real WhatsApp contact from your chats.");
+    if (finalEmails.length === 0) {
+      setLinkError("Step 2: Add at least one email address for this contact.");
       return;
     }
 
@@ -347,10 +483,11 @@ export default function UnifiedWorkspace() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          displayName: linkDisplayName.trim() || waChat.name || emailToSave.split("@")[0],
-          email: emailToSave,
-          whatsappJid: waChat.jid,
-          whatsappPhone: waChat.phone || waChat.jid.split("@")[0],
+          displayName:
+            linkDisplayName.trim() || verifiedWa.name || finalEmails[0].split("@")[0],
+          emails: finalEmails,
+          whatsappJid: verifiedWa.jid,
+          whatsappPhone: verifiedWa.phone,
           whatsappProfileId: waProfileId,
         }),
       });
@@ -365,12 +502,7 @@ export default function UnifiedWorkspace() {
       });
       setActiveContactId(data.contact.id);
       setLinkModalOpen(false);
-      setSelectedEmail("");
-      setEmailSearch("");
-      setSelectedWaJid("");
-      setWaSearch("");
-      setLinkDisplayName("");
-      setNotice(`Linked ${data.contact.displayName} (Email + WhatsApp)`);
+      setNotice(`Saved ${data.contact.displayName} (${finalEmails.length} email + WhatsApp)`);
       setTimeout(() => setNotice(null), 3000);
     } finally {
       setSavingLink(false);
@@ -395,7 +527,7 @@ export default function UnifiedWorkspace() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            action: "send",
+            action: "send_text",
             jid: activeContact.whatsappJid,
             text: replyText.trim(),
             profileId: activeContact.whatsappProfileId || waProfileId,
@@ -407,12 +539,14 @@ export default function UnifiedWorkspace() {
           setNotice("WhatsApp message sent");
         }
       } else {
+        const toAddress =
+          replyTargetEmail || activeContact.emails?.[0] || activeContact.email;
         const lastEmail = [...allEmails]
           .reverse()
           .find(
             (m) =>
-              extractCleanEmail(m.from) === activeContact.email.toLowerCase() ||
-              extractCleanEmail(m.to) === activeContact.email.toLowerCase()
+              extractCleanEmail(m.from) === toAddress.toLowerCase() ||
+              extractCleanEmail(m.to) === toAddress.toLowerCase()
           );
         const subj =
           replySubject.trim() ||
@@ -425,7 +559,7 @@ export default function UnifiedWorkspace() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            to: activeContact.email,
+            to: toAddress,
             subject: subj,
             text: replyText.trim(),
           }),
@@ -437,7 +571,7 @@ export default function UnifiedWorkspace() {
               id: `local-sent-${Date.now()}`,
               from: "Me",
               fromName: "Me",
-              to: activeContact.email,
+              to: toAddress,
               subject: subj,
               snippet: replyText.trim().slice(0, 110),
               body: replyText.trim(),
@@ -448,7 +582,7 @@ export default function UnifiedWorkspace() {
           ]);
           setReplyText("");
           setReplySubject("");
-          setNotice(`Email sent to ${activeContact.email}`);
+          setNotice(`Email sent to ${toAddress}`);
         }
       }
       setTimeout(() => setNotice(null), 3000);
@@ -475,14 +609,16 @@ export default function UnifiedWorkspace() {
             <span className="px-2.5 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-xs font-semibold">
               Unified Messenger
             </span>
-            <span className="text-xs text-[#5a655e]">Email + WhatsApp Timeline</span>
+            <span className="text-xs text-[#5a655e]">
+              WhatsApp + Multi-Email Timeline
+            </span>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setLinkModalOpen(true)}
+            onClick={openNewLinkModal}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181c1a] hover:bg-[#2c332f] text-white text-xs font-medium cursor-pointer transition-colors"
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -528,7 +664,7 @@ export default function UnifiedWorkspace() {
               </h2>
               <button
                 type="button"
-                onClick={() => setLinkModalOpen(true)}
+                onClick={openNewLinkModal}
                 className="inline-flex items-center gap-1 text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -541,7 +677,7 @@ export default function UnifiedWorkspace() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search linked contacts..."
+                placeholder="Search contacts, numbers, emails..."
                 className="w-full bg-transparent text-xs text-[#181c1a] placeholder-[#5a655e] focus:outline-none"
               />
             </div>
@@ -557,11 +693,11 @@ export default function UnifiedWorkspace() {
                   No unified contacts yet
                 </p>
                 <p className="text-xs text-[#5a655e]">
-                  Link a real email contact with their real WhatsApp chat to view both timelines together.
+                  Add a verified WhatsApp number and link one or more email addresses (OneBox, Gmail, Zoho, etc.).
                 </p>
                 <button
                   type="button"
-                  onClick={() => setLinkModalOpen(true)}
+                  onClick={openNewLinkModal}
                   className="px-4 py-2 rounded-full bg-[#2a7de1] text-white text-xs font-medium cursor-pointer"
                 >
                   Link First Contact
@@ -570,6 +706,8 @@ export default function UnifiedWorkspace() {
             ) : (
               filteredContacts.map((c) => {
                 const isActive = c.id === activeContactId;
+                const emailsList = c.emails?.length ? c.emails : [c.email];
+                const hasOneBox = (c.oneboxEmails?.length || 0) > 0;
                 return (
                   <div
                     key={c.id}
@@ -583,14 +721,22 @@ export default function UnifiedWorkspace() {
                         {c.displayName.slice(0, 2).toUpperCase()}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#181c1a] truncate">
-                          {c.displayName}
-                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-semibold text-[#181c1a] truncate">
+                            {c.displayName}
+                          </p>
+                          {hasOneBox && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#2a7de1]/12 text-[#2a7de1] text-[9px] font-semibold shrink-0">
+                              OneBox
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-[#2a7de1] truncate">
-                          {c.email}
+                          {emailsList[0]}
+                          {emailsList.length > 1 ? ` +${emailsList.length - 1} more` : ""}
                         </p>
                         <p className="text-[10px] text-[#128C7E] truncate">
-                          WhatsApp: {c.whatsappPhone ? `+${c.whatsappPhone}` : c.whatsappJid}
+                          WhatsApp: {formatPhoneLabel(c.whatsappPhone, c.whatsappJid)}
                         </p>
                       </div>
                     </div>
@@ -628,7 +774,7 @@ export default function UnifiedWorkspace() {
                 Select a Unified Contact
               </h3>
               <p className="text-xs text-[#5a655e] max-w-sm">
-                View all Emails and WhatsApp messages for a real contact in one chronological timeline, and reply on either channel.
+                View all Emails (OneBox, Gmail, Zoho, etc.) and WhatsApp messages for a verified contact in one chronological timeline.
               </p>
             </div>
           ) : (
@@ -647,27 +793,59 @@ export default function UnifiedWorkspace() {
                     {activeContact.displayName.slice(0, 2).toUpperCase()}
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-[#181c1a] truncate">
-                      {activeContact.displayName}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#5a655e]">
-                      <span className="inline-flex items-center gap-1 text-[#2a7de1]">
-                        <Mail className="w-3 h-3" />
-                        {activeContact.email}
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-semibold text-[#181c1a] truncate">
+                        {activeContact.displayName}
+                      </h3>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#25D366]/12 text-[#128C7E] text-[10px] font-medium">
+                        <Phone className="w-2.5 h-2.5" />
+                        {formatPhoneLabel(
+                          activeContact.whatsappPhone,
+                          activeContact.whatsappJid
+                        )}
                       </span>
-                      <span>•</span>
-                      <span className="inline-flex items-center gap-1 text-[#128C7E]">
-                        <MessageSquare className="w-3 h-3" />
-                        {activeContact.whatsappPhone
-                          ? `+${activeContact.whatsappPhone}`
-                          : activeContact.whatsappJid}
-                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      {(activeContact.emails?.length
+                        ? activeContact.emails
+                        : [activeContact.email]
+                      ).map((em) => {
+                        const badge = getEmailProviderBadge(
+                          em,
+                          oneboxDomains,
+                          activeContact.oneboxEmails
+                        );
+                        return (
+                          <span
+                            key={em}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${
+                              badge.isOneBox
+                                ? "bg-[#2a7de1]/10 border-[#2a7de1]/30 text-[#2a7de1]"
+                                : "bg-[#f8f8f6] border-[#e5e7e2] text-[#181c1a]"
+                            }`}
+                          >
+                            <Mail className="w-2.5 h-2.5" />
+                            <span>{em}</span>
+                            <span className="opacity-70">({badge.label})</span>
+                          </span>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
-                {loadingTimeline && (
-                  <span className="text-[11px] text-[#5a655e]">Syncing...</span>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {loadingTimeline && (
+                    <span className="text-[11px] text-[#5a655e]">Syncing...</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openEditLinkModal(activeContact)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f8f8f6] text-[11px] font-medium text-[#181c1a] cursor-pointer"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>Edit Emails</span>
+                  </button>
+                </div>
               </div>
 
               {/* Combined Timeline */}
@@ -677,52 +855,75 @@ export default function UnifiedWorkspace() {
                     No Email or WhatsApp history found for this contact yet.
                   </div>
                 ) : (
-                  timelineItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`flex ${item.fromMe ? "justify-end" : "justify-start"}`}
-                    >
+                  timelineItems.map((item) => {
+                    const badge =
+                      item.kind === "email"
+                        ? getEmailProviderBadge(
+                            item.peerEmail,
+                            oneboxDomains,
+                            activeContact.oneboxEmails
+                          )
+                        : null;
+                    return (
                       <div
-                        className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-4 py-2.5 shadow-xs border ${
-                          item.kind === "whatsapp"
-                            ? item.fromMe
-                              ? "bg-[#e7ffdb] border-[#25D366]/30 text-[#181c1a]"
-                              : "bg-white border-[#e5e7e2] text-[#181c1a]"
-                            : item.fromMe
-                            ? "bg-[#eef5ff] border-[#2a7de1]/25 text-[#181c1a]"
-                            : "bg-white border-[#2a7de1]/20 text-[#181c1a]"
-                        }`}
+                        key={item.id}
+                        className={`flex ${item.fromMe ? "justify-end" : "justify-start"}`}
                       >
-                        <div className="flex items-center justify-between gap-3 mb-1">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                              item.kind === "whatsapp"
-                                ? "bg-[#25D366]/15 text-[#128C7E]"
-                                : "bg-[#2a7de1]/12 text-[#2a7de1]"
-                            }`}
-                          >
-                            {item.kind === "whatsapp" ? (
-                              <MessageSquare className="w-2.5 h-2.5" />
-                            ) : (
-                              <Mail className="w-2.5 h-2.5" />
-                            )}
-                            <span>{item.meta}</span>
-                          </span>
-                          <span className="text-[10px] text-[#5a655e]">
-                            {item.timeMs ? new Date(item.timeMs).toLocaleString() : ""}
-                          </span>
-                        </div>
-                        {item.kind === "email" && item.subject && (
-                          <p className="text-xs font-semibold text-[#181c1a] mb-1">
-                            {item.subject}
+                        <div
+                          className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-4 py-2.5 shadow-xs border ${
+                            item.kind === "whatsapp"
+                              ? item.fromMe
+                                ? "bg-[#e7ffdb] border-[#25D366]/30 text-[#181c1a]"
+                                : "bg-white border-[#e5e7e2] text-[#181c1a]"
+                              : item.fromMe
+                              ? "bg-[#eef5ff] border-[#2a7de1]/25 text-[#181c1a]"
+                              : "bg-white border-[#2a7de1]/20 text-[#181c1a]"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                  item.kind === "whatsapp"
+                                    ? "bg-[#25D366]/15 text-[#128C7E]"
+                                    : "bg-[#2a7de1]/12 text-[#2a7de1]"
+                                }`}
+                              >
+                                {item.kind === "whatsapp" ? (
+                                  <MessageSquare className="w-2.5 h-2.5" />
+                                ) : (
+                                  <Mail className="w-2.5 h-2.5" />
+                                )}
+                                <span>{item.meta}</span>
+                              </span>
+                              {item.kind === "email" && badge && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-full text-[9px] font-semibold ${
+                                    badge.isOneBox
+                                      ? "bg-[#046638]/10 text-[#046638]"
+                                      : "bg-[#f2f3ef] text-[#5a655e]"
+                                  }`}
+                                >
+                                  {badge.label} · {item.peerEmail}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-[#5a655e]">
+                              {item.timeMs ? new Date(item.timeMs).toLocaleString() : ""}
+                            </span>
+                          </div>
+                          {item.kind === "email" && item.subject && (
+                            <p className="text-xs font-semibold text-[#181c1a] mb-1">
+                              {item.subject}
+                            </p>
+                          )}
+                          <p className="text-xs sm:text-[13px] whitespace-pre-wrap break-words leading-relaxed">
+                            {item.text || "(No text)"}
                           </p>
-                        )}
-                        <p className="text-xs sm:text-[13px] whitespace-pre-wrap break-words leading-relaxed">
-                          {item.text || "(No text)"}
-                        </p>
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
                 <div ref={timelineEndRef} />
               </div>
@@ -732,7 +933,7 @@ export default function UnifiedWorkspace() {
                 onSubmit={handleSendReply}
                 className="p-3 sm:p-4 bg-white border-t border-[#e5e7e2] space-y-2 shrink-0"
               >
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-medium text-[#5a655e]">Reply via:</span>
                   <button
                     type="button"
@@ -758,6 +959,20 @@ export default function UnifiedWorkspace() {
                     <Mail className="w-3 h-3" />
                     <span>Email</span>
                   </button>
+                  {replyChannel === "email" &&
+                    (activeContact.emails?.length || 0) > 1 && (
+                      <select
+                        value={replyTargetEmail}
+                        onChange={(e) => setReplyTargetEmail(e.target.value)}
+                        className="ml-auto px-2.5 py-1 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] text-[11px] text-[#181c1a]"
+                      >
+                        {activeContact.emails.map((em) => (
+                          <option key={em} value={em}>
+                            To: {em}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                 </div>
 
                 {replyChannel === "email" && (
@@ -778,7 +993,7 @@ export default function UnifiedWorkspace() {
                     placeholder={
                       replyChannel === "whatsapp"
                         ? `Message ${activeContact.displayName} on WhatsApp...`
-                        : `Email ${activeContact.email}...`
+                        : `Email ${replyTargetEmail || activeContact.email}...`
                     }
                     className="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-[#f8f8f6] border border-[#e5e7e2] text-xs sm:text-sm text-[#181c1a] focus:border-[#2a7de1] focus:bg-white focus:outline-none"
                   />
@@ -801,7 +1016,7 @@ export default function UnifiedWorkspace() {
         </section>
       </div>
 
-      {/* Link Real Email + Real WhatsApp Contact Modal */}
+      {/* Step 1: Verified WhatsApp Number -> Step 2: Multi-Email + Auto-Detect OneBox Modal */}
       {linkModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
           <form
@@ -811,10 +1026,10 @@ export default function UnifiedWorkspace() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-semibold text-[#181c1a]">
-                  Link Real Email + WhatsApp Contact
+                  Link WhatsApp Number + Multi-Email
                 </h3>
                 <p className="text-xs text-[#5a655e]">
-                  Select the exact real email address and matching WhatsApp chat for this contact.
+                  Add a number with an active WhatsApp account, then link one or more emails.
                 </p>
               </div>
               <button
@@ -832,62 +1047,45 @@ export default function UnifiedWorkspace() {
               </div>
             )}
 
+            {/* Step 1: WhatsApp Number Verification */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[#181c1a]">
-                1. Real Email Address
+                1. Contact Number (Must have WhatsApp)
               </label>
-              <input
-                type="text"
-                value={emailSearch}
-                onChange={(e) => {
-                  setEmailSearch(e.target.value);
-                  setSelectedEmail("");
-                }}
-                placeholder="Search mailbox contacts or type email..."
-                className="w-full px-3.5 py-2 rounded-xl border border-[#e5e7e2] text-xs text-[#181c1a] focus:border-[#2a7de1] focus:outline-none"
-              />
-              {filteredEmailDirectory.length > 0 && (
-                <div className="max-h-32 overflow-y-auto rounded-xl border border-[#e5e7e2] divide-y divide-[#f2f3ef]">
-                  {filteredEmailDirectory.map((item) => (
-                    <button
-                      key={item.email}
-                      type="button"
-                      onClick={() => {
-                        setSelectedEmail(item.email);
-                        setEmailSearch(item.email);
-                        if (!linkDisplayName) setLinkDisplayName(item.name);
-                      }}
-                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between cursor-pointer ${
-                        selectedEmail === item.email
-                          ? "bg-[#2a7de1]/10 text-[#2a7de1] font-semibold"
-                          : "hover:bg-[#f8f8f6] text-[#181c1a]"
-                      }`}
-                    >
-                      <span className="truncate">{item.name}</span>
-                      <span className="text-[11px] text-[#5a655e] truncate ml-2">
-                        {item.email}
-                      </span>
-                    </button>
-                  ))}
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={phoneInput}
+                  onChange={(e) => {
+                    setPhoneInput(e.target.value);
+                    setVerifiedWa(null);
+                  }}
+                  placeholder="Enter phone (e.g. +919870083301) or search chats..."
+                  className="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-[#e5e7e2] text-xs text-[#181c1a] focus:border-[#128C7E] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={checkingPhone}
+                  onClick={() => void handleVerifyPhone()}
+                  className="px-3.5 py-2 rounded-xl bg-[#128C7E] hover:bg-[#0e7266] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  {checkingPhone ? "Checking..." : "Verify"}
+                </button>
+              </div>
+
+              {verifiedWa && (
+                <div className="px-3 py-2 rounded-xl bg-[#25D366]/12 border border-[#25D366]/30 flex items-center justify-between text-xs text-[#128C7E]">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <CheckCircle2 className="w-4 h-4" />
+                    WhatsApp Verified: {verifiedWa.name} ({formatPhoneLabel(verifiedWa.phone, verifiedWa.jid)})
+                  </span>
                 </div>
               )}
-            </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#181c1a]">
-                2. Real WhatsApp Contact
-              </label>
-              <input
-                type="text"
-                value={waSearch}
-                onChange={(e) => setWaSearch(e.target.value)}
-                placeholder="Search your real WhatsApp chats..."
-                className="w-full px-3.5 py-2 rounded-xl border border-[#e5e7e2] text-xs text-[#181c1a] focus:border-[#128C7E] focus:outline-none"
-              />
-              <div className="max-h-36 overflow-y-auto rounded-xl border border-[#e5e7e2] divide-y divide-[#f2f3ef]">
+              <div className="max-h-32 overflow-y-auto rounded-xl border border-[#e5e7e2] divide-y divide-[#f2f3ef]">
                 {filteredWaChats.length === 0 ? (
                   <p className="p-3 text-xs text-[#5a655e]">
-                    No WhatsApp chats found. Connect WhatsApp first.
+                    No WhatsApp chats found. Connect WhatsApp or type a number and click Verify.
                   </p>
                 ) : (
                   filteredWaChats.map((chat) => (
@@ -895,23 +1093,116 @@ export default function UnifiedWorkspace() {
                       key={chat.jid}
                       type="button"
                       onClick={() => {
-                        setSelectedWaJid(chat.jid);
+                        const phone = chat.phone || chat.jid.split("@")[0];
+                        setVerifiedWa({ jid: chat.jid, phone, name: chat.name });
+                        setPhoneInput(formatPhoneLabel(chat.phone, chat.jid));
                         if (!linkDisplayName) setLinkDisplayName(chat.name);
+                        setLinkError("");
                       }}
                       className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between cursor-pointer ${
-                        selectedWaJid === chat.jid
+                        verifiedWa?.jid === chat.jid
                           ? "bg-[#25D366]/15 text-[#128C7E] font-semibold"
                           : "hover:bg-[#f8f8f6] text-[#181c1a]"
                       }`}
                     >
                       <span className="truncate">{chat.name}</span>
                       <span className="text-[11px] text-[#5a655e] shrink-0 ml-2">
-                        {chat.phone ? `+${chat.phone}` : chat.jid}
+                        {formatPhoneLabel(chat.phone, chat.jid)}
                       </span>
                     </button>
                   ))
                 )}
               </div>
+            </div>
+
+            {/* Step 2: Multi-Email Linking + Auto-Detect OneBox */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#181c1a]">
+                2. Link Email Addresses (Multi-Email: OneBox, Gmail, Zoho, etc.)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addEmailToList();
+                    }
+                  }}
+                  placeholder="Type email or search mailbox & press Add..."
+                  className="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-[#e5e7e2] text-xs text-[#181c1a] focus:border-[#2a7de1] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => addEmailToList()}
+                  className="px-3.5 py-2 rounded-xl bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  Add
+                </button>
+              </div>
+
+              {linkedEmails.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {linkedEmails.map((em) => {
+                    const badge = getEmailProviderBadge(em, oneboxDomains);
+                    return (
+                      <span
+                        key={em}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+                          badge.isOneBox
+                            ? "bg-[#2a7de1]/10 border-[#2a7de1]/30 text-[#2a7de1]"
+                            : "bg-[#f8f8f6] border-[#e5e7e2] text-[#181c1a]"
+                        }`}
+                      >
+                        <span>{em}</span>
+                        <span className="text-[9px] font-semibold opacity-75">
+                          ({badge.label})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLinkedEmails((prev) => prev.filter((x) => x !== em))
+                          }
+                          className="hover:text-[#b42318] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              {filteredEmailDirectory.length > 0 && (
+                <div className="max-h-28 overflow-y-auto rounded-xl border border-[#e5e7e2] divide-y divide-[#f2f3ef]">
+                  {filteredEmailDirectory.map((item) => {
+                    const added = linkedEmails.includes(item.email);
+                    const badge = getEmailProviderBadge(item.email, oneboxDomains);
+                    return (
+                      <button
+                        key={item.email}
+                        type="button"
+                        onClick={() => {
+                          addEmailToList(item.email);
+                          if (!linkDisplayName) setLinkDisplayName(item.name);
+                        }}
+                        className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between cursor-pointer ${
+                          added
+                            ? "bg-[#2a7de1]/10 text-[#2a7de1] font-semibold"
+                            : "hover:bg-[#f8f8f6] text-[#181c1a]"
+                        }`}
+                      >
+                        <span className="truncate">{item.name}</span>
+                        <span className="text-[11px] text-[#5a655e] truncate ml-2">
+                          {item.email} · {badge.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -940,7 +1231,7 @@ export default function UnifiedWorkspace() {
                 disabled={savingLink}
                 className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
-                {savingLink ? "Linking..." : "Save Unified Contact"}
+                {savingLink ? "Saving..." : "Save Unified Contact"}
               </button>
             </div>
           </form>

@@ -44,7 +44,11 @@ export async function GET(req: NextRequest) {
       });
 
       const onTrackingEvent = (payload: TrackingBroadcastPayload) => {
-        if (!authorizedEmails.has(payload.senderEmail.toLowerCase())) return;
+        const matchSender = authorizedEmails.has(payload.senderEmail.toLowerCase());
+        const matchRecipient =
+          payload.recipientEmail &&
+          authorizedEmails.has(payload.recipientEmail.toLowerCase());
+        if (!matchSender && !matchRecipient) return;
         sendEvent("tracking:updated", payload);
       };
 

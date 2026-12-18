@@ -385,6 +385,18 @@ export default function MailWorkspace({
   const [sentTrackingMap, setSentTrackingMap] = useState<
     Record<string, (typeof sentTrackingItems)[number]>
   >({});
+  const [receivedEdits, setReceivedEdits] = useState<
+    {
+      trackingId: string;
+      messageId?: string | null;
+      senderEmail: string;
+      recipientEmail: string;
+      subject: string;
+      editedBody: string;
+      editedAt: string;
+      sentAt?: string;
+    }[]
+  >([]);
 
   useEffect(() => {
     if (!loggedInEmail) return;
@@ -417,6 +429,9 @@ export default function MailWorkspace({
             }
           }
           setSentTrackingMap(next);
+          if (Array.isArray(d.receivedEdits)) {
+            setReceivedEdits(d.receivedEdits);
+          }
         })
         .catch(() => null);
     };
@@ -1127,7 +1142,35 @@ export default function MailWorkspace({
         accounts.some(
           (a) => a.email.toLowerCase() === m.senderEmail?.toLowerCase()
         );
-      if (!isOwnSender) return m;
+      if (!isOwnSender) {
+        if (receivedEdits.length > 0 && m.senderEmail) {
+          const cleanSender = (
+            m.senderEmail.match(/<([^>]+)>/)?.[1] || m.senderEmail
+          )
+            .trim()
+            .toLowerCase();
+          const normSubj = m.subject ? normalizeThreadSubject(m.subject) : "";
+          const matchedEdit = receivedEdits.find((ed) => {
+            if (ed.senderEmail.toLowerCase() !== cleanSender) return false;
+            if (normalizeThreadSubject(ed.subject || "") !== normSubj) return false;
+            if (ed.sentAt && m.dateMs) {
+              const diff = Math.abs(Date.parse(ed.sentAt) - m.dateMs);
+              if (!Number.isNaN(diff) && diff > 15 * 60 * 1000) return false;
+            }
+            return true;
+          });
+          if (matchedEdit) {
+            return {
+              ...m,
+              body: matchedEdit.editedBody,
+              bodyHtml: undefined,
+              snippet: matchedEdit.editedBody.slice(0, 110),
+              editedAt: matchedEdit.editedAt,
+            };
+          }
+        }
+        return m;
+      }
 
       const cleanRecipient = (
         m.recipientEmail?.match(/<([^>]+)>/)?.[1] ||
@@ -1193,12 +1236,13 @@ export default function MailWorkspace({
         ...(tr.editedBody
           ? {
               body: tr.editedBody,
+              bodyHtml: undefined,
               snippet: tr.editedBody.slice(0, 110),
             }
           : {}),
       };
     },
-    [accounts, loggedInEmail, sentTrackingItems, sentTrackingMap]
+    [accounts, loggedInEmail, sentTrackingItems, sentTrackingMap, receivedEdits]
   );
 
   const searchPrefetchedRef = useRef<Set<string>>(new Set());
@@ -2621,11 +2665,13 @@ export default function MailWorkspace({
                     });
                     const d = await res.json().catch(() => null);
                     const editedAt = d?.editedAt || new Date().toISOString();
+                    const savedTrackingId = d?.trackingId || msg.trackingId || msg.id;
                     setEmails((prev) =>
                       prev.map((m) =>
                         m.id === msg.id
                           ? {
                               ...m,
+                              trackingId: savedTrackingId,
                               body: newBody,
                               bodyHtml: undefined,
                               snippet: newBody.slice(0, 110),
@@ -2634,6 +2680,19 @@ export default function MailWorkspace({
                           : m
                       )
                     );
+                    setSentTrackingMap((prev) => ({
+                      ...prev,
+                      [savedTrackingId]: {
+                        ...(prev[savedTrackingId] || {
+                          trackingId: savedTrackingId,
+                          recipientEmail: msg.recipientEmail || "",
+                          subject: msg.subject,
+                          status: msg.deliveryStatus || "delivered",
+                        }),
+                        editedBody: newBody,
+                        editedAt,
+                      },
+                    }));
                     if (resendCorrection && msg.recipientEmail) {
                       await dispatchEmail({
                         from: smtpConfig.username || msg.senderEmail || "",

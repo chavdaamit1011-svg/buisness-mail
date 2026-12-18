@@ -8,6 +8,7 @@ import {
   classifyUserAgent,
   ensureTrackingTables,
   recordTrackingEvent,
+  trackingEventBus,
 } from "@/lib/services/tracking.service";
 
 const TRANSPARENT_GIF = Buffer.from(
@@ -206,6 +207,26 @@ export async function GET(req: NextRequest) {
       [senderEmails]
     ).catch(() => null);
 
+    const receivedEditsRes = await query<{
+      tracking_id: string;
+      message_id: string | null;
+      sender_email: string;
+      recipient_email: string;
+      subject: string;
+      edited_body: string;
+      edited_at: string;
+      sent_at: string;
+    }>(
+      `SELECT tracking_id, message_id, sender_email, recipient_email, subject,
+              edited_body, edited_at, sent_at
+       FROM sent_mail_tracking
+       WHERE LOWER(recipient_email) = ANY($1)
+         AND edited_body IS NOT NULL
+       ORDER BY edited_at DESC
+       LIMIT 100`,
+      [senderEmails]
+    ).catch(() => null);
+
     return NextResponse.json({
       ok: true,
       items: (res?.rows || []).map((r) => ({
@@ -230,6 +251,16 @@ export async function GET(req: NextRequest) {
         mdnReceivedAt: r.mdn_received_at,
         bounceReason: r.bounce_reason,
         smtpResponse: r.smtp_response,
+      })),
+      receivedEdits: (receivedEditsRes?.rows || []).map((r) => ({
+        trackingId: r.tracking_id,
+        messageId: r.message_id,
+        senderEmail: r.sender_email,
+        recipientEmail: r.recipient_email,
+        subject: r.subject,
+        editedBody: r.edited_body,
+        editedAt: r.edited_at,
+        sentAt: r.sent_at,
       })),
     });
   }
@@ -303,6 +334,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const nowIso = new Date().toISOString();
   if (isDatabaseConfigured()) {
     await ensureTrackingTables();
     await query(
@@ -313,12 +345,31 @@ export async function POST(req: NextRequest) {
            edited_at = NOW()`,
       [trackingId, session.email.toLowerCase(), recipientEmail, subject, editedBody]
     ).catch(() => null);
+
+    trackingEventBus.emit("tracking:event", {
+      senderEmail: session.email.toLowerCase(),
+      recipientEmail: recipientEmail.toLowerCase(),
+      trackingId,
+      eventType: "delivered",
+      status: "delivered",
+      event: {
+        eventId: `edit-${Date.now()}`,
+        trackingId,
+        eventType: "delivered",
+        source: "onebox",
+        classification: "human_unverified",
+        occurredAt: nowIso,
+        receivedAt: nowIso,
+        metadata: { edited: true },
+      },
+      updatedFields: { editedBody, editedAt: nowIso },
+    });
   }
 
   return NextResponse.json({
     ok: true,
     trackingId,
     editedBody,
-    editedAt: new Date().toISOString(),
+    editedAt: nowIso,
   });
 }

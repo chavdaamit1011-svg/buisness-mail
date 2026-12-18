@@ -1071,7 +1071,7 @@ export default function EmailDetail({
                             onClick={() => {
                               setEditingMsgId(msg.id);
                               setEditBodyText(msg.body || "");
-                              setResendOnEdit(false);
+                              setResendOnEdit(true);
                             }}
                             className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#2a7de1] cursor-pointer transition-colors"
                           >

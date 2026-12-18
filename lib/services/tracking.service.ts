@@ -15,6 +15,7 @@ export type TrackingSource = "smtp" | "dsn" | "pixel" | "mdn" | "click" | "onebo
 
 export interface TrackingBroadcastPayload {
   senderEmail: string;
+  recipientEmail?: string;
   trackingId: string;
   eventType: DeliveryStatusType;
   status: DeliveryStatusType;

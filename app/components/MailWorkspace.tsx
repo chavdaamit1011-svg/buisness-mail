@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Pencil } from "lucide-react";
+import { CheckCircle2, Pencil, Send, Undo2, X } from "lucide-react";
 import TopBar from "./TopBar";
 import Sidebar from "./Sidebar";
 import EmailList from "./EmailList";
@@ -2429,7 +2429,6 @@ export default function MailWorkspace({
                 }}
                 isLoading={!loadedFolders[activeFolder] || !labelsLoaded}
                 isSyncing={isSyncing}
-                isLive={Boolean(loggedInEmail)}
                 splitPane={splitPane}
                 onToggleSplitPane={() => setSplitPane((v) => !v)}
                 currentPage={currentPage}
@@ -2609,22 +2608,38 @@ export default function MailWorkspace({
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            className="fixed bottom-5 left-5 z-50 bg-[#181c1a] text-white text-xs sm:text-[13px] px-4 py-3 rounded-xl shadow-lg border border-[#2a7de1]/40 flex items-center gap-3"
+            transition={{ type: "spring", stiffness: 420, damping: 32 }}
+            className="fixed bottom-5 left-4 sm:left-5 z-50 bg-white/95 backdrop-blur-md text-[#181c1a] px-3.5 py-2.5 rounded-2xl shadow-[0_12px_32px_rgba(24,28,26,0.12)] border border-[#e5e7e2] flex items-center gap-3 max-w-[calc(100vw-2rem)] sm:max-w-md"
           >
-            <span>{undoAction ? undoAction.label : toast}</span>
+            {undoAction ? (
+              <span className="w-8 h-8 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center shrink-0">
+                <Send className="w-4 h-4" />
+              </span>
+            ) : (
+              <span className="w-8 h-8 rounded-full bg-[#046638]/10 text-[#046638] flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
+              </span>
+            )}
+            <span className="text-xs sm:text-[13px] font-medium text-[#181c1a] truncate min-w-0">
+              {undoAction ? undoAction.label : toast}
+            </span>
             {undoAction ? (
               <button
+                type="button"
                 onClick={undoAction.onUndo}
-                className="text-amber-300 font-semibold hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold shadow-xs cursor-pointer transition-colors shrink-0"
               >
-                Undo
+                <Undo2 className="w-3.5 h-3.5" />
+                <span>Undo</span>
               </button>
             ) : (
               <button
+                type="button"
                 onClick={() => setToast(null)}
-                className="text-[#046638] bg-white px-2 py-0.5 rounded-full text-[11px] font-semibold hover:opacity-90 cursor-pointer"
+                aria-label="Dismiss"
+                className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a] cursor-pointer transition-colors shrink-0"
               >
-                Dismiss
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </motion.div>

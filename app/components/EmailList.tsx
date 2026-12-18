@@ -90,7 +90,6 @@ interface EmailListProps {
   onCompose?: () => void;
   isLoading?: boolean;
   isSyncing?: boolean;
-  isLive?: boolean;
   splitPane: boolean;
   onToggleSplitPane: () => void;
   currentPage?: number;
@@ -144,7 +143,6 @@ export default function EmailList({
   onCompose,
   isLoading = false,
   isSyncing = false,
-  isLive = false,
   splitPane,
   onToggleSplitPane,
   currentPage = 1,
@@ -410,12 +408,6 @@ export default function EmailList({
         </div>
 
         <div className="flex items-center gap-2.5">
-          {isLive && (
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium text-[#046638] bg-[#046638]/10 px-2.5 py-0.5 rounded-full">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#046638] animate-pulse" />
-              Live
-            </span>
-          )}
           {(() => {
             const effectiveTotal = Math.max(emails.length, totalCount ?? emails.length);
             const startNum = emails.length === 0 ? 0 : (currentPage - 1) * pageSize + 1;

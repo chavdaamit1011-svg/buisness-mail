@@ -1336,16 +1336,51 @@ export default function MailWorkspace({
       return [enrichWithTracking(activeEmail)];
     }
     const key = normalizeThreadSubject(activeEmail.subject);
-    return emails
-      .filter(
-        (m) =>
-          m.folder !== "trash" &&
-          m.folder !== "spam" &&
-          normalizeThreadSubject(m.subject) === key
-      )
+    const activeAccount = (activeEmail.accountEmail || "").trim().toLowerCase();
+    const activeParticipants = new Set(
+      [activeEmail.senderEmail, activeEmail.recipientEmail]
+        .map((e) => (e || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+
+    const candidates = emails
+      .filter((m) => {
+        if (m.id === activeEmail.id) return true;
+        if (m.folder === "trash" || m.folder === "spam") return false;
+        if (activeFolder === "sent" && m.folder !== "sent") return false;
+        if (normalizeThreadSubject(m.subject) !== key) return false;
+        const mAccount = (m.accountEmail || "").trim().toLowerCase();
+        if (activeAccount && mAccount && activeAccount !== mAccount) return false;
+        const mSender = (m.senderEmail || "").trim().toLowerCase();
+        const mRecipient = (m.recipientEmail || "").trim().toLowerCase();
+        return (
+          activeParticipants.has(mSender) || activeParticipants.has(mRecipient)
+        );
+      })
       .map(enrichWithTracking)
       .sort((a, b) => (a.dateMs || 0) - (b.dateMs || 0));
-  }, [emails, activeEmail, enrichWithTracking]);
+
+    // Deduplicate by id and collapse optimistic + IMAP-synced duplicates of the same send
+    const deduped: EmailMessage[] = [];
+    const seenIds = new Set<string>();
+    for (const msg of candidates) {
+      if (seenIds.has(msg.id)) continue;
+      const isDup = deduped.some(
+        (existing) =>
+          (existing.senderEmail || "").toLowerCase() ===
+            (msg.senderEmail || "").toLowerCase() &&
+          (existing.recipientEmail || "").toLowerCase() ===
+            (msg.recipientEmail || "").toLowerCase() &&
+          (existing.subject || "").trim() === (msg.subject || "").trim() &&
+          (existing.body || "").trim() === (msg.body || "").trim() &&
+          Math.abs((existing.dateMs || 0) - (msg.dateMs || 0)) < 15000
+      );
+      if (isDup) continue;
+      seenIds.add(msg.id);
+      deduped.push(msg);
+    }
+    return deduped;
+  }, [emails, activeEmail, activeFolder, enrichWithTracking]);
 
   const handleSelectFolder = (folder: FolderId) => {
     setActiveLabel(null);

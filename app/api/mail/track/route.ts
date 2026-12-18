@@ -17,7 +17,13 @@ export async function GET(req: NextRequest) {
 
   // 1. Tracking pixel hit from recipient's email client
   if (id) {
-    if (isDatabaseConfigured()) {
+    // Ignore hits from the logged-in OneBox sender's own browser session
+    const viewerSession = getSessionFromRequest(req);
+    const linkedTokens = readAccountTokensCookie(req);
+    const isOneBoxBrowser =
+      Boolean(viewerSession?.email) || Object.keys(linkedTokens).length > 0;
+
+    if (!isOneBoxBrowser && isDatabaseConfigured()) {
       await ensureSentTrackingTable();
       await query(
         `UPDATE sent_mail_tracking

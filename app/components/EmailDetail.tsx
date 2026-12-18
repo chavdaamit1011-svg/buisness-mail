@@ -231,7 +231,7 @@ function EmailHtmlFrame({
   const safeHtml = useMemo(() => {
     if (typeof window === "undefined") return html;
     ensureDomPurifyLinkHook();
-    return DOMPurify.sanitize(html, {
+    const sanitized = DOMPurify.sanitize(html, {
       WHOLE_DOCUMENT: true,
       ADD_TAGS: ["style"],
       ADD_ATTR: [
@@ -247,6 +247,8 @@ function EmailHtmlFrame({
       ],
       FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "meta", "base"],
     });
+    // Never fire our own read-tracking pixel when viewing emails inside OneBox
+    return sanitized.replace(/<img\b[^>]*\/api\/mail\/track[^>]*>/gi, "");
   }, [html]);
 
   const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${

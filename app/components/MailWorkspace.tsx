@@ -214,6 +214,7 @@ export default function MailWorkspace({
   const [labelsLoaded, setLabelsLoaded] = useState(false);
   const [labelAssignments, setLabelAssignments] = useState<Record<string, string[]>>({});
   const labelAssignmentsRef = useRef<Record<string, string[]>>({});
+  const [folderTotals, setFolderTotals] = useState<Record<string, number>>({});
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -231,6 +232,9 @@ export default function MailWorkspace({
           if (parsed?.assignments && typeof parsed.assignments === "object") {
             labelAssignmentsRef.current = parsed.assignments;
             setLabelAssignments(parsed.assignments);
+          }
+          if (parsed?.folderTotals && typeof parsed.folderTotals === "object") {
+            setFolderTotals(parsed.folderTotals);
           }
         }
       } catch {
@@ -528,12 +532,33 @@ export default function MailWorkspace({
             ? "inbox"
             : folder;
         const activePage = pageOverride ?? currentPageRef.current ?? 1;
-        // Load preferences before constructing the inbox request. Otherwise the
-        // first request always uses the default 50 and the saved 100-page setting
-        // arrives too late to affect that request.
-        const settingsRes = await fetch("/api/settings", {
-          signal: controller.signal,
-        });
+        const activeLimit = preferencesRef.current.pageSize || 50;
+
+        const [
+          settingsRes,
+          sessionRes,
+          healthRes,
+          inboxRes,
+          labelsRes,
+          extrasRes,
+          schedRes,
+          accountsRes,
+        ] = await Promise.all([
+          fetch("/api/settings", { cache: "no-store", signal: controller.signal }),
+          fetch("/api/auth/session", { cache: "no-store", signal: controller.signal }),
+          fetch("/api/health", { signal: controller.signal }),
+          fetch(
+            `/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}&limit=${activeLimit}&page=${activePage}`,
+            { cache: "no-store", signal: controller.signal }
+          ),
+          fetch("/api/labels", { signal: controller.signal }),
+          fetch("/api/mail/extras", { signal: controller.signal }),
+          fetch("/api/mail/schedule", { signal: controller.signal }),
+          fetch("/api/auth/accounts", { cache: "no-store", signal: controller.signal }),
+        ]);
+
+        if (requestId !== loadRequestIdRef.current) return;
+
         const settingsData = settingsRes.ok
           ? await settingsRes.json().catch(() => null)
           : null;
@@ -544,23 +569,6 @@ export default function MailWorkspace({
         if (Array.isArray(settingsData?.blockedAddresses)) {
           setBlockedAddresses(settingsData.blockedAddresses);
         }
-        const activeLimit = preferencesRef.current.pageSize || 50;
-
-        const [sessionRes, healthRes, inboxRes, labelsRes, extrasRes, schedRes, accountsRes] =
-          await Promise.all([
-            fetch("/api/auth/session", { cache: "no-store", signal: controller.signal }),
-            fetch("/api/health", { signal: controller.signal }),
-            fetch(
-              `/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}&limit=${activeLimit}&page=${activePage}`,
-              { signal: controller.signal }
-            ),
-            fetch("/api/labels", { signal: controller.signal }),
-            fetch("/api/mail/extras", { signal: controller.signal }),
-            fetch("/api/mail/schedule", { signal: controller.signal }),
-            fetch("/api/auth/accounts", { cache: "no-store", signal: controller.signal }),
-          ]);
-
-        if (requestId !== loadRequestIdRef.current) return;
 
         if (accountsRes.ok) {
           const accData = await accountsRes.json().catch(() => null);
@@ -680,7 +688,13 @@ export default function MailWorkspace({
             }));
           }
           if (Array.isArray(data?.messages)) {
-            setTotalMessages(Number(data?.total ?? data.messages.length));
+            const nextTotal = Number(data?.total ?? data.messages.length);
+            setTotalMessages(nextTotal);
+            setFolderTotals((prev) => ({
+              ...prev,
+              [imapFolderToFetch]: nextTotal,
+              [folder]: nextTotal,
+            }));
             if (typeof data?.unread === "number") {
               setServerUnreadCounts((prev) => ({
                 ...prev,
@@ -807,7 +821,7 @@ export default function MailWorkspace({
       }
     };
 
-    const intervalId = setInterval(syncIfVisible, 15000);
+    const intervalId = setInterval(syncIfVisible, 8000);
     window.addEventListener("focus", syncIfVisible);
     document.addEventListener("visibilitychange", syncIfVisible);
 
@@ -827,12 +841,13 @@ export default function MailWorkspace({
           labels,
           emails: emails.slice(0, 120),
           assignments: labelAssignments,
+          folderTotals,
         })
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [mounted, loggedInEmail, labels, emails, labelAssignments]);
+  }, [mounted, loggedInEmail, labels, emails, labelAssignments, folderTotals]);
 
   const handleLogout = async (all = true) => {
     try {
@@ -2602,7 +2617,7 @@ export default function MailWorkspace({
                 onToggleSplitPane={() => setSplitPane((v) => !v)}
                 currentPage={currentPage}
                 pageSize={preferences.pageSize || 50}
-                totalCount={totalMessages}
+                totalCount={folderTotals[activeFolder] || totalMessages}
                 onPageChange={(nextPage) => {
                   setCurrentPage(nextPage);
                   currentPageRef.current = nextPage;

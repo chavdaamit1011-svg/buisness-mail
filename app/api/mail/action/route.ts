@@ -1,12 +1,54 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/services/auth.service";
+import {
+  decryptMailSecret,
+  getSessionFromRequest,
+  readAccountTokensCookie,
+  verifyAuthToken,
+} from "@/lib/services/auth.service";
 import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
 import { performImapAction } from "@/lib/services/imap.service";
 
 export async function POST(req: NextRequest) {
   try {
     const session = getSessionFromRequest(req);
-    const resolved = session ? await resolveSessionMailCreds(session) : null;
+    const { folder, uids, action, accountEmail } = await req.json();
+    const targetAccount =
+      typeof accountEmail === "string" ? accountEmail.trim().toLowerCase() : "";
+
+    let resolved: Awaited<ReturnType<typeof resolveSessionMailCreds>> | null = null;
+    if (targetAccount && targetAccount !== session?.email?.toLowerCase()) {
+      const tokens = readAccountTokensCookie(req);
+      const tok = tokens[targetAccount];
+      if (tok) {
+        try {
+          const decoded = verifyAuthToken(tok);
+          const pass = decoded.encryptedPass
+            ? decryptMailSecret(decoded.encryptedPass)
+            : "";
+          const refreshToken = decoded.encryptedRefreshToken
+            ? decryptMailSecret(decoded.encryptedRefreshToken)
+            : undefined;
+          const accessToken = decoded.encryptedAccessToken
+            ? decryptMailSecret(decoded.encryptedAccessToken)
+            : undefined;
+          resolved = await resolveSessionMailCreds({
+            email: decoded.email,
+            password: pass,
+            provider: decoded.provider || "stalwart",
+            refreshToken,
+            accessToken,
+            accessTokenExpiresAt: decoded.accessTokenExpiresAt,
+          }).catch(() => null);
+        } catch {
+          resolved = null;
+        }
+      }
+    }
+
+    if (!resolved && session) {
+      resolved = await resolveSessionMailCreds(session);
+    }
+
     const user =
       resolved?.user || process.env.IMAP_USER || process.env.SMTP_USER || "";
     const pass =
@@ -20,7 +62,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { folder, uids, action } = await req.json();
     if (!Array.isArray(uids) || uids.length === 0 || !action) {
       return NextResponse.json(
         { ok: false, error: "uids array and action are required." },
@@ -28,8 +69,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const rawFolder = String(folder || "inbox").trim();
+    const isGmailProvider =
+      resolved?.provider === "gmail-app" || resolved?.provider === "gmail-oauth";
+    const resolvedFolder =
+      rawFolder.toLowerCase() === "all-inboxes"
+        ? isGmailProvider
+          ? "all-mail"
+          : "INBOX"
+        : rawFolder;
+
     const numericUids = uids
-      .map((id: string | number) => Number(String(id).replace(/^imap-/, "")))
+      .map((id: string | number) => {
+        const str = String(id);
+        const match = str.match(/-(\d+)$/);
+        return Number(match ? match[1] : str.replace(/^imap-/, ""));
+      })
       .filter((n: number) => Number.isFinite(n) && n > 0);
 
     if (numericUids.length > 0) {
@@ -42,7 +97,7 @@ export async function POST(req: NextRequest) {
           pass,
           accessToken,
         },
-        folder || "inbox",
+        resolvedFolder,
         numericUids,
         action
       );

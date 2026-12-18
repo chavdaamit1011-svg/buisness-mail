@@ -143,6 +143,7 @@ function mapImapMessages(
       senderAvatarUrl: m.senderAvatarUrl,
       recipientEmail: m.to,
       accountEmail: m.accountEmail,
+      sourceFolder: m.sourceFolder,
       subject: m.subject,
       snippet: m.snippet,
       body: m.body,
@@ -954,25 +955,59 @@ export default function MailWorkspace({
       action: "read" | "unread" | "star" | "unstar" | "trash" | "archive" | "spam" | "delete"
     ) => {
       if (!loggedInEmail) return;
-      const uids = ids
-        .map((id) => id.match(/-(\d+)$/)?.[1] || id.replace(/^imap-(?:[a-z]+-)?/, ""))
-        .filter((uid) => /^\d+$/.test(uid));
-      if (uids.length === 0) return;
+      const groups = new Map<
+        string,
+        { folder: string; accountEmail?: string; uids: string[] }
+      >();
+
+      for (const id of ids) {
+        const msg = emails.find((m) => m.id === id);
+        const uid =
+          id.match(/-(\d+)$/)?.[1] || id.replace(/^imap-(?:[a-z]+-)?/, "");
+        if (!/^\d+$/.test(uid)) continue;
+
+        const accEmail =
+          msg?.accountEmail ||
+          id.match(/^imap-([^@]+@[^-]+)-/)?.[1] ||
+          undefined;
+        const targetFolder = msg?.sourceFolder || msg?.folder || folder;
+        const groupKey = `${accEmail || ""}::${targetFolder}`;
+        const existing = groups.get(groupKey);
+        if (existing) {
+          existing.uids.push(uid);
+        } else {
+          groups.set(groupKey, {
+            folder: targetFolder,
+            accountEmail: accEmail,
+            uids: [uid],
+          });
+        }
+      }
+
+      if (groups.size === 0) return;
+
       try {
-        const res = await fetch("/api/mail/action", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ folder, uids, action }),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          showToast(err.error || `Failed to ${action} on mail server`);
+        for (const group of groups.values()) {
+          const res = await fetch("/api/mail/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              folder: group.folder,
+              uids: group.uids,
+              action,
+              accountEmail: group.accountEmail,
+            }),
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            showToast(err.error || `Failed to ${action} on mail server`);
+          }
         }
       } catch {
         showToast(`Network error while syncing ${action}`);
       }
     },
-    [loggedInEmail, showToast]
+    [loggedInEmail, emails, showToast]
   );
 
   useEffect(() => {
@@ -1568,6 +1603,17 @@ export default function MailWorkspace({
       prev.map((m) => (m.id === id ? { ...m, isRead: true } : m))
     );
     if (target && !target.isRead) {
+      setServerUnreadCounts((prev) => {
+        const next = { ...prev };
+        const fKey = target.folder || activeFolder;
+        if (typeof next[activeFolder] === "number") {
+          next[activeFolder] = Math.max(0, (next[activeFolder] as number) - 1);
+        }
+        if (fKey !== activeFolder && typeof next[fKey] === "number") {
+          next[fKey] = Math.max(0, (next[fKey] as number) - 1);
+        }
+        return next;
+      });
       void runImapAction(target.folder || activeFolder, [id], "read");
     }
     if (target && target.folder !== "sent" && target.senderEmail) {
@@ -1743,6 +1789,21 @@ export default function MailWorkspace({
   };
 
   const handleMarkRead = (ids: string[], read: boolean) => {
+    const delta = emails.filter(
+      (m) => ids.includes(m.id) && m.isRead !== read
+    ).length;
+    if (delta > 0) {
+      setServerUnreadCounts((prev) => {
+        const next = { ...prev };
+        if (typeof next[activeFolder] === "number") {
+          next[activeFolder] = Math.max(
+            0,
+            (next[activeFolder] as number) + (read ? -delta : delta)
+          );
+        }
+        return next;
+      });
+    }
     setEmails((prev) =>
       prev.map((m) => (ids.includes(m.id) ? { ...m, isRead: read } : m))
     );

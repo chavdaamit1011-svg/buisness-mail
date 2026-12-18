@@ -140,6 +140,7 @@ export default function UnifiedWorkspace() {
   const [phoneInput, setPhoneInput] = useState("");
   const [checkingPhone, setCheckingPhone] = useState(false);
   const [waPickerOpen, setWaPickerOpen] = useState(false);
+  const [waPickerSearch, setWaPickerSearch] = useState("");
   const [verifiedWa, setVerifiedWa] = useState<{
     jid: string;
     phone: string;
@@ -356,8 +357,8 @@ export default function UnifiedWorkspace() {
   }, [realEmailDirectory, emailInput]);
 
   const filteredWaChats = useMemo(() => {
-    const q = phoneInput.trim().toLowerCase();
-    const qDigits = phoneInput.replace(/\D/g, "");
+    const q = waPickerSearch.trim().toLowerCase();
+    const qDigits = waPickerSearch.replace(/\D/g, "");
     const list = q
       ? waChats.filter(
           (c) =>
@@ -366,8 +367,8 @@ export default function UnifiedWorkspace() {
             c.jid.toLowerCase().includes(q)
         )
       : waChats;
-    return list.slice(0, 30);
-  }, [waChats, phoneInput]);
+    return list;
+  }, [waChats, waPickerSearch]);
 
   const filteredContacts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1143,41 +1144,6 @@ export default function UnifiedWorkspace() {
                   </span>
                 </div>
               )}
-
-              {waPickerOpen && (
-                <div className="max-h-44 overflow-y-auto rounded-xl border border-[#e5e7e2] bg-white shadow-lg divide-y divide-[#f2f3ef]">
-                  {filteredWaChats.length === 0 ? (
-                    <p className="p-3 text-xs text-[#5a655e]">
-                      No WhatsApp chats found. Connect WhatsApp first or type a number and click Verify.
-                    </p>
-                  ) : (
-                    filteredWaChats.map((chat) => (
-                      <button
-                        key={chat.jid}
-                        type="button"
-                        onClick={() => {
-                          const phone = chat.phone || chat.jid.split("@")[0];
-                          setVerifiedWa({ jid: chat.jid, phone, name: chat.name });
-                          setPhoneInput(formatPhoneLabel(chat.phone, chat.jid));
-                          if (!linkDisplayName) setLinkDisplayName(chat.name);
-                          setWaPickerOpen(false);
-                          setLinkError("");
-                        }}
-                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between cursor-pointer ${
-                          verifiedWa?.jid === chat.jid
-                            ? "bg-[#25D366]/15 text-[#128C7E] font-semibold"
-                            : "hover:bg-[#f8f8f6] text-[#181c1a]"
-                        }`}
-                      >
-                        <span className="truncate">{chat.name}</span>
-                        <span className="text-[11px] text-[#5a655e] shrink-0 ml-2">
-                          {formatPhoneLabel(chat.phone, chat.jid)}
-                        </span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              )}
             </div>
 
             {/* Step 2: Clean Multi-Email Input + Subtle Typeahead */}
@@ -1300,6 +1266,109 @@ export default function UnifiedWorkspace() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* WhatsApp Forward-Style Contact Picker Popup */}
+      {waPickerOpen && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setWaPickerOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-[#128C7E] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-4 h-4" />
+                <h4 className="text-sm font-semibold">Select WhatsApp Contact</h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWaPickerOpen(false)}
+                className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 border-b border-[#f2f3ef] bg-[#f8f8f6]">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-white border border-[#e5e7e2]">
+                <Search className="w-3.5 h-3.5 text-[#5a655e]" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={waPickerSearch}
+                  onChange={(e) => setWaPickerSearch(e.target.value)}
+                  placeholder="Search WhatsApp name or number..."
+                  className="w-full bg-transparent text-xs text-[#181c1a] placeholder-[#5a655e] focus:outline-none"
+                />
+                {waPickerSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setWaPickerSearch("")}
+                    className="text-[#5a655e] hover:text-[#181c1a] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-[#f2f3ef]">
+              {filteredWaChats.length === 0 ? (
+                <div className="p-8 text-center text-xs text-[#5a655e]">
+                  No WhatsApp contacts found. Make sure WhatsApp is connected.
+                </div>
+              ) : (
+                filteredWaChats.map((chat) => (
+                  <button
+                    key={chat.jid}
+                    type="button"
+                    onClick={() => {
+                      const phone = chat.phone || chat.jid.split("@")[0];
+                      setVerifiedWa({ jid: chat.jid, phone, name: chat.name });
+                      setPhoneInput(formatPhoneLabel(chat.phone, chat.jid));
+                      if (!linkDisplayName) setLinkDisplayName(chat.name);
+                      setWaPickerOpen(false);
+                      setWaPickerSearch("");
+                      setLinkError("");
+                    }}
+                    className={`w-full px-4 py-3 flex items-center gap-3 text-left cursor-pointer transition-colors ${
+                      verifiedWa?.jid === chat.jid
+                        ? "bg-[#25D366]/12"
+                        : "hover:bg-[#f8f8f6]"
+                    }`}
+                  >
+                    {chat.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={chat.avatarUrl}
+                        alt=""
+                        className="w-9 h-9 rounded-full object-cover shrink-0"
+                      />
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-[#128C7E] text-white flex items-center justify-center text-xs font-semibold shrink-0">
+                        {(chat.name || "W").slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-[#181c1a] truncate">
+                        {chat.name}
+                      </p>
+                      <p className="text-[11px] text-[#5a655e] truncate">
+                        {formatPhoneLabel(chat.phone, chat.jid)}
+                      </p>
+                    </div>
+                    {verifiedWa?.jid === chat.jid && (
+                      <CheckCircle2 className="w-4 h-4 text-[#128C7E] shrink-0" />
+                    )}
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

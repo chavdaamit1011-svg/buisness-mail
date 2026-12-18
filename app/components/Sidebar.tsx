@@ -127,6 +127,19 @@ export default function Sidebar({
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const [colorSubmenuFor, setColorSubmenuFor] = useState<string | null>(null);
   const labelMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!menuLabelId || !menuAnchor || !labelMenuRef.current) return;
+    const rect = labelMenuRef.current.getBoundingClientRect();
+    const pad = 12;
+    const maxX = Math.max(pad, window.innerWidth - rect.width - pad);
+    const maxY = Math.max(pad, window.innerHeight - rect.height - pad);
+    const nextX = Math.min(Math.max(pad, menuAnchor.x), maxX);
+    const nextY = Math.min(Math.max(pad, menuAnchor.y), maxY);
+    if (nextX !== menuAnchor.x || nextY !== menuAnchor.y) {
+      setMenuAnchor({ x: nextX, y: nextY });
+    }
+  }, [menuLabelId, colorSubmenuFor, menuAnchor]);
   const [storageInfo, setStorageInfo] = useState<{
     usedMb: number;
     quotaMb: number;
@@ -661,7 +674,16 @@ export default function Sidebar({
                               e.stopPropagation();
                               const rect = e.currentTarget.getBoundingClientRect();
                               setColorSubmenuFor(null);
-                              setMenuAnchor({ x: rect.right + 8, y: rect.top });
+                              const pad = 12;
+                              const initX = Math.min(
+                                Math.max(pad, rect.right + 8),
+                                Math.max(pad, window.innerWidth - 220)
+                              );
+                              const initY = Math.min(
+                                Math.max(pad, rect.top),
+                                Math.max(pad, window.innerHeight - 380)
+                              );
+                              setMenuAnchor({ x: initX, y: initY });
                               setMenuLabelId((prev) =>
                                 prev === lbl.id ? null : lbl.id
                               );

@@ -1244,7 +1244,7 @@ export default function UnifiedWorkspace() {
                 type="text"
                 value={linkDisplayName}
                 onChange={(e) => setLinkDisplayName(e.target.value)}
-                placeholder="e.g. Amit Chavda"
+                placeholder="Enter contact name..."
                 className="w-full px-3.5 py-2 rounded-xl border border-[#e5e7e2] text-xs text-[#181c1a] focus:border-[#2a7de1] focus:outline-none"
               />
             </div>

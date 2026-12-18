@@ -78,8 +78,7 @@ interface EmailDetailProps {
   onTrustSender?: (senderEmail: string) => void;
   onEditSentEmail?: (
     msg: EmailMessage,
-    newBody: string,
-    resendCorrection?: boolean
+    newBody: string
   ) => Promise<void>;
   blockExternalImages?: boolean;
   isSplitPane: boolean;
@@ -434,7 +433,6 @@ export default function EmailDetail({
   const [inlineError, setInlineError] = useState("");
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editBodyText, setEditBodyText] = useState("");
-  const [resendOnEdit, setResendOnEdit] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   const replyFormRef = useRef<HTMLFormElement | null>(null);
@@ -1071,7 +1069,6 @@ export default function EmailDetail({
                             onClick={() => {
                               setEditingMsgId(msg.id);
                               setEditBodyText(msg.body || "");
-                              setResendOnEdit(true);
                             }}
                             className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#2a7de1] cursor-pointer transition-colors"
                           >
@@ -1314,12 +1311,13 @@ export default function EmailDetail({
                     blockExternalImages && hasRemoteImgs && !allowImagesMap[msg.id];
                   return (
                     <>
-                      {(isMe || msg.folder === "sent") &&
-                        (msg.deliveryStatus || msg.editedAt) && (
+                      {(((isMe || msg.folder === "sent") &&
+                        (msg.deliveryStatus || msg.editedAt)) ||
+                        Boolean(msg.editedAt)) && (
                           <div className="mt-3 rounded-xl bg-[#f8f8f6] border border-[#e5e7e2] text-[11px] text-[#5a655e] overflow-hidden">
                             <div className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-3">
-                                {msg.deliveryStatus && (
+                                {(isMe || msg.folder === "sent") && msg.deliveryStatus && (
                                   <span className="inline-flex items-center gap-1 font-medium text-[#181c1a]">
                                     <span
                                       className={
@@ -1451,17 +1449,6 @@ export default function EmailDetail({
                             onChange={(e) => setEditBodyText(e.target.value)}
                             className="w-full px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-white focus:border-[#2a7de1] focus:outline-none"
                           />
-                          <label className="flex items-center gap-2 text-[11px] text-[#5a655e] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={resendOnEdit}
-                              onChange={(e) => setResendOnEdit(e.target.checked)}
-                              className="accent-[#2a7de1]"
-                            />
-                            <span>
-                              Also send an updated correction email to {msg.recipientEmail}
-                            </span>
-                          </label>
                           <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
@@ -1476,11 +1463,7 @@ export default function EmailDetail({
                               onClick={async () => {
                                 setSavingEdit(true);
                                 try {
-                                  await onEditSentEmail(
-                                    msg,
-                                    editBodyText.trim(),
-                                    resendOnEdit
-                                  );
+                                  await onEditSentEmail(msg, editBodyText.trim());
                                   setEditingMsgId(null);
                                 } finally {
                                   setSavingEdit(false);

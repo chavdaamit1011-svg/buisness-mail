@@ -2650,7 +2650,7 @@ export default function MailWorkspace({
                     preferences.safeSenders
                   )}
                   onTrustSender={handleAddSafeSender}
-                  onEditSentEmail={async (msg, newBody, resendCorrection) => {
+                  onEditSentEmail={async (msg, newBody) => {
                     const res = await fetch("/api/mail/track", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
@@ -2693,7 +2693,9 @@ export default function MailWorkspace({
                         editedAt,
                       },
                     }));
-                    if (resendCorrection && msg.recipientEmail) {
+                    if (d?.isOneBoxRecipient) {
+                      showToast("Email edited live for OneBox recipient");
+                    } else if (msg.recipientEmail) {
                       await dispatchEmail({
                         from: smtpConfig.username || msg.senderEmail || "",
                         to: msg.recipientEmail,

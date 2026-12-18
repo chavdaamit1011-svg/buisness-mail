@@ -324,6 +324,11 @@ export async function POST(req: NextRequest) {
 
   const trackingId = String(body?.trackingId || body?.messageId || "").trim();
   const recipientEmail = String(body?.recipientEmail || "").trim();
+  const cleanRecipient = recipientEmail
+    .replace(/^.*<([^>]+)>.*$/, "$1")
+    .trim()
+    .toLowerCase();
+  const recipientDomain = cleanRecipient.split("@")[1] || "";
   const subject = String(body?.subject || "").trim();
   const editedBody = String(body?.editedBody || "");
 
@@ -335,20 +340,32 @@ export async function POST(req: NextRequest) {
   }
 
   const nowIso = new Date().toISOString();
+  let isOneBoxRecipient = false;
   if (isDatabaseConfigured()) {
     await ensureTrackingTables();
+    if (cleanRecipient) {
+      const oneboxCheck = await query<{ found: number }>(
+        `SELECT 1 AS found FROM virtual_users WHERE LOWER(email) = $1
+         UNION ALL
+         SELECT 1 AS found FROM virtual_domains WHERE LOWER(name) = $2
+         LIMIT 1`,
+        [cleanRecipient, recipientDomain]
+      ).catch(() => null);
+      isOneBoxRecipient = Boolean(oneboxCheck?.rows[0]?.found);
+    }
+
     await query(
       `INSERT INTO sent_mail_tracking (tracking_id, message_id, sender_email, recipient_email, subject, edited_body, edited_at, status, delivered_at)
        VALUES ($1, $1, $2, $3, $4, $5, NOW(), 'delivered', NOW())
        ON CONFLICT (tracking_id) DO UPDATE
        SET edited_body = EXCLUDED.edited_body,
            edited_at = NOW()`,
-      [trackingId, session.email.toLowerCase(), recipientEmail, subject, editedBody]
+      [trackingId, session.email.toLowerCase(), cleanRecipient || recipientEmail, subject, editedBody]
     ).catch(() => null);
 
     trackingEventBus.emit("tracking:event", {
       senderEmail: session.email.toLowerCase(),
-      recipientEmail: recipientEmail.toLowerCase(),
+      recipientEmail: cleanRecipient || recipientEmail.toLowerCase(),
       trackingId,
       eventType: "delivered",
       status: "delivered",
@@ -371,5 +388,6 @@ export async function POST(req: NextRequest) {
     trackingId,
     editedBody,
     editedAt: nowIso,
+    isOneBoxRecipient,
   });
 }

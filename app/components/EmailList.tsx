@@ -763,6 +763,11 @@ export default function EmailList({
                         : "text-[#2a7de1] font-semibold"
                     }`}
                   >
+                    {email.isMuted && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#4a007e]/10 text-[#4a007e] text-[10px] font-medium">
+                        Muted
+                      </span>
+                    )}
                     {email.editedAt && (
                       <span className="text-[10px] text-[#5a655e] italic">
                         (edited)

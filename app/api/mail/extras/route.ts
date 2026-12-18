@@ -10,10 +10,13 @@ async function ensureMailExtrasTable() {
       message_id VARCHAR(255) NOT NULL,
       snoozed_until TIMESTAMPTZ,
       is_important BOOLEAN NOT NULL DEFAULT FALSE,
+      is_muted BOOLEAN NOT NULL DEFAULT FALSE,
       message_snapshot JSONB,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (user_email, message_id)
-    )
+    );
+    ALTER TABLE mail_extras
+      ADD COLUMN IF NOT EXISTS is_muted BOOLEAN NOT NULL DEFAULT FALSE;
   `);
 }
 
@@ -24,6 +27,7 @@ export async function GET(req: NextRequest) {
       ok: true,
       snoozed: {},
       importantIds: [],
+      mutedIds: [],
       snapshots: [],
     });
   }
@@ -43,9 +47,10 @@ export async function GET(req: NextRequest) {
       message_id: string;
       snoozed_until: string | null;
       is_important: boolean;
+      is_muted: boolean;
       message_snapshot: Record<string, unknown> | null;
     }>(
-      `SELECT message_id, snoozed_until, is_important, message_snapshot
+      `SELECT message_id, snoozed_until, is_important, is_muted, message_snapshot
        FROM mail_extras
        WHERE user_email = $1`,
       [session.email]
@@ -53,6 +58,7 @@ export async function GET(req: NextRequest) {
 
     const snoozed: Record<string, string> = {};
     const importantIds: string[] = [];
+    const mutedIds: string[] = [];
     const snapshots: Record<string, unknown>[] = [];
 
     for (const row of res.rows) {
@@ -61,6 +67,9 @@ export async function GET(req: NextRequest) {
       }
       if (row.is_important) {
         importantIds.push(row.message_id);
+      }
+      if (row.is_muted) {
+        mutedIds.push(row.message_id);
       }
       if (
         (row.snoozed_until || row.is_important) &&
@@ -83,6 +92,7 @@ export async function GET(req: NextRequest) {
       ok: true,
       snoozed,
       importantIds,
+      mutedIds,
       snapshots,
     });
   } catch (err) {
@@ -169,6 +179,21 @@ export async function POST(req: NextRequest) {
            message_snapshot = COALESCE(EXCLUDED.message_snapshot, mail_extras.message_snapshot),
            updated_at = NOW()`,
         [session.email, messageId, isImportant, snapshot]
+      );
+      return NextResponse.json({ ok: true });
+    }
+
+    if (body.action === "mute") {
+      const isMuted = Boolean(body.isMuted);
+      await query(
+        `INSERT INTO mail_extras (user_email, message_id, is_muted, message_snapshot, updated_at)
+         VALUES ($1, $2, $3, $4::jsonb, NOW())
+         ON CONFLICT (user_email, message_id)
+         DO UPDATE SET
+           is_muted = EXCLUDED.is_muted,
+           message_snapshot = COALESCE(EXCLUDED.message_snapshot, mail_extras.message_snapshot),
+           updated_at = NOW()`,
+        [session.email, messageId, isMuted, snapshot]
       );
       return NextResponse.json({ ok: true });
     }

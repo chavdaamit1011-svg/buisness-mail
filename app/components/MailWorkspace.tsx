@@ -584,6 +584,17 @@ export default function MailWorkspace({
         const importantSet = new Set<string>(
           Array.isArray(extrasData?.importantIds) ? extrasData.importantIds : []
         );
+        if (Array.isArray(extrasData?.mutedIds) && extrasData.mutedIds.length > 0) {
+          setMutedIds((prev) => {
+            const merged = Array.from(new Set([...prev, ...extrasData.mutedIds]));
+            try {
+              localStorage.setItem("onebox_muted_ids", JSON.stringify(merged));
+            } catch {
+              // ignore
+            }
+            return merged;
+          });
+        }
         const extrasSnapshots: EmailMessage[] = Array.isArray(
           extrasData?.snapshots
         )
@@ -1148,8 +1159,22 @@ export default function MailWorkspace({
     });
   };
 
+  const mutedThreadKeys = useMemo(() => {
+    const keys = new Set<string>();
+    const mutedSet = new Set(mutedIds);
+    for (const em of emails) {
+      if (mutedSet.has(em.id) && em.subject) {
+        keys.add(normalizeThreadSubject(em.subject));
+      }
+    }
+    return keys;
+  }, [emails, mutedIds]);
+
   const enrichWithTracking = useCallback(
     (m: EmailMessage): EmailMessage => {
+      const isMutedItem =
+        mutedIds.includes(m.id) ||
+        (Boolean(m.subject) && mutedThreadKeys.has(normalizeThreadSubject(m.subject)));
       const isOwnSender =
         m.folder === "sent" ||
         (loggedInEmail &&
@@ -1177,6 +1202,7 @@ export default function MailWorkspace({
           if (matchedEdit) {
             return {
               ...m,
+              isMuted: isMutedItem || Boolean(m.isMuted),
               body: matchedEdit.editedBody,
               bodyHtml: undefined,
               snippet: matchedEdit.editedBody.slice(0, 110),
@@ -1184,7 +1210,7 @@ export default function MailWorkspace({
             };
           }
         }
-        return m;
+        return isMutedItem ? { ...m, isMuted: true } : m;
       }
 
       const cleanRecipient = (
@@ -1228,9 +1254,10 @@ export default function MailWorkspace({
         tr = sentTrackingMap[fallbackTrackKey] || sentTrackingMap[normTrackKey];
       }
 
-      if (!tr) return m;
+      if (!tr) return isMutedItem ? { ...m, isMuted: true } : m;
       return {
         ...m,
+        isMuted: isMutedItem || Boolean(m.isMuted),
         trackingId: tr.trackingId,
         deliveryStatus: tr.status,
         sentAt: tr.sentAt,
@@ -1257,7 +1284,7 @@ export default function MailWorkspace({
           : {}),
       };
     },
-    [accounts, loggedInEmail, sentTrackingItems, sentTrackingMap, receivedEdits]
+    [accounts, loggedInEmail, sentTrackingItems, sentTrackingMap, receivedEdits, mutedIds, mutedThreadKeys]
   );
 
   const searchPrefetchedRef = useRef<Set<string>>(new Set());
@@ -1340,7 +1367,8 @@ export default function MailWorkspace({
           : m.folder;
       if (
         (activeFolder === "inbox" || activeFolder === "all-inboxes") &&
-        mutedSet.has(m.id)
+        (mutedSet.has(m.id) ||
+          (Boolean(m.subject) && mutedThreadKeys.has(normalizeThreadSubject(m.subject))))
       ) {
         return false;
       }
@@ -1454,6 +1482,7 @@ export default function MailWorkspace({
     preferences.safeSenders,
     pinnedIds,
     mutedIds,
+    mutedThreadKeys,
     starColors,
     enrichWithTracking,
   ]);
@@ -1637,16 +1666,47 @@ export default function MailWorkspace({
   };
 
   const handleToggleMute = (id: string) => {
+    const target = emails.find((m) => m.id === id);
+    const targetKey = target?.subject ? normalizeThreadSubject(target.subject) : "";
+    const threadIds = targetKey
+      ? emails
+          .filter((m) => m.subject && normalizeThreadSubject(m.subject) === targetKey)
+          .map((m) => m.id)
+      : [id];
+    const currentlyMuted =
+      mutedIds.includes(id) || (Boolean(targetKey) && mutedThreadKeys.has(targetKey));
+    const nextMuted = !currentlyMuted;
+
     setMutedIds((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      const idSet = new Set(threadIds);
+      const next = nextMuted
+        ? Array.from(new Set([...prev, ...threadIds]))
+        : prev.filter((x) => !idSet.has(x));
       try {
         localStorage.setItem("onebox_muted_ids", JSON.stringify(next));
       } catch {
         // ignore
       }
-      showToast(next.includes(id) ? "Conversation muted" : "Conversation unmuted");
       return next;
     });
+
+    showToast(
+      nextMuted
+        ? "Conversation muted — hidden from Inbox"
+        : "Conversation unmuted — restored to Inbox"
+    );
+
+    for (const tid of threadIds) {
+      void fetch("/api/mail/extras", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "mute",
+          messageId: tid,
+          isMuted: nextMuted,
+        }),
+      }).catch(() => null);
+    }
   };
 
   const handleSweepSender = (senderEmail: string) => {

@@ -21,6 +21,7 @@ import {
   KeyRound,
   LogIn,
   Mail,
+  Menu,
   Paperclip,
   RefreshCw,
   Search,
@@ -209,6 +210,7 @@ export default function AccountWorkspace() {
   const [delegates, setDelegates] = useState<string[]>([]);
   const [newDelegate, setNewDelegate] = useState("");
   const [applyToAllLinked, setApplyToAllLinked] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const loadSecurityData = useCallback(async () => {
     const res = await fetch("/api/account/security", { cache: "no-store" });
@@ -546,8 +548,16 @@ export default function AccountWorkspace() {
   return (
     <div className="h-full overflow-y-auto bg-[#f8f8f6] flex flex-col">
       {/* Top Header (Matches OneBox Main Header) */}
-      <header className="h-16 px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0 bg-[#f8f8f6] border-b border-[#e5e7e2]/70 sticky top-0 z-30">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="h-16 px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0 bg-[#f8f8f6] border-b border-[#e5e7e2]/70 sticky top-0 z-30">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((v) => !v)}
+            aria-label="Toggle account menu"
+            className="md:hidden p-2 rounded-full hover:bg-[#e5e7e2]/70 text-[#181c1a] cursor-pointer shrink-0"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
           <BrandLogo size="md" />
           <div className="hidden sm:block pl-3 border-l border-[#e5e7e2] min-w-0">
             <p className="text-xs font-semibold text-[#181c1a] leading-tight">
@@ -606,8 +616,8 @@ export default function AccountWorkspace() {
       </header>
 
       <div className="flex-1 flex flex-col md:flex-row max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 gap-5">
-        {/* Left Navigation */}
-        <aside className="w-full md:w-64 shrink-0">
+        {/* Desktop Left Navigation */}
+        <aside className="hidden md:block w-64 shrink-0">
           <div className="bg-white rounded-3xl border border-[#e5e7e2] p-3 space-y-1 shadow-xs">
             {ACCOUNT_TABS.map((tab) => {
               const Icon = tab.icon;
@@ -641,6 +651,69 @@ export default function AccountWorkspace() {
             })}
           </div>
         </aside>
+
+        {/* Mobile Sidebar Drawer */}
+        <AnimatePresence>
+          {mobileNavOpen && (
+            <div className="md:hidden fixed inset-0 z-50 flex">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="fixed inset-0 bg-black/35 backdrop-blur-[1px]"
+                onClick={() => setMobileNavOpen(false)}
+              />
+              <motion.aside
+                initial={{ x: -280 }}
+                animate={{ x: 0 }}
+                exit={{ x: -280 }}
+                transition={{ type: "spring", stiffness: 380, damping: 34 }}
+                className="relative z-10 w-68 max-w-[82vw] h-full bg-[#f8f8f6] p-3 shadow-2xl flex flex-col gap-3"
+              >
+                <div className="flex items-center justify-between px-2 py-1">
+                  <BrandLogo size="sm" />
+                  <button
+                    type="button"
+                    onClick={() => setMobileNavOpen(false)}
+                    aria-label="Close account menu"
+                    className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-2.5 space-y-1 shadow-xs">
+                  {ACCOUNT_TABS.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setMobileNavOpen(false);
+                          router.push(`/account/${tab.id}`);
+                        }}
+                        className={`w-full px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-[13px] font-medium cursor-pointer transition-colors ${
+                          active
+                            ? "bg-[#2a7de1]/10 text-[#2a7de1] font-semibold"
+                            : "text-[#181c1a]/80 hover:bg-[#f8f8f6]"
+                        }`}
+                      >
+                        <Icon
+                          className={`w-4 h-4 ${
+                            active ? "text-[#2a7de1]" : "text-[#5a655e]"
+                          }`}
+                        />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.aside>
+            </div>
+          )}
+        </AnimatePresence>
 
         {/* Main Account Content */}
         <main className="flex-1 min-w-0 space-y-4">

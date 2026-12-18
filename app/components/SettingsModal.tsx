@@ -389,7 +389,7 @@ export default function SettingsModal({
       </div>
 
         {/* Gmail-style Horizontal Tabs */}
-        <div className="px-6 pt-2 border-b border-[#e5e7e2] flex items-center gap-5 overflow-x-auto bg-white shrink-0">
+        <div className="px-4 sm:px-6 pt-2 border-b border-[#e5e7e2] flex items-center gap-4 sm:gap-5 overflow-x-auto bg-white shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TABS.map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -1085,13 +1085,13 @@ export default function SettingsModal({
                     ))
                   )}
                 </div>
-                <div className="px-4 py-3 bg-[#f8f8f6] border-t border-[#e5e7e2] flex items-center justify-between gap-2">
+                <div className="px-4 py-3 bg-[#f8f8f6] border-t border-[#e5e7e2] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                   <button
                     type="button"
                     onClick={onCreateLabel}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer whitespace-nowrap w-fit shrink-0"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>Create new label</span>
                   </button>
                   <span className="text-[11px] text-[#5a655e]">

@@ -1177,13 +1177,48 @@ export default function MailWorkspace({
     [accounts, loggedInEmail, sentTrackingItems, sentTrackingMap]
   );
 
+  const searchPrefetchedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!loggedInEmail || !searchQuery.trim()) return;
+    const toFetch = (["sent", "drafts", "inbox"] as FolderId[]).filter(
+      (f) => f !== activeFolder && !loadedFolders[f] && !searchPrefetchedRef.current.has(f)
+    );
+    if (toFetch.length === 0) return;
+    for (const f of toFetch) {
+      searchPrefetchedRef.current.add(f);
+      fetch(`/api/mail/inbox?folder=${encodeURIComponent(f)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((resData) => {
+          if (!Array.isArray(resData?.messages)) return;
+          const mapped = mapImapMessages(resData.messages, f).map((m) => ({
+            ...m,
+            labels: labelAssignmentsRef.current[m.id] || m.labels,
+          }));
+          setEmails((prev) => {
+            const existingIds = new Set(prev.map((e) => e.id));
+            const additions = mapped.filter((m) => !existingIds.has(m.id));
+            return additions.length > 0 ? [...prev, ...additions] : prev;
+          });
+        })
+        .catch(() => null);
+    }
+  }, [loggedInEmail, searchQuery, activeFolder, loadedFolders]);
+
   const filteredEmails = useMemo(() => {
     const rawQ = searchQuery.trim();
-    const tokens = rawQ ? rawQ.split(/\s+/) : [];
+    const isSearching = Boolean(rawQ || onlyUnread || onlyAttachments);
+    const phrases: string[] = [];
+    const strippedQ = rawQ.replace(/"([^"]+)"/g, (_, p: string) => {
+      const clean = p.trim().toLowerCase();
+      if (clean) phrases.push(clean);
+      return " ";
+    });
+    const tokens = strippedQ.trim() ? strippedQ.trim().split(/\s+/) : [];
     const operators: {
       from?: string;
       to?: string;
       subject?: string;
+      inFolder?: string;
       hasAttachment?: boolean;
       isUnread?: boolean;
       isStarred?: boolean;
@@ -1197,6 +1232,7 @@ export default function MailWorkspace({
       if (lower.startsWith("from:")) operators.from = lower.slice(5);
       else if (lower.startsWith("to:")) operators.to = lower.slice(3);
       else if (lower.startsWith("subject:")) operators.subject = lower.slice(8);
+      else if (lower.startsWith("in:")) operators.inFolder = lower.slice(3);
       else if (lower === "has:attachment") operators.hasAttachment = true;
       else if (lower === "is:unread") operators.isUnread = true;
       else if (lower === "is:starred") operators.isStarred = true;
@@ -1211,7 +1247,6 @@ export default function MailWorkspace({
       }
     }
 
-    const q = operators.freeText.join(" ");
     const pinnedSet = new Set(pinnedIds);
     const mutedSet = new Set(mutedIds);
 
@@ -1226,8 +1261,13 @@ export default function MailWorkspace({
       ) {
         return false;
       }
-      if (activeLabel) {
+      if (operators.inFolder) {
+        if (effectiveFolder !== operators.inFolder) return false;
+      } else if (activeLabel) {
         if (!m.labels.includes(activeLabel) || effectiveFolder === "trash") return false;
+      } else if (isSearching && activeFolder !== "trash" && activeFolder !== "spam") {
+        // When searching, include Inbox, Sent, Drafts, Archive, etc. (exclude Trash & Spam)
+        if (effectiveFolder === "trash" || effectiveFolder === "spam") return false;
       } else if (activeFolder === "starred") {
         if (!m.isStarred || effectiveFolder === "trash") return false;
       } else if (activeFolder === "important") {
@@ -1265,9 +1305,19 @@ export default function MailWorkspace({
       if (operators.beforeMs && (m.dateMs ?? 0) > operators.beforeMs) return false;
       if (operators.afterMs && (m.dateMs ?? 0) < operators.afterMs) return false;
 
-      if (q) {
-        const hay = `${m.senderName} ${m.senderEmail} ${m.senderCompany || ""} ${m.subject} ${m.snippet} ${m.body}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+      if (operators.freeText.length > 0 || phrases.length > 0) {
+        const htmlText = m.bodyHtml
+          ? m.bodyHtml.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")
+          : "";
+        const attNames = (m.attachments || []).map((a) => a.name).join(" ");
+        const ccText = (m.cc || []).join(" ");
+        const hay = `${m.senderName} ${m.senderEmail} ${m.senderCompany || ""} ${m.recipientEmail || ""} ${ccText} ${m.subject} ${m.snippet} ${m.body} ${htmlText} ${attNames}`.toLowerCase();
+        for (const phrase of phrases) {
+          if (!hay.includes(phrase)) return false;
+        }
+        for (const word of operators.freeText) {
+          if (!hay.includes(word)) return false;
+        }
       }
 
       return true;

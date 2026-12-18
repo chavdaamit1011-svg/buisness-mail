@@ -840,11 +840,22 @@ export default function TopBar({
                                   : "font-semibold text-[#181c1a]"
                               }`}
                             >
-                              {msg.senderName || msg.senderEmail}
+                              {msg.folder === "drafts"
+                                ? "Draft"
+                                : msg.folder === "sent"
+                                ? `To: ${msg.recipientEmail || msg.senderName}`
+                                : msg.senderName || msg.senderEmail}
                             </span>
-                            <span className="text-[11px] text-[#5a655e] shrink-0">
-                              {msg.timestamp}
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {msg.folder && msg.folder !== "inbox" && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-[#f2f3ef] text-[#5a655e] text-[10px] font-medium capitalize">
+                                  {msg.folder}
+                                </span>
+                              )}
+                              <span className="text-[11px] text-[#5a655e]">
+                                {msg.timestamp}
+                              </span>
+                            </div>
                           </div>
                           <p
                             className={`text-xs truncate mt-0.5 ${

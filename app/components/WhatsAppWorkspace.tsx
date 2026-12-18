@@ -11,6 +11,7 @@ import {
   FileText,
   Forward,
   Image as ImageIcon,
+  LogOut,
   Paperclip,
   Pin,
   QrCode,
@@ -232,6 +233,50 @@ export default function WhatsAppWorkspace() {
       body: JSON.stringify({ action: "connect", profileId: nextProfile }),
     });
   }, []);
+
+  const logoutWhatsAppProfile = useCallback(
+    async (targetProfileId: string) => {
+      setProfileMenuOpen(false);
+      setError("");
+      try {
+        const res = await fetch("/api/whatsapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "logout", profileId: targetProfileId }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          setError(data?.error || "Failed to log out WhatsApp account.");
+          return;
+        }
+        setProfiles((prev) =>
+          prev.map((p) =>
+            p.id === targetProfileId
+              ? {
+                  ...p,
+                  status: "disconnected",
+                  phoneNumber: null,
+                  pushName: null,
+                  myAvatarUrl: null,
+                  everConnected: false,
+                }
+              : p
+          )
+        );
+        if (targetProfileId === profileId) {
+          setStatus("disconnected");
+          setQrDataUrl(null);
+          setPairingCode(null);
+          setActiveJid(null);
+          setMessages([]);
+          setChats([]);
+        }
+      } catch {
+        setError("Failed to log out WhatsApp account.");
+      }
+    },
+    [profileId]
+  );
 
   useEffect(() => {
     if (!profileMenuOpen) return;
@@ -478,29 +523,47 @@ export default function WhatsAppWorkspace() {
                 </div>
                 <div className="max-h-64 overflow-y-auto">
                   {(profiles.length ? profiles : [{ id: "default", label: "WhatsApp 1", phoneNumber: null, pushName: null, myAvatarUrl: null, status: "disconnected" as const, everConnected: false }]).map((profile) => (
-                    <button
+                    <div
                       key={profile.id}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => switchWhatsAppProfile(profile.id)}
-                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors ${profile.id === profileId ? "bg-[#25D366]/10" : "hover:bg-[#f8f8f6]"}`}
+                      className={`flex w-full items-center gap-1 rounded-xl pr-1.5 transition-colors ${profile.id === profileId ? "bg-[#25D366]/10" : "hover:bg-[#f8f8f6]"}`}
                     >
-                      {profile.myAvatarUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={profile.myAvatarUrl} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
-                      ) : (
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#128C7E] text-xs font-semibold text-white">
-                          {(profile.label || "W").slice(0, 1).toUpperCase()}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => switchWhatsAppProfile(profile.id)}
+                        className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left cursor-pointer"
+                      >
+                        {profile.myAvatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={profile.myAvatarUrl} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                        ) : (
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#128C7E] text-xs font-semibold text-white">
+                            {(profile.label || "W").slice(0, 1).toUpperCase()}
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-semibold text-[#181c1a]">{profile.label}</span>
+                          <span className="block truncate text-[10px] text-[#5a655e]">
+                            {profile.phoneNumber ? `+${profile.phoneNumber}` : profile.status === "connected" ? "Connected" : "Not linked"}
+                          </span>
                         </span>
+                        {profile.id === profileId && <span className="text-xs font-semibold text-[#128C7E]">✓</span>}
+                      </button>
+                      {(profile.status === "connected" || profile.phoneNumber || profile.everConnected) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void logoutWhatsAppProfile(profile.id);
+                          }}
+                          title={`Log out ${profile.label}`}
+                          aria-label={`Log out ${profile.label}`}
+                          className="p-1.5 rounded-full text-[#5a655e] hover:bg-[#fee4e2] hover:text-[#b42318] transition-colors cursor-pointer shrink-0"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                        </button>
                       )}
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-semibold text-[#181c1a]">{profile.label}</span>
-                        <span className="block truncate text-[10px] text-[#5a655e]">
-                          {profile.phoneNumber ? `+${profile.phoneNumber}` : profile.status === "connected" ? "Connected" : "Not linked"}
-                        </span>
-                      </span>
-                      {profile.id === profileId && <span className="text-xs font-semibold text-[#128C7E]">✓</span>}
-                    </button>
+                    </div>
                   ))}
                 </div>
                 <button

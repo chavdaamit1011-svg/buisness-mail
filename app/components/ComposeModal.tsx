@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   X,
+  ArrowLeft,
   Minus,
   Maximize2,
   Minimize2,
@@ -265,31 +266,48 @@ export default function ComposeModal({
       exit="exit"
       layout
       transition={springTransition}
-      className={`fixed z-50 bg-white shadow-2xl border border-[#e5e7e2] flex flex-col ${
+      className={`fixed z-50 bg-white shadow-2xl flex flex-col ${
         expanded
-          ? "inset-6 sm:inset-12 rounded-2xl"
+          ? "inset-0 sm:inset-12 rounded-none sm:rounded-2xl border-0 sm:border border-[#e5e7e2]"
           : minimized
-          ? "bottom-0 right-6 w-72 rounded-t-xl"
-          : "bottom-0 right-4 sm:right-8 w-[calc(100%-2rem)] sm:w-[560px] h-[540px] rounded-t-2xl"
+          ? "bottom-0 right-4 sm:right-6 w-72 rounded-t-xl border border-[#e5e7e2]"
+          : "inset-0 sm:inset-auto sm:bottom-0 sm:right-8 w-full h-full sm:w-[560px] sm:h-[540px] rounded-none sm:rounded-t-2xl border-0 sm:border border-[#e5e7e2]"
       }`}
     >
       {/* Header Bar */}
       <div
         onClick={() => minimized && setMinimized(false)}
-        className="h-11 px-4 bg-[#f8f8f6] rounded-t-2xl flex items-center justify-between border-b border-[#e5e7e2] cursor-pointer shrink-0"
+        className="h-14 sm:h-11 px-3 sm:px-4 bg-[#f8f8f6] rounded-none sm:rounded-t-2xl flex items-center justify-between border-b border-[#e5e7e2] cursor-pointer shrink-0"
       >
-        <span className="text-[13px] font-semibold text-[#181c1a] truncate">
-          {subject || "New Message"}
-        </span>
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              const text = editorRef.current?.innerText || "";
+              if (to || subject || text.trim()) {
+                onSaveDraft({ from, to, subject, body: text });
+              }
+              onClose();
+            }}
+            aria-label="Back to inbox"
+            className="sm:hidden p-1.5 -ml-1 rounded-full hover:bg-[#e5e7e2] text-[#181c1a] cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <span className="text-sm sm:text-[13px] font-semibold text-[#181c1a] truncate">
+            {subject || "New Message"}
+          </span>
+        </div>
         <div
-          className="flex items-center gap-1"
+          className="flex items-center gap-1 shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
           <Tooltip content={minimized ? "Restore" : "Minimize"} side="top">
             <button
               type="button"
               onClick={() => setMinimized((v) => !v)}
-              className="p-1.5 rounded hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
+              className="hidden sm:inline-flex p-1.5 rounded hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
@@ -301,7 +319,7 @@ export default function ComposeModal({
                 setMinimized(false);
                 setExpanded((v) => !v);
               }}
-              className="p-1.5 rounded hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
+              className="hidden sm:inline-flex p-1.5 rounded hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
             >
               {expanded ? (
                 <Minimize2 className="w-3.5 h-3.5" />

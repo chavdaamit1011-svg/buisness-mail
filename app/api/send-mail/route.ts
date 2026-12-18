@@ -77,13 +77,17 @@ export async function POST(req: NextRequest) {
       attachmentBytes;
 
     let dbQuotaMb = 5120;
+    let dbDisplayName: string | null = null;
     if (isDatabaseConfigured() && resolvedUser) {
-      const qRes = await query<{ quota_mb: number }>(
-        `SELECT quota_mb FROM virtual_users WHERE LOWER(email) = $1 LIMIT 1`,
+      const qRes = await query<{ quota_mb: number; display_name: string | null }>(
+        `SELECT quota_mb, display_name FROM virtual_users WHERE LOWER(email) = $1 LIMIT 1`,
         [resolvedUser.toLowerCase()]
       ).catch(() => null);
       if (qRes?.rows[0]?.quota_mb) {
         dbQuotaMb = qRes.rows[0].quota_mb;
+      }
+      if (qRes?.rows[0]?.display_name) {
+        dbDisplayName = qRes.rows[0].display_name;
       }
     }
 
@@ -117,22 +121,52 @@ export async function POST(req: NextRequest) {
     }
 
     const trackingId = crypto.randomUUID();
-    const publicOrigin = getPublicOrigin(req);
-    const trackingPixel = `<img src="${publicOrigin}/api/mail/track?id=${encodeURIComponent(
-      trackingId
-    )}" width="1" height="1" alt="" style="display:none;width:1px;height:1px;opacity:0;" />`;
-    const plainText = typeof text === "string" ? text : "";
+    const requestOrigin = getPublicOrigin(req);
+    const configuredOrigin = (process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+    const isPublicHttps = (origin: string) =>
+      /^https:\/\/(?!localhost\b|127\.0\.0\.1\b|\[::1\]|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(
+        origin
+      );
+    const trackingOrigin = isPublicHttps(requestOrigin)
+      ? requestOrigin
+      : isPublicHttps(configuredOrigin)
+      ? configuredOrigin
+      : "";
+    const trackingPixel = trackingOrigin
+      ? `<img src="${trackingOrigin}/api/mail/track?id=${encodeURIComponent(
+          trackingId
+        )}" width="1" height="1" alt="" style="border:0;outline:none;text-decoration:none;display:block;width:1px;height:1px;" />`
+      : "";
+
+    const rawHtml = typeof html === "string" ? html.trim() : "";
+    const plainText =
+      typeof text === "string" && text.trim()
+        ? text
+        : rawHtml
+            .replace(/<style[\s\S]*?<\/style>/gi, " ")
+            .replace(/<[^>]+>/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
     const escapedPlain = plainText
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
-    const trackedHtml =
-      typeof html === "string" && html.trim()
-        ? `${html}${trackingPixel}`
-        : `<div style="white-space:pre-wrap;font-family:sans-serif;font-size:14px;">${escapedPlain}</div>${trackingPixel}`;
+    const innerHtml = rawHtml
+      ? `${rawHtml}${trackingPixel}`
+      : `<div style="white-space:pre-wrap;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;line-height:1.55;color:#181c1a;">${escapedPlain}</div>${trackingPixel}`;
+    const trackedHtml = /<html[\s>]/i.test(innerHtml)
+      ? innerHtml
+      : `<!DOCTYPE html><html><head><meta charset="utf-8" /></head><body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;color:#181c1a;">${innerHtml}</body></html>`;
+
+    const senderDisplayName = (dbDisplayName || session?.displayName || "").trim();
+    const formattedFrom =
+      senderDisplayName && !resolvedFrom.includes("<")
+        ? `"${senderDisplayName.replace(/"/g, "")}" <${resolvedFrom}>`
+        : resolvedFrom;
 
     const result = await sendMailViaSmtp({
-      from: resolvedFrom,
+      from: formattedFrom,
+      replyTo: resolvedFrom,
       to,
       cc,
       bcc: typeof bcc === "string" ? bcc : undefined,

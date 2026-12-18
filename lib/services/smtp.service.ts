@@ -32,6 +32,7 @@ export interface MailAttachmentInput {
 
 export interface SendMailInput {
   from: string;
+  replyTo?: string;
   to: string;
   cc?: string;
   bcc?: string;
@@ -59,7 +60,9 @@ export async function sendMailViaSmtp(input: SendMailInput) {
   const pass = input.smtpPass || process.env.SMTP_PASS || "";
   const accessToken = input.smtpAccessToken || "";
 
-  const warmup = await checkAndIncrementDailyLimit(input.from);
+  const senderEmailOnly =
+    input.from.match(/<([^>]+)>/)?.[1]?.trim() || input.from.trim();
+  const warmup = await checkAndIncrementDailyLimit(senderEmailOnly);
   if (!warmup.allowed) {
     throw new Error(
       `Daily IP warm-up limit reached (${warmup.sentToday}/${warmup.limit}).`
@@ -89,10 +92,12 @@ export async function sendMailViaSmtp(input: SendMailInput) {
 
   const mailOptions = {
     from: input.from,
+    replyTo: input.replyTo || input.from,
     to: input.to,
     cc: input.cc || undefined,
     bcc: input.bcc || undefined,
     subject: input.subject,
+    date: new Date(),
     text: input.confidentialExpiresAt
       ? `${input.text}\n\n[Confidential Mode: Expires ${new Date(
           input.confidentialExpiresAt
@@ -136,7 +141,7 @@ export async function sendMailViaSmtp(input: SendMailInput) {
     await query(
       `INSERT INTO mail_logs (sender, recipient, subject, message_id, status)
        VALUES ($1, $2, $3, $4, 'sent')`,
-      [input.from, input.to, input.subject, info.messageId]
+      [senderEmailOnly, input.to, input.subject, info.messageId]
     ).catch(() => {});
   }
 

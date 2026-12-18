@@ -49,6 +49,8 @@ export interface SendMailInput {
   smtpAccessToken?: string;
   smtpSecure?: boolean;
   skipImapSentAppend?: boolean;
+  dsnId?: string;
+  messageId?: string;
 }
 
 export async function sendMailViaSmtp(input: SendMailInput) {
@@ -98,6 +100,17 @@ export async function sendMailViaSmtp(input: SendMailInput) {
     bcc: input.bcc || undefined,
     subject: input.subject,
     date: new Date(),
+    ...(input.messageId ? { messageId: input.messageId } : {}),
+    ...(input.dsnId
+      ? {
+          dsn: {
+            id: input.dsnId,
+            ret: "HDRS" as const,
+            notify: ["SUCCESS", "FAILURE", "DELAY"] as ("SUCCESS" | "FAILURE" | "DELAY")[],
+            recipient: input.to,
+          },
+        }
+      : {}),
     text: input.confidentialExpiresAt
       ? `${input.text}\n\n[Confidential Mode: Expires ${new Date(
           input.confidentialExpiresAt
@@ -147,6 +160,7 @@ export async function sendMailViaSmtp(input: SendMailInput) {
 
   return {
     messageId: info.messageId,
+    response: info.response,
     previewUrl: nodemailer.getTestMessageUrl(info) || null,
     accepted: info.accepted,
     rejected: info.rejected,

@@ -33,6 +33,35 @@ export interface EmailAttachment {
   downloadUrl?: string;
 }
 
+export type DeliveryStatusType =
+  | "queued"
+  | "sending"
+  | "sent"
+  | "delivered"
+  | "opened"
+  | "read"
+  | "read_receipt"
+  | "clicked"
+  | "deferred"
+  | "bounced"
+  | "failed";
+
+export interface TrackingEventItem {
+  eventId: string;
+  trackingId: string;
+  eventType: DeliveryStatusType;
+  source: "smtp" | "dsn" | "pixel" | "mdn" | "click" | "onebox";
+  classification:
+    | "human_unverified"
+    | "automated"
+    | "suspected_automated"
+    | "unknown"
+    | "system";
+  occurredAt: string;
+  receivedAt: string;
+  metadata?: Record<string, unknown>;
+}
+
 export interface EmailMessage {
   id: string;
   senderName: string;
@@ -70,11 +99,21 @@ export interface EmailMessage {
   };
   threadCount?: number;
   trackingId?: string;
-  deliveryStatus?: "sent" | "delivered" | "read";
+  deliveryStatus?: DeliveryStatusType;
   sentAt?: string;
   deliveredAt?: string;
   readAt?: string;
   readCount?: number;
+  openedAt?: string;
+  lastOpenedAt?: string;
+  openCount?: number;
+  openClassification?: string;
+  clickCount?: number;
+  firstClickedAt?: string;
+  lastClickedAt?: string;
+  mdnReceivedAt?: string;
+  bounceReason?: string;
+  smtpResponse?: string;
   editedAt?: string;
 }
 

@@ -369,6 +369,51 @@ export default function EmailDetail({
   const [moreMenuForId, setMoreMenuForId] = useState<string | null>(null);
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
   const [allowImagesMap, setAllowImagesMap] = useState<Record<string, boolean>>({});
+  const [timelineByTrackingId, setTimelineByTrackingId] = useState<
+    Record<
+      string,
+      {
+        open: boolean;
+        loading: boolean;
+        events: {
+          eventId: string;
+          eventType: string;
+          source: string;
+          classification: string;
+          occurredAt: string;
+          metadata?: Record<string, unknown>;
+        }[];
+      }
+    >
+  >({});
+
+  const toggleTimeline = async (trackingId: string) => {
+    const current = timelineByTrackingId[trackingId];
+    if (current?.open) {
+      setTimelineByTrackingId((prev) => ({
+        ...prev,
+        [trackingId]: { ...prev[trackingId], open: false },
+      }));
+      return;
+    }
+    setTimelineByTrackingId((prev) => ({
+      ...prev,
+      [trackingId]: { open: true, loading: true, events: prev[trackingId]?.events || [] },
+    }));
+    const res = await fetch(
+      `/api/mail/track?action=events&id=${encodeURIComponent(trackingId)}`,
+      { cache: "no-store" }
+    ).catch(() => null);
+    const data = res?.ok ? await res.json().catch(() => null) : null;
+    setTimelineByTrackingId((prev) => ({
+      ...prev,
+      [trackingId]: {
+        open: true,
+        loading: false,
+        events: Array.isArray(data?.events) ? data.events : [],
+      },
+    }));
+  };
   const [previewAtt, setPreviewAtt] = useState<EmailAttachment | null>(null);
   const [rawModal, setRawModal] = useState<{
     loading: boolean;
@@ -961,22 +1006,58 @@ export default function EmailDetail({
                       {(isMe || msg.folder === "sent") && (
                         <span
                           title={
-                            msg.deliveryStatus === "read"
-                              ? `Seen${msg.readAt ? ` at ${new Date(msg.readAt).toLocaleString()}` : ""}`
+                            msg.deliveryStatus === "bounced"
+                              ? `Bounced${msg.bounceReason ? `: ${msg.bounceReason}` : ""}`
+                              : msg.deliveryStatus === "failed"
+                              ? `Failed${msg.bounceReason ? `: ${msg.bounceReason}` : ""}`
+                              : msg.deliveryStatus === "deferred"
+                              ? "Deferred — temporary delivery delay"
+                              : msg.deliveryStatus === "read_receipt"
+                              ? `Read Receipt Received${msg.mdnReceivedAt ? ` at ${new Date(msg.mdnReceivedAt).toLocaleString()}` : ""}`
+                              : msg.deliveryStatus === "clicked"
+                              ? `Clicked (${msg.clickCount || 1}x)`
+                              : msg.deliveryStatus === "opened" || msg.deliveryStatus === "read"
+                              ? `Opened — tracking pixel detected${msg.readAt ? ` at ${new Date(msg.readAt).toLocaleString()}` : ""}`
                               : msg.deliveryStatus === "delivered"
-                              ? "Delivered"
+                              ? "Delivered — remote server acceptance confirmed"
                               : "Sent"
                           }
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold mr-1 ${
-                            msg.deliveryStatus === "read"
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold mr-1 ${
+                            msg.deliveryStatus === "bounced" || msg.deliveryStatus === "failed"
+                              ? "bg-[#fef3f2] text-[#b42318]"
+                              : msg.deliveryStatus === "deferred"
+                              ? "bg-amber-50 text-amber-700"
+                              : msg.deliveryStatus === "read_receipt"
+                              ? "bg-[#046638]/10 text-[#046638]"
+                              : msg.deliveryStatus === "opened" ||
+                                msg.deliveryStatus === "read" ||
+                                msg.deliveryStatus === "clicked"
                               ? "bg-[#2a7de1]/10 text-[#2a7de1]"
                               : "bg-[#f2f3ef] text-[#5a655e]"
                           }`}
                         >
-                          <span>{!msg.deliveryStatus || msg.deliveryStatus === "sent" ? "✓" : "✓✓"}</span>
                           <span>
-                            {msg.deliveryStatus === "read"
-                              ? "Seen"
+                            {msg.deliveryStatus === "bounced" || msg.deliveryStatus === "failed"
+                              ? "!"
+                              : msg.deliveryStatus === "deferred"
+                              ? "◷"
+                              : !msg.deliveryStatus || msg.deliveryStatus === "sent"
+                              ? "✓"
+                              : "✓✓"}
+                          </span>
+                          <span>
+                            {msg.deliveryStatus === "bounced"
+                              ? "Bounced"
+                              : msg.deliveryStatus === "failed"
+                              ? "Failed"
+                              : msg.deliveryStatus === "deferred"
+                              ? "Deferred"
+                              : msg.deliveryStatus === "read_receipt"
+                              ? "Read Receipt"
+                              : msg.deliveryStatus === "clicked"
+                              ? "Clicked"
+                              : msg.deliveryStatus === "opened" || msg.deliveryStatus === "read"
+                              ? "Opened"
                               : msg.deliveryStatus === "delivered"
                               ? "Delivered"
                               : "Sent"}
@@ -1235,50 +1316,127 @@ export default function EmailDetail({
                     <>
                       {(isMe || msg.folder === "sent") &&
                         (msg.deliveryStatus || msg.editedAt) && (
-                          <div className="mt-3 px-3.5 py-2 rounded-xl bg-[#f8f8f6] border border-[#e5e7e2] text-[11px] text-[#5a655e] flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-3">
-                              {msg.deliveryStatus && (
-                                <span className="inline-flex items-center gap-1 font-medium text-[#181c1a]">
-                                  <span
-                                    className={
-                                      msg.deliveryStatus === "read"
-                                        ? "text-[#2a7de1] font-bold"
-                                        : "text-[#667781] font-bold"
-                                    }
-                                  >
-                                    {msg.deliveryStatus === "sent" ? "✓" : "✓✓"}
+                          <div className="mt-3 rounded-xl bg-[#f8f8f6] border border-[#e5e7e2] text-[11px] text-[#5a655e] overflow-hidden">
+                            <div className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-3">
+                                {msg.deliveryStatus && (
+                                  <span className="inline-flex items-center gap-1 font-medium text-[#181c1a]">
+                                    <span
+                                      className={
+                                        msg.deliveryStatus === "bounced" || msg.deliveryStatus === "failed"
+                                          ? "text-[#b42318] font-bold"
+                                          : msg.deliveryStatus === "read_receipt"
+                                          ? "text-[#046638] font-bold"
+                                          : msg.deliveryStatus === "opened" ||
+                                            msg.deliveryStatus === "read" ||
+                                            msg.deliveryStatus === "clicked"
+                                          ? "text-[#2a7de1] font-bold"
+                                          : "text-[#667781] font-bold"
+                                      }
+                                    >
+                                      {msg.deliveryStatus === "bounced" || msg.deliveryStatus === "failed"
+                                        ? "!"
+                                        : msg.deliveryStatus === "sent"
+                                        ? "✓"
+                                        : "✓✓"}
+                                    </span>
+                                    <span>
+                                      {msg.deliveryStatus === "bounced"
+                                        ? `Bounced${msg.bounceReason ? ` · ${msg.bounceReason}` : ""}`
+                                        : msg.deliveryStatus === "failed"
+                                        ? `Failed${msg.bounceReason ? ` · ${msg.bounceReason}` : ""}`
+                                        : msg.deliveryStatus === "deferred"
+                                        ? "Deferred (temporary delay)"
+                                        : msg.deliveryStatus === "read_receipt"
+                                        ? `Read Receipt Received${
+                                            msg.mdnReceivedAt
+                                              ? ` at ${new Date(msg.mdnReceivedAt).toLocaleString()}`
+                                              : ""
+                                          }`
+                                        : msg.deliveryStatus === "clicked"
+                                        ? `Link Clicked (${msg.clickCount || 1}x)${
+                                            msg.lastClickedAt
+                                              ? ` at ${new Date(msg.lastClickedAt).toLocaleTimeString()}`
+                                              : ""
+                                          }`
+                                        : msg.deliveryStatus === "opened" || msg.deliveryStatus === "read"
+                                        ? `Opened (Pixel${
+                                            msg.openClassification
+                                              ? ` · ${msg.openClassification.replace("_", " ")}`
+                                              : ""
+                                          })${
+                                            msg.readAt
+                                              ? ` at ${new Date(msg.readAt).toLocaleString()}`
+                                              : ""
+                                          }${
+                                            msg.readCount && msg.readCount > 1
+                                              ? ` (${msg.readCount}x)`
+                                              : ""
+                                          }`
+                                        : msg.deliveryStatus === "delivered"
+                                        ? `Delivered${
+                                            msg.deliveredAt
+                                              ? ` at ${new Date(msg.deliveredAt).toLocaleTimeString()}`
+                                              : ""
+                                          }`
+                                        : "Sent"}
+                                    </span>
                                   </span>
+                                )}
+                                {msg.sentAt && (
                                   <span>
-                                    {msg.deliveryStatus === "read"
-                                      ? `Read${
-                                          msg.readAt
-                                            ? ` at ${new Date(msg.readAt).toLocaleString()}`
-                                            : ""
-                                        }${
-                                          msg.readCount && msg.readCount > 1
-                                            ? ` (${msg.readCount}x)`
-                                            : ""
-                                        }`
-                                      : msg.deliveryStatus === "delivered"
-                                      ? `Delivered${
-                                          msg.deliveredAt
-                                            ? ` at ${new Date(msg.deliveredAt).toLocaleTimeString()}`
-                                            : ""
-                                        }`
-                                      : "Sent"}
+                                    Sent {new Date(msg.sentAt).toLocaleString()}
                                   </span>
-                                </span>
-                              )}
-                              {msg.sentAt && (
-                                <span>
-                                  Sent {new Date(msg.sentAt).toLocaleString()}
-                                </span>
-                              )}
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                {msg.editedAt && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] font-medium">
+                                    Edited {new Date(msg.editedAt).toLocaleTimeString()}
+                                  </span>
+                                )}
+                                {msg.trackingId && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void toggleTimeline(msg.trackingId!)}
+                                    className="px-2.5 py-0.5 rounded-full bg-white border border-[#e5e7e2] hover:border-[#2a7de1]/40 text-[#2a7de1] font-medium cursor-pointer transition-colors"
+                                  >
+                                    {timelineByTrackingId[msg.trackingId]?.open
+                                      ? "Hide timeline"
+                                      : "Timeline"}
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                            {msg.editedAt && (
-                              <span className="px-2 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] font-medium">
-                                Edited {new Date(msg.editedAt).toLocaleTimeString()}
-                              </span>
+                            {msg.trackingId && timelineByTrackingId[msg.trackingId]?.open && (
+                              <div className="px-3.5 py-2.5 border-t border-[#e5e7e2] bg-white space-y-1.5">
+                                {timelineByTrackingId[msg.trackingId]?.loading ? (
+                                  <p className="text-[11px] text-[#5a655e]">Loading tracking events...</p>
+                                ) : timelineByTrackingId[msg.trackingId]?.events.length === 0 ? (
+                                  <p className="text-[11px] text-[#5a655e]">
+                                    No detailed events recorded yet.
+                                  </p>
+                                ) : (
+                                  timelineByTrackingId[msg.trackingId]?.events.map((ev) => (
+                                    <div
+                                      key={ev.eventId}
+                                      className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                                    >
+                                      <div className="flex items-center gap-2">
+                                        <span className="px-2 py-0.5 rounded-full bg-[#f2f3ef] text-[#181c1a] font-semibold capitalize">
+                                          {ev.eventType.replace("_", " ")}
+                                        </span>
+                                        <span className="text-[#5a655e]">
+                                          via {ev.source} · {ev.classification.replace("_", " ")}
+                                        </span>
+                                      </div>
+                                      <span className="text-[#5a655e]">
+                                        {new Date(ev.occurredAt).toLocaleString()}
+                                      </span>
+                                    </div>
+                                  ))
+                                )}
+                              </div>
                             )}
                           </div>
                         )}

@@ -771,19 +771,43 @@ export default function EmailList({
                     {email.folder === "sent" && email.deliveryStatus && (
                       <span
                         title={
-                          email.deliveryStatus === "read"
-                            ? `Read${email.readAt ? ` at ${new Date(email.readAt).toLocaleString()}` : ""}`
+                          email.deliveryStatus === "bounced"
+                            ? `Bounced${email.bounceReason ? `: ${email.bounceReason}` : ""}`
+                            : email.deliveryStatus === "failed"
+                            ? `Failed${email.bounceReason ? `: ${email.bounceReason}` : ""}`
+                            : email.deliveryStatus === "deferred"
+                            ? "Deferred — temporary delivery delay"
+                            : email.deliveryStatus === "read_receipt"
+                            ? `Read Receipt Received${email.mdnReceivedAt ? ` at ${new Date(email.mdnReceivedAt).toLocaleString()}` : ""}`
+                            : email.deliveryStatus === "clicked"
+                            ? `Link Clicked (${email.clickCount || 1}x)`
+                            : email.deliveryStatus === "opened" || email.deliveryStatus === "read"
+                            ? `Opened (Pixel${email.openClassification ? ` · ${email.openClassification}` : ""})${email.readAt ? ` at ${new Date(email.readAt).toLocaleString()}` : ""}`
                             : email.deliveryStatus === "delivered"
-                            ? "Delivered"
+                            ? "Delivered — SMTP acceptance confirmed"
                             : "Sent"
                         }
                         className={`text-[11px] font-bold leading-none ${
-                          email.deliveryStatus === "read"
+                          email.deliveryStatus === "bounced" || email.deliveryStatus === "failed"
+                            ? "text-[#b42318]"
+                            : email.deliveryStatus === "deferred"
+                            ? "text-amber-600"
+                            : email.deliveryStatus === "read_receipt"
+                            ? "text-[#046638]"
+                            : email.deliveryStatus === "opened" ||
+                              email.deliveryStatus === "read" ||
+                              email.deliveryStatus === "clicked"
                             ? "text-[#2a7de1]"
                             : "text-[#667781]"
                         }`}
                       >
-                        {email.deliveryStatus === "sent" ? "✓" : "✓✓"}
+                        {email.deliveryStatus === "bounced" || email.deliveryStatus === "failed"
+                          ? "!"
+                          : email.deliveryStatus === "deferred"
+                          ? "◷"
+                          : email.deliveryStatus === "sent"
+                          ? "✓"
+                          : "✓✓"}
                       </span>
                     )}
                     {email.timestamp}

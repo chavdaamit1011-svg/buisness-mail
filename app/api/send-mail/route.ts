@@ -11,6 +11,12 @@ import {
   ensureSentTrackingTable,
   sendMailViaSmtp,
 } from "@/lib/services/smtp.service";
+import {
+  ensureTrackingTables,
+  generateTrackingToken,
+  isSafeHttpUrl,
+  recordTrackingEvent,
+} from "@/lib/services/tracking.service";
 
 export async function POST(req: NextRequest) {
   try {
@@ -26,6 +32,7 @@ export async function POST(req: NextRequest) {
       html,
       confidentialExpiresAt,
       requestReadReceipt,
+      trackingEnabled: rawTrackingEnabled,
       attachments,
       smtpHost,
       smtpPort,
@@ -120,7 +127,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const trackingEnabled = rawTrackingEnabled !== false;
     const trackingId = crypto.randomUUID();
+    const internalMessageId = crypto.randomUUID();
+    const { tokenHash } = generateTrackingToken();
+    const senderDomain = resolvedFrom.split("@")[1] || "onebox.local";
+    const rfcMessageId = `<${internalMessageId}@${senderDomain}>`;
+
     const requestOrigin = getPublicOrigin(req);
     const configuredOrigin = (process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
     const isPublicHttps = (origin: string) =>
@@ -132,13 +145,42 @@ export async function POST(req: NextRequest) {
       : isPublicHttps(configuredOrigin)
       ? configuredOrigin
       : "";
-    const trackingPixel = trackingOrigin
-      ? `<img src="${trackingOrigin}/api/mail/track?id=${encodeURIComponent(
-          trackingId
-        )}" width="1" height="1" alt="" style="border:0;outline:none;text-decoration:none;display:block;width:1px;height:1px;" />`
-      : "";
+    const trackingPixel =
+      trackingEnabled && trackingOrigin
+        ? `<img src="${trackingOrigin}/api/mail/track?id=${encodeURIComponent(
+            trackingId
+          )}" width="1" height="1" alt="" style="border:0;outline:none;text-decoration:none;display:block;width:1px;height:1px;" />`
+        : "";
 
-    const rawHtml = typeof html === "string" ? html.trim() : "";
+    const linkRowsToInsert: {
+      linkId: string;
+      tokenHash: string;
+      originalUrl: string;
+    }[] = [];
+
+    let rawHtml = typeof html === "string" ? html.trim() : "";
+    if (trackingEnabled && trackingOrigin && rawHtml) {
+      rawHtml = rawHtml.replace(
+        /<a\b([^>]*?)\bhref=(["'])(https?:\/\/[^"']+)\2([^>]*)>/gi,
+        (fullMatch, before, quote, hrefUrl, after) => {
+          if (
+            hrefUrl.includes("/api/mail/click") ||
+            hrefUrl.includes("/api/mail/track") ||
+            !isSafeHttpUrl(hrefUrl)
+          ) {
+            return fullMatch;
+          }
+          const { token, tokenHash: linkHash } = generateTrackingToken();
+          linkRowsToInsert.push({
+            linkId: crypto.randomUUID(),
+            tokenHash: linkHash,
+            originalUrl: hrefUrl,
+          });
+          const trackedHref = `${trackingOrigin}/api/mail/click?t=${encodeURIComponent(token)}`;
+          return `<a${before}href=${quote}${trackedHref}${quote}${after}>`;
+        }
+      );
+    }
     const plainText =
       typeof text === "string" && text.trim()
         ? text
@@ -188,29 +230,63 @@ export async function POST(req: NextRequest) {
       skipImapSentAppend:
         resolvedSession?.provider === "gmail-app" ||
         resolvedSession?.provider === "gmail-oauth",
+      dsnId: trackingId,
+      messageId: rfcMessageId,
     });
 
-    const deliveryStatus: "sent" | "delivered" =
-      Array.isArray(result.accepted) && result.accepted.length > 0
-        ? "delivered"
-        : "sent";
+    const isAccepted = Array.isArray(result.accepted) && result.accepted.length > 0;
+    const isRejected = Array.isArray(result.rejected) && result.rejected.length > 0;
+    const deliveryStatus: "sent" | "delivered" | "bounced" = isAccepted
+      ? "delivered"
+      : isRejected
+      ? "bounced"
+      : "sent";
     const nowIso = new Date().toISOString();
 
     if (isDatabaseConfigured()) {
       await ensureSentTrackingTable();
+      await ensureTrackingTables();
       await query(
-        `INSERT INTO sent_mail_tracking (tracking_id, message_id, sender_email, recipient_email, subject, status, sent_at, delivered_at)
-         VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7)`,
+        `INSERT INTO sent_mail_tracking
+           (tracking_id, internal_message_id, token_hash, message_id, sender_email, recipient_email, subject, status, smtp_response, tracking_enabled, sent_at, delivered_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11)`,
         [
           trackingId,
-          result.messageId || null,
+          internalMessageId,
+          tokenHash,
+          result.messageId || rfcMessageId,
           resolvedFrom.toLowerCase(),
           to.toLowerCase(),
           subject,
           deliveryStatus,
-          deliveryStatus === "delivered" ? nowIso : null,
+          result.response || null,
+          trackingEnabled,
+          isAccepted ? nowIso : null,
         ]
       ).catch(() => null);
+
+      for (const linkRow of linkRowsToInsert) {
+        await query(
+          `INSERT INTO email_link_tracking (link_id, tracking_id, token_hash, recipient_email, original_url)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [linkRow.linkId, trackingId, linkRow.tokenHash, to.toLowerCase(), linkRow.originalUrl]
+        ).catch(() => null);
+      }
+
+      await recordTrackingEvent({
+        trackingId,
+        senderEmail: resolvedFrom.toLowerCase(),
+        messageId: result.messageId || rfcMessageId,
+        recipientEmail: to.toLowerCase(),
+        eventType: deliveryStatus,
+        source: "smtp",
+        classification: "system",
+        metadata: {
+          smtpResponse: result.response || "",
+          accepted: result.accepted || [],
+          rejected: result.rejected || [],
+        },
+      });
     }
 
     return NextResponse.json({

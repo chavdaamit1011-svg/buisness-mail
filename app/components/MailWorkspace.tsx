@@ -20,6 +20,7 @@ import { pageVariants } from "../../lib/motion";
 import {
   BusinessLabel,
   CategoryTab,
+  DeliveryStatusType,
   EMPTY_SMTP_CONFIG,
   EmailMessage,
   FolderId,
@@ -362,32 +363,27 @@ export default function MailWorkspace({
       messageId?: string | null;
       recipientEmail: string;
       subject: string;
-      status: "sent" | "delivered" | "read";
+      status: DeliveryStatusType;
       sentAt?: string;
       deliveredAt?: string;
       readAt?: string;
       readCount?: number;
+      openedAt?: string;
+      lastOpenedAt?: string;
+      openCount?: number;
+      openClassification?: string;
+      clickCount?: number;
+      firstClickedAt?: string;
+      lastClickedAt?: string;
+      mdnReceivedAt?: string;
+      bounceReason?: string;
+      smtpResponse?: string;
       editedBody?: string;
       editedAt?: string;
     }[]
   >([]);
   const [sentTrackingMap, setSentTrackingMap] = useState<
-    Record<
-      string,
-      {
-        trackingId: string;
-        messageId?: string | null;
-        recipientEmail: string;
-        subject: string;
-        status: "sent" | "delivered" | "read";
-        sentAt?: string;
-        deliveredAt?: string;
-        readAt?: string;
-        readCount?: number;
-        editedBody?: string;
-        editedAt?: string;
-      }
-    >
+    Record<string, (typeof sentTrackingItems)[number]>
   >({});
 
   useEffect(() => {
@@ -431,11 +427,21 @@ export default function MailWorkspace({
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
-    const t = setInterval(loadTracking, 10000);
+
+    let es: EventSource | null = null;
+    if (typeof EventSource !== "undefined") {
+      es = new EventSource("/api/mail/track/stream");
+      es.addEventListener("tracking:updated", () => {
+        loadTracking();
+      });
+    }
+
+    const t = setInterval(loadTracking, 15000);
     return () => {
       cancelled = true;
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
+      es?.close();
       clearInterval(t);
     };
   }, [loggedInEmail, activeFolder]);
@@ -1173,6 +1179,16 @@ export default function MailWorkspace({
         deliveredAt: tr.deliveredAt,
         readAt: tr.readAt,
         readCount: tr.readCount,
+        openedAt: tr.openedAt || tr.readAt,
+        lastOpenedAt: tr.lastOpenedAt,
+        openCount: tr.openCount ?? tr.readCount,
+        openClassification: tr.openClassification,
+        clickCount: tr.clickCount,
+        firstClickedAt: tr.firstClickedAt,
+        lastClickedAt: tr.lastClickedAt,
+        mdnReceivedAt: tr.mdnReceivedAt,
+        bounceReason: tr.bounceReason,
+        smtpResponse: tr.smtpResponse,
         editedAt: tr.editedAt,
         ...(tr.editedBody
           ? {
@@ -1714,6 +1730,7 @@ export default function MailWorkspace({
     attachments?: OutgoingAttachment[];
     confidentialExpiresAt?: string;
     requestReadReceipt?: boolean;
+    trackingEnabled?: boolean;
   }) => {
     const bodyPayload = {
       from: payload.from,
@@ -1725,6 +1742,7 @@ export default function MailWorkspace({
       html: payload.html,
       confidentialExpiresAt: payload.confidentialExpiresAt,
       requestReadReceipt: payload.requestReadReceipt,
+      trackingEnabled: payload.trackingEnabled,
       attachments: payload.attachments?.map((a) => ({
         filename: a.filename,
         content: a.content,

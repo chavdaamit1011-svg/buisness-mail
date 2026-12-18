@@ -54,6 +54,7 @@ interface ComposeModalProps {
     attachments: OutgoingAttachment[];
     confidentialExpiresAt?: string;
     requestReadReceipt?: boolean;
+    trackingEnabled?: boolean;
   }) => Promise<void>;
   onSaveDraft: (payload: {
     from: string;
@@ -102,6 +103,7 @@ export default function ComposeModal({
   const [tplMenuOpen, setTplMenuOpen] = useState(false);
   const [confidentialMode, setConfidentialMode] = useState(false);
   const [readReceipt, setReadReceipt] = useState(false);
+  const [trackingEnabled, setTrackingEnabled] = useState(true);
   const [mailMergeMode, setMailMergeMode] = useState(false);
   const [mailMergeList, setMailMergeList] = useState("");
   const [draftSavedLabel, setDraftSavedLabel] = useState<string | null>(null);
@@ -249,6 +251,7 @@ export default function ComposeModal({
             }
           : {}),
         ...(readReceipt ? { requestReadReceipt: true } : {}),
+        trackingEnabled,
       });
       onClose();
     } catch (err) {
@@ -859,6 +862,20 @@ export default function ComposeModal({
                   }`}
                 >
                   Receipt
+                </button>
+              </Tooltip>
+
+              <Tooltip content="Track opens & link clicks" side="top">
+                <button
+                  type="button"
+                  onClick={() => setTrackingEnabled((v) => !v)}
+                  className={`px-2 py-1 rounded text-[10px] font-medium cursor-pointer ${
+                    trackingEnabled
+                      ? "bg-[#2a7de1]/15 text-[#2a7de1]"
+                      : "hover:bg-[#f2f3ef] text-[#5a655e]"
+                  }`}
+                >
+                  {trackingEnabled ? "Track: On" : "Track: Off"}
                 </button>
               </Tooltip>
 

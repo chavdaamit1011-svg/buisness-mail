@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowLeft,
   Search,
   SlidersHorizontal,
   Settings,
@@ -18,8 +19,9 @@ import {
   Check,
   Cloud,
   Menu,
+  Paperclip,
 } from "lucide-react";
-import { SmtpConfig } from "../types/mail";
+import { EmailMessage, SmtpConfig } from "../types/mail";
 import BrandLogo from "./ui/BrandLogo";
 import Tooltip from "./ui/Tooltip";
 import { hoverScaleProps, modalVariants, springTransition } from "../../lib/motion";
@@ -64,6 +66,8 @@ interface TopBarProps {
   hasWallpaper?: boolean;
   lightText?: boolean;
   onLogout: (all?: boolean) => void;
+  searchResults?: EmailMessage[];
+  onSelectSearchResult?: (id: string) => void;
 }
 
 export default function TopBar({
@@ -86,6 +90,8 @@ export default function TopBar({
   hasWallpaper = false,
   lightText = false,
   onLogout,
+  searchResults = [],
+  onSelectSearchResult,
 }: TopBarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountsExpanded, setAccountsExpanded] = useState(true);
@@ -706,47 +712,162 @@ export default function TopBar({
         )}
     </header>
 
-      {/* Mobile Expandable Search Bar */}
-      <AnimatePresence>
-        {mobileSearchOpen && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="sm:hidden overflow-hidden px-2.5 pb-2.5 bg-[#f8f8f6] border-b border-[#e5e7e2]/70"
-          >
-            <div className="flex items-center rounded-full px-3 py-1.5 bg-white border border-[#e5e7e2] shadow-xs">
-              <Search className="w-4 h-4 text-[#2a7de1] shrink-0" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search mail..."
-                className="w-full bg-transparent px-2.5 py-1 text-sm text-[#181c1a] placeholder-[#5a655e] focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => onSearchChange("")}
-                  className="p-1 rounded-full text-[#5a655e] hover:bg-[#f2f3ef]"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowFilters((v) => !v)}
-                className={`p-1.5 rounded-full ${
-                  onlyUnread || onlyAttachments ? "bg-[#2a7de1] text-white" : "text-[#5a655e]"
-                }`}
+      {/* Mobile Full-Screen Search Page (Gmail App Style) */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {mobileSearchOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 18 }}
+                transition={{ duration: 0.18 }}
+                className="sm:hidden fixed inset-0 z-[110] bg-white flex flex-col"
               >
-                <SlidersHorizontal className="w-4 h-4" />
-              </button>
-            </div>
-          </motion.div>
+                {/* Top Search Bar */}
+                <div className="flex items-center gap-2 px-3 py-2.5 border-b border-[#e5e7e2] bg-white shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setMobileSearchOpen(false)}
+                    aria-label="Close search"
+                    className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={searchQuery}
+                    onChange={(e) => onSearchChange(e.target.value)}
+                    placeholder="Search in mail..."
+                    className="flex-1 min-w-0 bg-transparent py-1.5 text-[15px] text-[#181c1a] placeholder-[#5a655e] focus:outline-none"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => onSearchChange("")}
+                      aria-label="Clear search"
+                      className="p-1.5 rounded-full text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Filter Chips */}
+                <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-[#f2f3ef] bg-[#f8f8f6]/70 overflow-x-auto shrink-0">
+                  <button
+                    type="button"
+                    onClick={onToggleOnlyUnread}
+                    className={`px-3 py-1 rounded-full text-xs font-medium border whitespace-nowrap cursor-pointer transition-colors ${
+                      onlyUnread
+                        ? "bg-[#2a7de1] text-white border-[#2a7de1]"
+                        : "bg-white text-[#181c1a] border-[#e5e7e2]"
+                    }`}
+                  >
+                    Unread
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleOnlyAttachments}
+                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium border whitespace-nowrap cursor-pointer transition-colors ${
+                      onlyAttachments
+                        ? "bg-[#2a7de1] text-white border-[#2a7de1]"
+                        : "bg-white text-[#181c1a] border-[#e5e7e2]"
+                    }`}
+                  >
+                    <Paperclip className="w-3 h-3" />
+                    <span>Has attachment</span>
+                  </button>
+                  {(searchQuery || onlyUnread || onlyAttachments) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSearchChange("");
+                        if (onlyUnread) onToggleOnlyUnread();
+                        if (onlyAttachments) onToggleOnlyAttachments();
+                      }}
+                      className="px-3 py-1 rounded-full text-xs font-medium text-[#5a655e] hover:text-[#181c1a] whitespace-nowrap cursor-pointer"
+                    >
+                      Clear all
+                    </button>
+                  )}
+                </div>
+
+                {/* Search Results */}
+                <div className="flex-1 overflow-y-auto divide-y divide-[#f2f3ef]">
+                  {!searchQuery.trim() && !onlyUnread && !onlyAttachments ? (
+                    <div className="px-5 py-12 text-center space-y-2">
+                      <div className="w-11 h-11 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center mx-auto">
+                        <Search className="w-5 h-5" />
+                      </div>
+                      <p className="text-sm font-semibold text-[#181c1a]">
+                        Search your mail
+                      </p>
+                      <p className="text-xs text-[#5a655e]">
+                        Find messages by sender, subject, or keywords.
+                      </p>
+                    </div>
+                  ) : searchResults.length === 0 ? (
+                    <div className="px-5 py-12 text-center space-y-1.5">
+                      <p className="text-sm font-semibold text-[#181c1a]">
+                        No matching emails
+                      </p>
+                      <p className="text-xs text-[#5a655e]">
+                        Try another keyword or clear your filters.
+                      </p>
+                    </div>
+                  ) : (
+                    searchResults.slice(0, 50).map((msg) => (
+                      <button
+                        key={msg.id}
+                        type="button"
+                        onClick={() => {
+                          setMobileSearchOpen(false);
+                          onSelectSearchResult?.(msg.id);
+                        }}
+                        className="w-full px-4 py-3 flex items-start gap-3 text-left hover:bg-[#f8f8f6] active:bg-[#f2f3ef] transition-colors cursor-pointer"
+                      >
+                        <div className="w-9 h-9 rounded-full bg-[#2a7de1]/12 text-[#2a7de1] flex items-center justify-center text-xs font-semibold shrink-0 mt-0.5">
+                          {getAvatarInitials(msg.senderName, msg.senderEmail)}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-[13px] truncate ${
+                                msg.isRead
+                                  ? "font-medium text-[#181c1a]/85"
+                                  : "font-semibold text-[#181c1a]"
+                              }`}
+                            >
+                              {msg.senderName || msg.senderEmail}
+                            </span>
+                            <span className="text-[11px] text-[#5a655e] shrink-0">
+                              {msg.timestamp}
+                            </span>
+                          </div>
+                          <p
+                            className={`text-xs truncate mt-0.5 ${
+                              msg.isRead
+                                ? "text-[#181c1a]/80"
+                                : "font-semibold text-[#181c1a]"
+                            }`}
+                          >
+                            {msg.subject || "(No subject)"}
+                          </p>
+                          <p className="text-xs text-[#5a655e] truncate mt-0.5">
+                            {msg.snippet}
+                          </p>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 }

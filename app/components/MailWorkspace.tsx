@@ -2201,6 +2201,8 @@ export default function MailWorkspace({
         hasWallpaper={hasWallpaper}
         lightText={effectiveLightText}
         onLogout={handleLogout}
+        searchResults={filteredEmails}
+        onSelectSearchResult={handleOpenEmail}
       />
 
       <div className="flex-1 flex min-h-0 px-2 sm:pr-4 pb-3.5 pt-1 gap-3 relative">

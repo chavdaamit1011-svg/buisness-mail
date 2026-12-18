@@ -669,20 +669,20 @@ export default function AccountWorkspace() {
                 animate={{ x: 0 }}
                 exit={{ x: -280 }}
                 transition={{ type: "spring", stiffness: 380, damping: 34 }}
-                className="relative z-10 w-68 max-w-[82vw] h-full bg-[#f8f8f6] p-3 shadow-2xl flex flex-col gap-3"
+                className="relative z-10 w-68 max-w-[82vw] h-full bg-white p-3 shadow-2xl flex flex-col gap-3"
               >
-                <div className="flex items-center justify-between px-2 py-1">
+                <div className="flex items-center justify-between px-2 py-1 border-b border-[#f2f3ef] pb-3">
                   <BrandLogo size="sm" />
                   <button
                     type="button"
                     onClick={() => setMobileNavOpen(false)}
                     aria-label="Close account menu"
-                    className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer"
+                    className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-2.5 space-y-1 shadow-xs">
+                <div className="space-y-1">
                   {ACCOUNT_TABS.map((tab) => {
                     const Icon = tab.icon;
                     const active = activeTab === tab.id;

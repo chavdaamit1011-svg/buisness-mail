@@ -90,20 +90,37 @@ export async function GET(req: NextRequest) {
   // 2. PostgreSQL user_reports & mail_logs (if configured)
   if (isDatabaseConfigured()) {
     try {
-      const userRepRes = await query<{
-        id: number;
-        report_type: string;
-        reported_by: string;
-        reported_sender: string;
-        subject: string | null;
-        snippet: string | null;
-        created_at: string;
-      }>(
-        `SELECT id, report_type, reported_by, reported_sender, subject, snippet, created_at
-         FROM user_reports
-         ORDER BY created_at DESC
-         LIMIT 50`
-      );
+      const userRepRes = auth.perms.canAccessAdmin
+        ? await query<{
+            id: number;
+            report_type: string;
+            reported_by: string;
+            reported_sender: string;
+            subject: string | null;
+            snippet: string | null;
+            created_at: string;
+          }>(
+            `SELECT id, report_type, reported_by, reported_sender, subject, snippet, created_at
+             FROM user_reports
+             ORDER BY created_at DESC
+             LIMIT 50`
+          )
+        : await query<{
+            id: number;
+            report_type: string;
+            reported_by: string;
+            reported_sender: string;
+            subject: string | null;
+            snippet: string | null;
+            created_at: string;
+          }>(
+            `SELECT id, report_type, reported_by, reported_sender, subject, snippet, created_at
+             FROM user_reports
+             WHERE reported_by ILIKE $1 OR reported_sender ILIKE $1
+             ORDER BY created_at DESC
+             LIMIT 50`,
+            [`%@${auth.perms.domain}`]
+          );
 
       for (const row of userRepRes.rows) {
         userReportCount += 1;
@@ -131,20 +148,37 @@ export async function GET(req: NextRequest) {
     }
 
     try {
-      const res = await query<{
-        id: number;
-        sender: string;
-        recipient: string;
-        subject: string | null;
-        status: string;
-        error_message: string | null;
-        created_at: string;
-      }>(
-        `SELECT id, sender, recipient, subject, status, error_message, created_at
-         FROM mail_logs
-         ORDER BY created_at DESC
-         LIMIT 30`
-      );
+      const res = auth.perms.canAccessAdmin
+        ? await query<{
+            id: number;
+            sender: string;
+            recipient: string;
+            subject: string | null;
+            status: string;
+            error_message: string | null;
+            created_at: string;
+          }>(
+            `SELECT id, sender, recipient, subject, status, error_message, created_at
+             FROM mail_logs
+             ORDER BY created_at DESC
+             LIMIT 30`
+          )
+        : await query<{
+            id: number;
+            sender: string;
+            recipient: string;
+            subject: string | null;
+            status: string;
+            error_message: string | null;
+            created_at: string;
+          }>(
+            `SELECT id, sender, recipient, subject, status, error_message, created_at
+             FROM mail_logs
+             WHERE sender ILIKE $1 OR recipient ILIKE $1
+             ORDER BY created_at DESC
+             LIMIT 30`,
+            [`%@${auth.perms.domain}`]
+          );
 
       for (const row of res.rows) {
         const lowerStatus = (row.status || "").toLowerCase();

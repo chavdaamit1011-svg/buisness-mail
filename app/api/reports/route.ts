@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { getSessionFromRequest, requireAdmin } from "@/lib/services/auth.service";
+import { getSessionFromRequest, requirePortalAccess } from "@/lib/services/auth.service";
 
 async function ensureUserReportsTable() {
   await query(`
@@ -17,7 +17,7 @@ async function ensureUserReportsTable() {
 }
 
 export async function GET(req: NextRequest) {
-  const auth = requireAdmin(req);
+  const auth = await requirePortalAccess(req, "owner");
   if (!auth.ok) return auth.response;
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ ok: true, reports: [] });
@@ -25,12 +25,21 @@ export async function GET(req: NextRequest) {
 
   try {
     await ensureUserReportsTable();
-    const res = await query(
-      `SELECT id, report_type, reported_by, reported_sender, subject, snippet, created_at
-       FROM user_reports
-       ORDER BY created_at DESC
-       LIMIT 50`
-    );
+    const res = auth.perms.canAccessAdmin
+      ? await query(
+          `SELECT id, report_type, reported_by, reported_sender, subject, snippet, created_at
+           FROM user_reports
+           ORDER BY created_at DESC
+           LIMIT 50`
+        )
+      : await query(
+          `SELECT id, report_type, reported_by, reported_sender, subject, snippet, created_at
+           FROM user_reports
+           WHERE reported_by ILIKE $1 OR reported_sender ILIKE $1
+           ORDER BY created_at DESC
+           LIMIT 50`,
+          [`%@${auth.perms.domain}`]
+        );
     return NextResponse.json({ ok: true, reports: res.rows });
   } catch (err) {
     return NextResponse.json(

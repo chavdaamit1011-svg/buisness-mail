@@ -319,6 +319,12 @@ export default function MailWorkspace({
   }, [hiddenFolders]);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
   const [loggedInRole, setLoggedInRole] = useState<"admin" | "owner" | "user" | null>(null);
+  const [userAccess, setUserAccess] = useState({
+    canAccessAdmin: false,
+    canAccessOwner: false,
+    allowWhatsapp: true,
+    allowUnified: true,
+  });
   const [accounts, setAccounts] = useState<{
     email: string;
     role: string;
@@ -657,6 +663,14 @@ export default function MailWorkspace({
           activeSessionEmail = s?.authenticated ? s.user?.email || null : null;
           setLoggedInEmail(activeSessionEmail);
           setLoggedInRole(s?.authenticated ? s.user?.role || "user" : null);
+          if (s?.authenticated && s?.user) {
+            setUserAccess({
+              canAccessAdmin: Boolean(s.user.canAccessAdmin),
+              canAccessOwner: Boolean(s.user.canAccessOwner),
+              allowWhatsapp: s.user.allowWhatsapp !== false,
+              allowUnified: s.user.allowUnified !== false,
+            });
+          }
           if (activeSessionEmail) {
             setSmtpConfig((prev) => ({
               ...prev,
@@ -2463,8 +2477,10 @@ export default function MailWorkspace({
         accounts={accounts}
         onSwitchAccount={handleSwitchAccount}
         onRemoveAccount={handleRemoveAccount}
-        isAdmin={loggedInRole === "admin"}
-        isOwner={loggedInRole === "owner"}
+        isAdmin={userAccess.canAccessAdmin || loggedInRole === "admin"}
+        isOwner={userAccess.canAccessOwner || loggedInRole === "owner"}
+        allowWhatsapp={userAccess.allowWhatsapp}
+        allowUnified={userAccess.allowUnified}
         authLoading={authLoading}
         hasWallpaper={hasWallpaper}
         lightText={effectiveLightText}

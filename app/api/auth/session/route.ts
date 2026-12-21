@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import {
   getSessionFromRequest,
+  getUserPermissions,
   readAccountTokensCookie,
   signAccountTokensCookie,
   verifyAuthToken,
@@ -141,13 +142,21 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const perms = await getUserPermissions(session.email, session.role);
+
   return NextResponse.json({
     ok: true,
     authenticated: true,
     user: {
       email: session.email,
-      role: session.role,
+      role: perms.role,
       provider: session.provider,
+      domain: perms.domain,
+      canAccessAdmin: perms.canAccessAdmin,
+      canAccessOwner: perms.canAccessOwner,
+      isSuperOwner: perms.isSuperOwner,
+      allowWhatsapp: perms.allowWhatsapp,
+      allowUnified: perms.allowUnified,
     },
   });
 }

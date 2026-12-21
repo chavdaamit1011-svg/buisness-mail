@@ -93,6 +93,7 @@ export default function OwnerWorkspace() {
 
   const [authChecking, setAuthChecking] = useState(true);
   const [authorized, setAuthorized] = useState(false);
+  const [isSuperOwner, setIsSuperOwner] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState("");
   const [domains, setDomains] = useState<OwnerDomain[]>([]);
   const [newDomain, setNewDomain] = useState("");
@@ -152,9 +153,9 @@ export default function OwnerWorkspace() {
     try {
       const sessionRes = await fetch("/api/auth/session");
       const sessionData = sessionRes.ok ? await sessionRes.json() : null;
-      const role = sessionData?.user?.role;
+      const canOwner = Boolean(sessionData?.user?.canAccessOwner);
 
-      if (!sessionData?.authenticated || role !== "owner") {
+      if (!sessionData?.authenticated || !canOwner) {
         setAuthorized(false);
         setAuthChecking(false);
         setBusy(false);
@@ -162,6 +163,7 @@ export default function OwnerWorkspace() {
       }
 
       setAuthorized(true);
+      setIsSuperOwner(Boolean(sessionData?.user?.isSuperOwner));
       setOwnerEmail(sessionData.user.email || "");
       setAuthChecking(false);
 
@@ -331,7 +333,13 @@ export default function OwnerWorkspace() {
 
   const handleCreateMailbox = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newEmail.trim() || newPassword.length < 6) return;
+    const ownerDomain = (ownerEmail.split("@")[1] || "").toLowerCase();
+    const emailToCreate = isSuperOwner
+      ? newEmail.trim().toLowerCase()
+      : `${newEmail.trim().toLowerCase().split("@")[0].replace(/[^a-z0-9._-]/g, "")}@${ownerDomain}`;
+    if (!emailToCreate.includes("@") || emailToCreate.startsWith("@") || newPassword.length < 6) {
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
@@ -340,11 +348,11 @@ export default function OwnerWorkspace() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: newEmail.trim(),
+          email: emailToCreate,
           displayName: newDisplayName.trim(),
           password: newPassword,
           quotaMb,
-          role: newRole,
+          role: isSuperOwner ? newRole : "user",
         }),
       });
       const data = await res.json();
@@ -1173,16 +1181,36 @@ export default function OwnerWorkspace() {
 
                   <form
                     onSubmit={handleCreateMailbox}
-                    className="grid grid-cols-1 sm:grid-cols-5 gap-3"
+                    className={`grid grid-cols-1 ${
+                      isSuperOwner ? "sm:grid-cols-5" : "sm:grid-cols-4"
+                    } gap-3`}
                   >
-                    <input
-                      type="email"
-                      required
-                      value={newEmail}
-                      onChange={(e) => setNewEmail(e.target.value)}
-                      placeholder="admin@jalpari.co.in"
-                      className="px-3.5 py-2.5 text-xs rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] focus:border-[#2a7de1] focus:bg-white focus:outline-none text-[#181c1a]"
-                    />
+                    {isSuperOwner ? (
+                      <input
+                        type="email"
+                        required
+                        value={newEmail}
+                        onChange={(e) => setNewEmail(e.target.value)}
+                        placeholder="user@domain.com"
+                        className="px-3.5 py-2.5 text-xs rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] focus:border-[#2a7de1] focus:bg-white focus:outline-none text-[#181c1a]"
+                      />
+                    ) : (
+                      <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] px-3 focus-within:border-[#2a7de1] focus-within:bg-white overflow-hidden">
+                        <input
+                          type="text"
+                          required
+                          value={newEmail}
+                          onChange={(e) =>
+                            setNewEmail(e.target.value.split("@")[0])
+                          }
+                          placeholder="username"
+                          className="w-full min-w-0 py-2.5 text-xs bg-transparent focus:outline-none text-[#181c1a]"
+                        />
+                        <span className="text-[11px] font-semibold text-[#2a7de1] bg-[#2a7de1]/10 px-2 py-0.5 rounded-full shrink-0 ml-1">
+                          @{ownerEmail.split("@")[1] || "domain"}
+                        </span>
+                      </div>
+                    )}
 
                     <input
                       type="text"
@@ -1231,18 +1259,20 @@ export default function OwnerWorkspace() {
                       </span>
                     </div>
 
-                    <CustomSelect<"user" | "admin" | "owner">
-                      value={newRole}
-                      onChange={setNewRole}
-                      options={[
-                        { value: "user", label: "User" },
-                        { value: "admin", label: "Domain Admin" },
-                        { value: "owner", label: "OneBox Owner" },
-                      ]}
-                      className="w-full"
-                    />
+                    {isSuperOwner && (
+                      <CustomSelect<"user" | "admin" | "owner">
+                        value={newRole}
+                        onChange={setNewRole}
+                        options={[
+                          { value: "user", label: "User" },
+                          { value: "admin", label: "Domain Admin" },
+                          { value: "owner", label: "OneBox Owner" },
+                        ]}
+                        className="w-full"
+                      />
+                    )}
 
-                    <div className="sm:col-span-5 flex justify-end">
+                    <div className={`${isSuperOwner ? "sm:col-span-5" : "sm:col-span-4"} flex justify-end`}>
                       <button
                         type="submit"
                         disabled={busy}
@@ -1395,6 +1425,8 @@ export default function OwnerWorkspace() {
                   </h2>
                 </div>
 
+                {isSuperOwner && (
+                  <>
                 <form onSubmit={handleAddDomain} className="flex flex-wrap gap-2 max-w-3xl">
                   <input
                     type="text"
@@ -1440,6 +1472,8 @@ export default function OwnerWorkspace() {
                     Add Domain
                   </button>
                 </form>
+                  </>
+                )}
 
                 <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl">
                   {domains.length === 0 ? (

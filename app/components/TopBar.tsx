@@ -63,6 +63,8 @@ interface TopBarProps {
   onRemoveAccount?: (email: string) => void;
   isAdmin?: boolean;
   isOwner?: boolean;
+  allowWhatsapp?: boolean;
+  allowUnified?: boolean;
   authLoading?: boolean;
   hasWallpaper?: boolean;
   lightText?: boolean;
@@ -87,6 +89,8 @@ export default function TopBar({
   onRemoveAccount,
   isAdmin = false,
   isOwner = false,
+  allowWhatsapp = true,
+  allowUnified = true,
   authLoading = false,
   hasWallpaper = false,
   lightText = false,
@@ -108,7 +112,7 @@ export default function TopBar({
   const avatarButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (!loggedInEmail) return;
+    if (!loggedInEmail || !allowWhatsapp) return;
     let cancelled = false;
     const pollWa = () => {
       fetch("/api/whatsapp?summary=1", { cache: "no-store" })
@@ -126,7 +130,7 @@ export default function TopBar({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [loggedInEmail]);
+  }, [loggedInEmail, allowWhatsapp]);
 
   useEffect(() => {
     if (!loggedInEmail) return;
@@ -375,8 +379,21 @@ export default function TopBar({
         >
           <Search className="w-4.5 h-4.5" />
         </button>
-        {isOwner ? (
-          <Tooltip content="Open OneBox Owner Portal (Domains, DNS & Mailboxes)" side="bottom">
+        {isAdmin && (
+          <Tooltip content="Open Super Admin Portal (All Domains & Access)" side="bottom">
+            <motion.div {...hoverScaleProps}>
+              <Link
+                href="/admin"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#4a007e]/40 hover:text-[#4a007e] transition-colors"
+              >
+                <Shield className="w-3.5 h-3.5 text-[#4a007e]" />
+                <span>Admin</span>
+              </Link>
+            </motion.div>
+          </Tooltip>
+        )}
+        {isOwner && (
+          <Tooltip content="Open Domain Owner Portal (Mailboxes & DNS)" side="bottom">
             <motion.div {...hoverScaleProps}>
               <Link
                 href="/owner"
@@ -387,39 +404,28 @@ export default function TopBar({
               </Link>
             </motion.div>
           </Tooltip>
-        ) : (
-          isAdmin && (
-            <Tooltip content="Open Domain Admin Portal (Mailboxes & DNS)" side="bottom">
-              <motion.div {...hoverScaleProps}>
-                <Link
-                  href="/admin"
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#4a007e]/40 hover:text-[#4a007e] transition-colors"
-                >
-                  <Shield className="w-3.5 h-3.5 text-[#4a007e]" />
-                  <span>Admin</span>
-                </Link>
-              </motion.div>
-            </Tooltip>
-          )
         )}
 
-        <Tooltip content="Unified Messenger (Email + WhatsApp)" side="bottom">
-          <Link
-            href="/unified"
-            aria-label="Unified Messenger"
-            className={`relative p-2.5 rounded-full transition-colors cursor-pointer inline-flex items-center justify-center ${
-              hasWallpaper
-                ? lightText
-                  ? "hover:bg-white/15 text-white"
-                  : "hover:bg-black/10 text-[#181c1a]"
-                : "hover:bg-[#2a7de1]/12 text-[#2a7de1]"
-            }`}
-          >
-            <MessagesSquare className="w-5 h-5" />
-          </Link>
-        </Tooltip>
+        {allowUnified && (
+          <Tooltip content="Unified Messenger (Email + WhatsApp)" side="bottom">
+            <Link
+              href="/unified"
+              aria-label="Unified Messenger"
+              className={`relative p-2.5 rounded-full transition-colors cursor-pointer inline-flex items-center justify-center ${
+                hasWallpaper
+                  ? lightText
+                    ? "hover:bg-white/15 text-white"
+                    : "hover:bg-black/10 text-[#181c1a]"
+                  : "hover:bg-[#2a7de1]/12 text-[#2a7de1]"
+              }`}
+            >
+              <MessagesSquare className="w-5 h-5" />
+            </Link>
+          </Tooltip>
+        )}
 
-        <Tooltip content="Open WhatsApp Chats" side="bottom">
+        {allowWhatsapp && (
+          <Tooltip content="Open WhatsApp Chats" side="bottom">
           <Link
             href="/whatsapp"
             aria-label="WhatsApp"
@@ -446,6 +452,7 @@ export default function TopBar({
             )}
           </Link>
         </Tooltip>
+        )}
 
         <Tooltip content="SMTP & Workspace Settings" side="bottom">
           <motion.button

@@ -26,6 +26,7 @@ import {
   Copy,
   Check,
   Upload,
+  X,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import CustomSelect from "./ui/CustomSelect";
@@ -60,6 +61,10 @@ interface UserRow {
   is_active: boolean;
   role: string;
   domain_name: string;
+  can_access_admin?: boolean;
+  can_access_owner?: boolean;
+  allow_whatsapp?: boolean;
+  allow_unified?: boolean;
 }
 
 interface DnsResult {
@@ -152,6 +157,16 @@ export default function AdminWorkspace({
   const [userDisplayName, setUserDisplayName] = useState("");
   const [userQuotaMb, setUserQuotaMb] = useState(5120);
   const [userRole, setUserRole] = useState<"user" | "owner" | "admin">("user");
+  const [editingUser, setEditingUser] = useState<{
+    id: number;
+    email: string;
+    quotaMb: number;
+    role: "user" | "owner" | "admin";
+    canAccessAdmin: boolean;
+    canAccessOwner: boolean;
+    allowWhatsapp: boolean;
+    allowUnified: boolean;
+  } | null>(null);
   const [stalwartApiConfigured, setStalwartApiConfigured] = useState(false);
   const [resetUserId, setResetUserId] = useState<number | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState("");
@@ -190,7 +205,7 @@ export default function AdminWorkspace({
         setAuthState("unauthenticated");
         return;
       }
-      if (s?.user?.role !== "admin" && s?.user?.role !== "owner") {
+      if (!s?.user?.canAccessAdmin) {
         setAuthState("forbidden");
         return;
       }
@@ -1499,6 +1514,29 @@ Value: ${bimiValue}`}
                             <span className="px-2.5 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] font-semibold uppercase text-[10px]">
                               {u.role}
                             </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingUser({
+                                  id: u.id,
+                                  email: u.email,
+                                  quotaMb: u.quota_mb || 5120,
+                                  role:
+                                    u.role === "admin" || u.role === "owner"
+                                      ? u.role
+                                      : "user",
+                                  canAccessAdmin: Boolean(u.can_access_admin),
+                                  canAccessOwner: Boolean(
+                                    u.can_access_owner ?? u.role === "owner"
+                                  ),
+                                  allowWhatsapp: u.allow_whatsapp !== false,
+                                  allowUnified: u.allow_unified !== false,
+                                })
+                              }
+                              className="px-2.5 py-0.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-[#181c1a] font-semibold text-[10px] cursor-pointer"
+                            >
+                              Edit Access
+                            </button>
                             <Tooltip content="Reset password" side="top">
                               <button
                                 type="button"
@@ -1706,6 +1744,133 @@ Value: ${bimiValue}`}
           </AnimatePresence>
         </main>
       </div>
+
+      {editingUser && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setEditingUser(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-[#181c1a]">
+                  Edit Storage &amp; Feature Access
+                </h3>
+                <p className="text-xs text-[#5a655e]">{editingUser.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="space-y-1">
+                <label className="font-semibold text-[#181c1a]">Role</label>
+                <select
+                  value={editingUser.role}
+                  onChange={(e) =>
+                    setEditingUser({
+                      ...editingUser,
+                      role: e.target.value as "user" | "owner" | "admin",
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#e5e7e2] bg-white"
+                >
+                  <option value="user">User</option>
+                  <option value="owner">Domain Owner</option>
+                  <option value="admin">Super Admin</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-[#181c1a]">
+                  Storage (MB)
+                </label>
+                <input
+                  type="number"
+                  min={100}
+                  step={512}
+                  value={editingUser.quotaMb}
+                  onChange={(e) =>
+                    setEditingUser({
+                      ...editingUser,
+                      quotaMb: Number(e.target.value) || 5120,
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#e5e7e2]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs border-t border-[#f2f3ef] pt-3">
+              <p className="font-semibold text-[#181c1a]">Permissions</p>
+              {(
+                [
+                  ["canAccessAdmin", "Admin Portal Access (/admin)"],
+                  ["canAccessOwner", "Owner Panel Access (/owner)"],
+                  ["allowWhatsapp", "WhatsApp Access (/whatsapp)"],
+                  ["allowUnified", "Unified Messenger Access (/unified)"],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#f8f8f6] border border-[#e5e7e2] cursor-pointer"
+                >
+                  <span className="text-[#181c1a] font-medium">{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={editingUser[key]}
+                    onChange={(e) =>
+                      setEditingUser({
+                        ...editingUser,
+                        [key]: e.target.checked,
+                      })
+                    }
+                    className="accent-[#2a7de1] w-4 h-4"
+                  />
+                </label>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="px-4 py-2 rounded-full text-xs text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await fetch("/api/users", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(editingUser),
+                  });
+                  const d = await res.json().catch(() => null);
+                  if (!res.ok || !d?.ok) {
+                    setErrorMsg(d?.error || "Failed to update user access.");
+                    return;
+                  }
+                  setStatusMsg(`Updated access & storage for ${editingUser.email}.`);
+                  setEditingUser(null);
+                  await loadAll();
+                }}
+                className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

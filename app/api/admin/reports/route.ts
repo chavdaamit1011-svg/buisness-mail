@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { getSessionFromRequest, requireAdmin } from "@/lib/services/auth.service";
+import {
+  getSessionFromRequest,
+  requirePortalAccess,
+} from "@/lib/services/auth.service";
 import { fetchImapInbox } from "@/lib/services/imap.service";
 
 export interface AdminReportItem {
@@ -17,7 +20,7 @@ export interface AdminReportItem {
 }
 
 export async function GET(req: NextRequest) {
-  const auth = requireAdmin(req);
+  const auth = await requirePortalAccess(req, "owner");
   if (!auth.ok) return auth.response;
 
   const reports: AdminReportItem[] = [];

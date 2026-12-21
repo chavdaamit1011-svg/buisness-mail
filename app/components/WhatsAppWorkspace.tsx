@@ -118,6 +118,7 @@ export default function WhatsAppWorkspace() {
     x: number;
     y: number;
   } | null>(null);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -141,6 +142,11 @@ export default function WhatsAppWorkspace() {
         cache: "no-store",
         signal: controller.signal,
       });
+      if (res.status === 403) {
+        setAccessDenied(true);
+        setIsInitializing(false);
+        return;
+      }
       if (!res.ok) return;
       const data = await res.json();
       // A slower response from a previous chat/account must never overwrite
@@ -475,6 +481,28 @@ export default function WhatsAppWorkspace() {
       setError(data?.error || "Forward failed");
     }
   };
+
+  if (accessDenied) {
+    return (
+      <div className="h-[100dvh] w-screen bg-[#f8f8f6] flex items-center justify-center p-6">
+        <div className="max-w-sm w-full bg-white rounded-3xl border border-[#e5e7e2] p-6 text-center space-y-3 shadow-sm">
+          <p className="text-base font-semibold text-[#181c1a]">
+            WhatsApp Access Disabled
+          </p>
+          <p className="text-xs text-[#5a655e]">
+            Your administrator has not enabled WhatsApp access for this account.
+          </p>
+          <Link
+            href="/inbox"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#2a7de1] text-white text-xs font-medium"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Mail</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#f8f8f6] overflow-hidden">

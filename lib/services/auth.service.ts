@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { NextRequest, NextResponse } from "next/server";
+import { isDatabaseConfigured, query } from "../config/db";
 
 const JWT_EXPIRES_IN = "7d";
 
@@ -310,4 +311,169 @@ export function isAdminRequest(authHeader: string | null): boolean {
   } catch {
     return false;
   }
+}
+
+export interface UserPermissions {
+  role: UserRole;
+  domain: string;
+  canAccessAdmin: boolean;
+  canAccessOwner: boolean;
+  isSuperOwner: boolean;
+  allowWhatsapp: boolean;
+  allowUnified: boolean;
+}
+
+const globalForPermSchema = globalThis as unknown as {
+  __oneboxPermSchemaReady?: boolean;
+};
+
+export async function ensureUserPermissionColumns(): Promise<void> {
+  if (!isDatabaseConfigured()) return;
+  if (globalForPermSchema.__oneboxPermSchemaReady) return;
+  await query(`
+    ALTER TABLE virtual_users
+      ADD COLUMN IF NOT EXISTS can_access_admin BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS can_access_owner BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS allow_whatsapp BOOLEAN NOT NULL DEFAULT TRUE,
+      ADD COLUMN IF NOT EXISTS allow_unified BOOLEAN NOT NULL DEFAULT TRUE;
+  `).catch(() => null);
+
+  const ownerEmail = (process.env.MAIL_OWNER_EMAIL || "test@test.kalpitevolution.in")
+    .trim()
+    .toLowerCase();
+  await query(
+    `UPDATE virtual_users
+     SET can_access_admin = TRUE, can_access_owner = TRUE
+     WHERE LOWER(email) = $1`,
+    [ownerEmail]
+  ).catch(() => null);
+
+  globalForPermSchema.__oneboxPermSchemaReady = true;
+}
+
+export async function getUserPermissions(
+  email: string,
+  fallbackRole: UserRole = "user"
+): Promise<UserPermissions> {
+  const cleanEmail = (email || "").trim().toLowerCase();
+  const domain = cleanEmail.split("@")[1] || "";
+  const superEmail = (process.env.MAIL_OWNER_EMAIL || "test@test.kalpitevolution.in")
+    .trim()
+    .toLowerCase();
+  const isPrimarySuper = Boolean(cleanEmail && cleanEmail === superEmail);
+
+  if (!isDatabaseConfigured() || !cleanEmail) {
+    const canAdmin = isPrimarySuper || fallbackRole === "admin";
+    const canOwner = isPrimarySuper || fallbackRole === "owner" || canAdmin;
+    return {
+      role: fallbackRole,
+      domain,
+      canAccessAdmin: canAdmin,
+      canAccessOwner: canOwner,
+      isSuperOwner: isPrimarySuper,
+      allowWhatsapp: true,
+      allowUnified: true,
+    };
+  }
+
+  await ensureUserPermissionColumns();
+  const res = await query<{
+    role: string;
+    can_access_admin: boolean;
+    can_access_owner: boolean;
+    allow_whatsapp: boolean;
+    allow_unified: boolean;
+  }>(
+    `SELECT role, can_access_admin, can_access_owner, allow_whatsapp, allow_unified
+     FROM virtual_users
+     WHERE LOWER(email) = $1
+     LIMIT 1`,
+    [cleanEmail]
+  ).catch(() => null);
+
+  const row = res?.rows[0];
+  const dbRole: UserRole =
+    row?.role === "admin" || row?.role === "owner" || row?.role === "user"
+      ? row.role
+      : fallbackRole;
+
+  if (isPrimarySuper) {
+    return {
+      role: dbRole,
+      domain,
+      canAccessAdmin: true,
+      canAccessOwner: true,
+      isSuperOwner: true,
+      allowWhatsapp: true,
+      allowUnified: true,
+    };
+  }
+
+  // A domain-only owner (role === 'owner' on e.g. jalpari.co.in)
+  // does NOT get Admin Portal access unless explicitly granted can_access_admin.
+  const canAccessAdmin = Boolean(row?.can_access_admin) || dbRole === "admin";
+  const canAccessOwner =
+    Boolean(row?.can_access_owner) || dbRole === "owner" || canAccessAdmin;
+
+  return {
+    role: dbRole,
+    domain,
+    canAccessAdmin,
+    canAccessOwner,
+    isSuperOwner: canAccessAdmin && canAccessOwner,
+    allowWhatsapp: row ? Boolean(row.allow_whatsapp) : true,
+    allowUnified: row ? Boolean(row.allow_unified) : true,
+  };
+}
+
+export async function requirePortalAccess(
+  req: NextRequest,
+  portal: "admin" | "owner"
+): Promise<
+  | { ok: true; email: string; perms: UserPermissions }
+  | { ok: false; response: NextResponse }
+> {
+  if (isAdminRequest(req.headers.get("authorization"))) {
+    return {
+      ok: true,
+      email: "api-key-admin",
+      perms: {
+        role: "admin",
+        domain: "",
+        canAccessAdmin: true,
+        canAccessOwner: true,
+        isSuperOwner: true,
+        allowWhatsapp: true,
+        allowUnified: true,
+      },
+    };
+  }
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { ok: false, error: "Authentication required." },
+        { status: 401 }
+      ),
+    };
+  }
+  const perms = await getUserPermissions(session.email, session.role);
+  const allowed = portal === "admin" ? perms.canAccessAdmin : perms.canAccessOwner;
+  if (!allowed) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          ok: false,
+          error:
+            portal === "admin"
+              ? "Forbidden: Super Admin access required."
+              : "Forbidden: Domain Owner access required.",
+        },
+        { status: 403 }
+      ),
+    };
+  }
+  return { ok: true, email: session.email, perms };
 }

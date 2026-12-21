@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import {
   getSessionFromRequest,
+  getUserPermissions,
   readAccountTokensCookie,
 } from "@/lib/services/auth.service";
 
@@ -72,6 +73,13 @@ export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session?.email) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+  const perms = await getUserPermissions(session.email, session.role);
+  if (!perms.allowUnified) {
+    return NextResponse.json(
+      { ok: false, error: "Unified Messenger access is disabled for this account." },
+      { status: 403 }
+    );
   }
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ ok: true, contacts: [], oneboxDomains: [] });
@@ -146,6 +154,13 @@ export async function POST(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session?.email) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+  const perms = await getUserPermissions(session.email, session.role);
+  if (!perms.allowUnified) {
+    return NextResponse.json(
+      { ok: false, error: "Unified Messenger access is disabled for this account." },
+      { status: 403 }
+    );
   }
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ ok: false, error: "Database unavailable" }, { status: 503 });

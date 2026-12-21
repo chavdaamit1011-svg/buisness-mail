@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { requireAdmin, requireOwner } from "@/lib/services/auth.service";
+import { requirePortalAccess } from "@/lib/services/auth.service";
 import { syncStalwartDomain } from "@/lib/services/stalwart.service";
 
 export async function GET(req: NextRequest) {
-  const auth = requireAdmin(req);
+  const auth = await requirePortalAccess(req, "owner");
   if (!auth.ok) return auth.response;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
@@ -66,29 +66,34 @@ export async function GET(req: NextRequest) {
       ).catch(() => null);
     }
 
-    const res =
-      auth.role === "owner"
-        ? await query(
-            `SELECT d.id, d.name, d.is_verified, d.is_default_signup, d.storage_limit_mb, d.max_users, d.logo_url, d.bimi_vmc_url, d.created_at,
-                    COUNT(u.id)::int AS mailbox_count,
-                    COALESCE(SUM(u.quota_mb), 0)::int AS allocated_quota_mb
-             FROM virtual_domains d
-             LEFT JOIN virtual_users u ON u.domain_id = d.id
-             GROUP BY d.id
-             ORDER BY d.id DESC`
-          )
-        : await query(
-            `SELECT d.id, d.name, d.is_verified, d.is_default_signup, d.storage_limit_mb, d.max_users, d.logo_url, d.bimi_vmc_url, d.created_at,
-                    COUNT(u.id)::int AS mailbox_count,
-                    COALESCE(SUM(u.quota_mb), 0)::int AS allocated_quota_mb
-             FROM virtual_domains d
-             LEFT JOIN virtual_users u ON u.domain_id = d.id
-             WHERE d.name = $1
-             GROUP BY d.id
-             ORDER BY d.id DESC`,
-            [auth.domain]
-          );
-    return NextResponse.json({ ok: true, role: auth.role, domains: res.rows });
+    const res = auth.perms.canAccessAdmin
+      ? await query(
+          `SELECT d.id, d.name, d.is_verified, d.is_default_signup, d.storage_limit_mb, d.max_users, d.logo_url, d.bimi_vmc_url, d.created_at,
+                  COUNT(u.id)::int AS mailbox_count,
+                  COALESCE(SUM(u.quota_mb), 0)::int AS allocated_quota_mb
+           FROM virtual_domains d
+           LEFT JOIN virtual_users u ON u.domain_id = d.id
+           GROUP BY d.id
+           ORDER BY d.id DESC`
+        )
+      : await query(
+          `SELECT d.id, d.name, d.is_verified, d.is_default_signup, d.storage_limit_mb, d.max_users, d.logo_url, d.bimi_vmc_url, d.created_at,
+                  COUNT(u.id)::int AS mailbox_count,
+                  COALESCE(SUM(u.quota_mb), 0)::int AS allocated_quota_mb
+           FROM virtual_domains d
+           LEFT JOIN virtual_users u ON u.domain_id = d.id
+           WHERE LOWER(d.name) = $1
+           GROUP BY d.id
+           ORDER BY d.id DESC`,
+          [auth.perms.domain]
+        );
+    return NextResponse.json({
+      ok: true,
+      role: auth.perms.role,
+      canAccessAdmin: auth.perms.canAccessAdmin,
+      isSuperOwner: auth.perms.isSuperOwner,
+      domains: res.rows,
+    });
   } catch (err) {
     return NextResponse.json(
       {
@@ -101,7 +106,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireOwner(req);
+  const auth = await requirePortalAccess(req, "admin");
   if (!auth.ok) return auth.response;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
@@ -166,7 +171,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const auth = requireAdmin(req);
+  const auth = await requirePortalAccess(req, "owner");
   if (!auth.ok) return auth.response;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
@@ -195,10 +200,10 @@ export async function PATCH(req: NextRequest) {
     const { defaultDomainId, domainId, storageLimitMb, maxUsers, logoUrl, bimiVmcUrl } = body;
 
     if (domainId && ("logoUrl" in body || "bimiVmcUrl" in body)) {
-      if (auth.role !== "owner") {
+      if (!auth.perms.canAccessAdmin) {
         const ownCheck = await query<{ id: number }>(
           `SELECT id FROM virtual_domains WHERE id = $1 AND LOWER(name) = LOWER($2) LIMIT 1`,
-          [Number(domainId), auth.domain]
+          [Number(domainId), auth.perms.domain]
         );
         if (ownCheck.rows.length === 0) {
           return NextResponse.json(
@@ -258,9 +263,9 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    if (auth.role !== "owner") {
+    if (!auth.perms.canAccessAdmin) {
       return NextResponse.json(
-        { ok: false, error: "Owner permission required for quota/default domain settings." },
+        { ok: false, error: "Super Admin permission required for quota/default domain settings." },
         { status: 403 }
       );
     }

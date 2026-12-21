@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   getSessionFromRequest,
+  getUserPermissions,
   readAccountTokensCookie,
 } from "@/lib/services/auth.service";
 import {
@@ -48,6 +49,13 @@ export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session?.email) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+  const perms = await getUserPermissions(session.email, session.role);
+  if (!perms.allowWhatsapp) {
+    return NextResponse.json(
+      { ok: false, error: "WhatsApp access is disabled for this account." },
+      { status: 403 }
+    );
   }
   const profileId = req.nextUrl.searchParams.get("profileId") || "default";
   const waUserKey = resolveWhatsAppUserKey(req, session.email, profileId);
@@ -110,6 +118,13 @@ export async function POST(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session?.email) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+  const perms = await getUserPermissions(session.email, session.role);
+  if (!perms.allowWhatsapp) {
+    return NextResponse.json(
+      { ok: false, error: "WhatsApp access is disabled for this account." },
+      { status: 403 }
+    );
   }
   const body = await req.json().catch(() => ({}));
   const profileId = String(body?.profileId || "default");

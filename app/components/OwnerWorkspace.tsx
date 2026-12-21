@@ -139,6 +139,7 @@ export default function OwnerWorkspace() {
   } | null>(null);
 
   const [resetUser, setResetUser] = useState<OwnerUserRow | null>(null);
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState<OwnerUserRow | null>(null);
   const [resetPassword, setResetPassword] = useState("");
   const [showResetPass, setShowResetPass] = useState(false);
 
@@ -1349,7 +1350,7 @@ export default function OwnerWorkspace() {
                               ownerEmail.toLowerCase() && (
                               <button
                                 type="button"
-                                onClick={() => void handleDeleteMailbox(u)}
+                                onClick={() => setConfirmDeleteUser(u)}
                                 className="p-1.5 rounded-full hover:bg-[#4a007e]/10 text-[#4a007e] cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -1946,6 +1947,53 @@ export default function OwnerWorkspace() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {confirmDeleteUser && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setConfirmDeleteUser(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#fef3f2] text-[#b42318] flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold text-[#181c1a]">
+                  Delete mailbox &quot;{confirmDeleteUser.email}&quot;?
+                </h3>
+                <p className="text-xs text-[#5a655e] leading-relaxed">
+                  This will permanently remove this mailbox from OneBox and Stalwart.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteUser(null)}
+                className="px-4 py-2 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const target = confirmDeleteUser;
+                  setConfirmDeleteUser(null);
+                  void handleDeleteMailbox(target);
+                }}
+                className="px-5 py-2 rounded-full bg-[#b42318] hover:bg-[#912018] text-white text-xs font-semibold cursor-pointer"
+              >
+                Delete Permanently
+              </button>
+            </div>
           </div>
         </div>
       )}

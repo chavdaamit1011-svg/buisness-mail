@@ -144,6 +144,11 @@ export default function AdminWorkspace({
   const [dnsResult, setDnsResult] = useState<DnsResult | null>(null);
   const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
   const [deletingDomainId, setDeletingDomainId] = useState<number | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { type: "domain"; id: number; name: string; mailboxCount: number }
+    | { type: "user"; user: UserRow }
+    | null
+  >(null);
   const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
   const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
   const [brandingDomain, setBrandingDomain] = useState<string | null>(null);
@@ -1031,39 +1036,14 @@ export default function AdminWorkspace({
                             <button
                               type="button"
                               disabled={deletingDomainId === d.id}
-                              onClick={async () => {
-                                if (
-                                  !window.confirm(
-                                    `Delete domain "${d.name}" and ALL ${
-                                      d.mailbox_count ?? 0
-                                    } mailbox(es) and data under it? This cannot be undone.`
-                                  )
-                                ) {
-                                  return;
-                                }
-                                setDeletingDomainId(d.id);
-                                setErrorMsg(null);
-                                try {
-                                  const res = await fetch("/api/domains", {
-                                    method: "DELETE",
-                                    headers: { "Content-Type": "application/json" },
-                                    body: JSON.stringify({ id: d.id, name: d.name }),
-                                  });
-                                  const data = await res.json().catch(() => null);
-                                  if (!res.ok || !data?.ok) {
-                                    setErrorMsg(data?.error || "Failed to delete domain.");
-                                    return;
-                                  }
-                                  if (brandingDomain === d.name) setBrandingDomain(null);
-                                  if (dnsGuideDomain === d.name) setDnsGuideDomain(null);
-                                  setStatusMsg(
-                                    `Deleted domain ${d.name} and ${data.deletedMailboxes ?? 0} mailbox(es).`
-                                  );
-                                  await loadAll();
-                                } finally {
-                                  setDeletingDomainId(null);
-                                }
-                              }}
+                              onClick={() =>
+                                setConfirmDelete({
+                                  type: "domain",
+                                  id: d.id,
+                                  name: d.name,
+                                  mailboxCount: d.mailbox_count ?? 0,
+                                })
+                              }
                               className="p-1.5 rounded-full border border-[#f2d0ce] bg-[#fef3f2] hover:bg-[#fee4e2] text-[#b42318] disabled:opacity-50 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1597,7 +1577,9 @@ Value: ${bimiValue}`}
                             <Tooltip content="Delete mailbox" side="top">
                               <button
                                 type="button"
-                                onClick={() => handleDeleteUser(u)}
+                                onClick={() =>
+                                  setConfirmDelete({ type: "user", user: u })
+                                }
                                 className="p-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -1909,6 +1891,82 @@ Value: ${bimiValue}`}
                 className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer"
               >
                 Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDelete && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setConfirmDelete(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#fef3f2] text-[#b42318] flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold text-[#181c1a]">
+                  {confirmDelete.type === "domain"
+                    ? `Delete domain "${confirmDelete.name}"?`
+                    : `Delete mailbox "${confirmDelete.user.email}"?`}
+                </h3>
+                <p className="text-xs text-[#5a655e] leading-relaxed">
+                  {confirmDelete.type === "domain"
+                    ? `This will permanently delete "${confirmDelete.name}", all ${confirmDelete.mailboxCount} mailbox(es), and all associated data.`
+                    : `This will permanently remove "${confirmDelete.user.email}" from OneBox and Stalwart.`}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                className="px-4 py-2 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingDomainId !== null}
+                onClick={async () => {
+                  const target = confirmDelete;
+                  setConfirmDelete(null);
+                  if (target.type === "user") {
+                    await handleDeleteUser(target.user);
+                    return;
+                  }
+                  setDeletingDomainId(target.id);
+                  setErrorMsg(null);
+                  try {
+                    const res = await fetch("/api/domains", {
+                      method: "DELETE",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ id: target.id, name: target.name }),
+                    });
+                    const data = await res.json().catch(() => null);
+                    if (!res.ok || !data?.ok) {
+                      setErrorMsg(data?.error || "Failed to delete domain.");
+                      return;
+                    }
+                    if (brandingDomain === target.name) setBrandingDomain(null);
+                    if (dnsGuideDomain === target.name) setDnsGuideDomain(null);
+                    setStatusMsg(
+                      `Deleted domain ${target.name} and ${data.deletedMailboxes ?? 0} mailbox(es).`
+                    );
+                    await loadAll();
+                  } finally {
+                    setDeletingDomainId(null);
+                  }
+                }}
+                className="px-5 py-2 rounded-full bg-[#b42318] hover:bg-[#912018] text-white text-xs font-semibold cursor-pointer"
+              >
+                Delete Permanently
               </button>
             </div>
           </div>

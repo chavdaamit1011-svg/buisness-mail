@@ -661,6 +661,13 @@ export default function MailWorkspace({
             return;
           }
           activeSessionEmail = s?.authenticated ? s.user?.email || null : null;
+          if (!activeSessionEmail) {
+            setLoggedInEmail(null);
+            setLoggedInRole(null);
+            setAuthLoading(false);
+            router.replace("/login");
+            return;
+          }
           setLoggedInEmail(activeSessionEmail);
           setLoggedInRole(s?.authenticated ? s.user?.role || "user" : null);
           if (s?.authenticated && s?.user) {
@@ -915,6 +922,7 @@ export default function MailWorkspace({
       connected: false,
     }));
     showToast("Signed out of OneBox");
+    router.replace("/login");
   };
 
   const handleRemoveAccount = async (targetEmail: string) => {
@@ -2418,7 +2426,7 @@ export default function MailWorkspace({
     showToast("Scheduled send cancelled");
   };
 
-  if (!mounted) {
+  if (!mounted || authLoading || !loggedInEmail) {
     return <OneBoxLoader label="Loading your mailbox..." />;
   }
 

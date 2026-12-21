@@ -784,27 +784,31 @@ export default function MailWorkspace({
               }
               return base;
             });
-            if (folder === "inbox" && data?.account) {
-              fetch("/api/mail/inbox?folder=sent", { signal: controller.signal })
-                .then((r) => (r.ok ? r.json() : null))
-                .then((sentData) => {
-                  if (
-                    requestId === loadRequestIdRef.current &&
-                    Array.isArray(sentData?.messages)
-                  ) {
-                    const sentMapped = mapImapMessages(sentData.messages, "sent").map(
-                      (m) => ({
-                        ...m,
-                        labels: labelAssignmentsRef.current[m.id] || m.labels,
-                      })
-                    );
-                    setEmails((prev) => [
-                      ...prev.filter((e) => e.folder !== "sent"),
-                      ...sentMapped,
-                    ]);
-                  }
-                })
-                .catch(() => null);
+            if ((folder === "inbox" || folder === "all") && data?.account) {
+              const extraFolders: ("sent" | "drafts")[] =
+                folder === "all" ? ["sent", "drafts"] : ["sent"];
+              for (const extraFolder of extraFolders) {
+                fetch(`/api/mail/inbox?folder=${extraFolder}`, { signal: controller.signal })
+                  .then((r) => (r.ok ? r.json() : null))
+                  .then((extraData) => {
+                    if (
+                      requestId === loadRequestIdRef.current &&
+                      Array.isArray(extraData?.messages)
+                    ) {
+                      const extraMapped = mapImapMessages(extraData.messages, extraFolder).map(
+                        (m) => ({
+                          ...m,
+                          labels: labelAssignmentsRef.current[m.id] || m.labels,
+                        })
+                      );
+                      setEmails((prev) => [
+                        ...prev.filter((e) => e.folder !== extraFolder),
+                        ...extraMapped,
+                      ]);
+                    }
+                  })
+                  .catch(() => null);
+              }
             }
             if (showSyncToast) {
               showToast(`Synced ${mapped.length} message(s) from ${folder}`);
@@ -1441,7 +1445,20 @@ export default function MailWorkspace({
       } else if (activeFolder === "important") {
         if (!m.isImportant || effectiveFolder === "trash") return false;
       } else if (activeFolder === "all") {
-        if (effectiveFolder === "trash" || effectiveFolder === "spam") return false;
+        if (
+          effectiveFolder === "trash" ||
+          effectiveFolder === "spam" ||
+          effectiveFolder === "all-inboxes"
+        ) {
+          return false;
+        }
+        if (
+          loggedInEmail &&
+          m.accountEmail &&
+          m.accountEmail.toLowerCase() !== loggedInEmail.toLowerCase()
+        ) {
+          return false;
+        }
       } else if (activeFolder === "all-inboxes") {
         if (effectiveFolder !== "all-inboxes" && effectiveFolder !== "archive") return false;
       } else {
@@ -1542,6 +1559,7 @@ export default function MailWorkspace({
     mutedThreadKeys,
     starColors,
     enrichWithTracking,
+    loggedInEmail,
   ]);
 
   const activeEmail = useMemo(

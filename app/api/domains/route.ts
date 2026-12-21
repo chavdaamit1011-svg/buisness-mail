@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import { requirePortalAccess } from "@/lib/services/auth.service";
-import { syncStalwartDomain } from "@/lib/services/stalwart.service";
+import {
+  deleteStalwartPrincipal,
+  syncStalwartDomain,
+} from "@/lib/services/stalwart.service";
 
 export async function GET(req: NextRequest) {
   const auth = await requirePortalAccess(req, "owner");
@@ -320,6 +323,114 @@ export async function PATCH(req: NextRequest) {
           err instanceof Error
             ? err.message
             : "Failed to update default signup domain.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const auth = await requirePortalAccess(req, "admin");
+  if (!auth.ok) return auth.response;
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json(
+      { ok: false, error: "DATABASE_URL is not configured." },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const body = await req.json().catch(() => ({}));
+    const domainId = Number(body?.id || 0);
+    const domainNameInput =
+      typeof body?.name === "string" ? body.name.trim().toLowerCase() : "";
+
+    if (!domainId && !domainNameInput) {
+      return NextResponse.json(
+        { ok: false, error: "Domain id or name is required." },
+        { status: 400 }
+      );
+    }
+
+    const domRes = domainId
+      ? await query<{ id: number; name: string }>(
+          `SELECT id, LOWER(name) AS name FROM virtual_domains WHERE id = $1 LIMIT 1`,
+          [domainId]
+        )
+      : await query<{ id: number; name: string }>(
+          `SELECT id, LOWER(name) AS name FROM virtual_domains WHERE LOWER(name) = $1 LIMIT 1`,
+          [domainNameInput]
+        );
+
+    const target = domRes.rows[0];
+    if (!target) {
+      return NextResponse.json(
+        { ok: false, error: "Domain not found." },
+        { status: 404 }
+      );
+    }
+
+    const primaryDomain = (process.env.MAIL_DOMAIN || "test.kalpitevolution.in")
+      .trim()
+      .toLowerCase();
+    if (target.name === primaryDomain || target.name === auth.perms.domain) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Cannot delete primary/active admin domain '${target.name}'.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const domainPattern = `%@${target.name}`;
+    const usersRes = await query<{ id: number; email: string }>(
+      `SELECT id, email FROM virtual_users WHERE domain_id = $1 OR LOWER(email) LIKE $2`,
+      [target.id, domainPattern]
+    );
+
+    // 1. Delete all mailboxes and domain principal from Stalwart
+    for (const u of usersRes.rows) {
+      await deleteStalwartPrincipal(u.email).catch(() => null);
+    }
+    await deleteStalwartPrincipal(target.name).catch(() => null);
+
+    // 2. Cascade delete all domain-related records in PostgreSQL
+    await Promise.all([
+      query(
+        `DELETE FROM mail_extras WHERE LOWER(user_email) LIKE $1`,
+        [domainPattern]
+      ).catch(() => null),
+      query(
+        `DELETE FROM sent_mail_tracking WHERE LOWER(sender_email) LIKE $1`,
+        [domainPattern]
+      ).catch(() => null),
+      query(
+        `DELETE FROM unified_contacts WHERE LOWER(owner_email) LIKE $1`,
+        [domainPattern]
+      ).catch(() => null),
+      query(
+        `DELETE FROM user_reports WHERE LOWER(reported_by) LIKE $1`,
+        [domainPattern]
+      ).catch(() => null),
+    ]);
+
+    await query(
+      `DELETE FROM virtual_users WHERE domain_id = $1 OR LOWER(email) LIKE $2`,
+      [target.id, domainPattern]
+    );
+    await query(`DELETE FROM virtual_domains WHERE id = $1`, [target.id]);
+
+    return NextResponse.json({
+      ok: true,
+      deletedDomain: target.name,
+      deletedMailboxes: usersRes.rows.length,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to delete domain.",
       },
       { status: 500 }
     );

@@ -143,6 +143,7 @@ export default function AdminWorkspace({
   const [newDomain, setNewDomain] = useState("");
   const [dnsResult, setDnsResult] = useState<DnsResult | null>(null);
   const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
+  const [deletingDomainId, setDeletingDomainId] = useState<number | null>(null);
   const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
   const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
   const [brandingDomain, setBrandingDomain] = useState<string | null>(null);
@@ -1026,6 +1027,48 @@ export default function AdminWorkspace({
                               ? "Checking..."
                               : "Verify DNS"}
                           </button>
+                          <Tooltip content={`Delete ${d.name} & all its mailboxes`} side="top">
+                            <button
+                              type="button"
+                              disabled={deletingDomainId === d.id}
+                              onClick={async () => {
+                                if (
+                                  !window.confirm(
+                                    `Delete domain "${d.name}" and ALL ${
+                                      d.mailbox_count ?? 0
+                                    } mailbox(es) and data under it? This cannot be undone.`
+                                  )
+                                ) {
+                                  return;
+                                }
+                                setDeletingDomainId(d.id);
+                                setErrorMsg(null);
+                                try {
+                                  const res = await fetch("/api/domains", {
+                                    method: "DELETE",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ id: d.id, name: d.name }),
+                                  });
+                                  const data = await res.json().catch(() => null);
+                                  if (!res.ok || !data?.ok) {
+                                    setErrorMsg(data?.error || "Failed to delete domain.");
+                                    return;
+                                  }
+                                  if (brandingDomain === d.name) setBrandingDomain(null);
+                                  if (dnsGuideDomain === d.name) setDnsGuideDomain(null);
+                                  setStatusMsg(
+                                    `Deleted domain ${d.name} and ${data.deletedMailboxes ?? 0} mailbox(es).`
+                                  );
+                                  await loadAll();
+                                } finally {
+                                  setDeletingDomainId(null);
+                                }
+                              }}
+                              className="p-1.5 rounded-full border border-[#f2d0ce] bg-[#fef3f2] hover:bg-[#fee4e2] text-[#b42318] disabled:opacity-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </Tooltip>
                         </div>
                       </div>
                     ))

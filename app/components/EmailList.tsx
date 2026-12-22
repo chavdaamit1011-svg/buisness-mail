@@ -663,15 +663,28 @@ export default function EmailList({
                     {/* Sender + Company */}
                     <div className="min-w-0 flex-1 sm:flex-initial sm:w-48 sm:shrink-0 truncate">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className={`text-[13px] truncate ${
-                            email.isRead
-                              ? "font-normal text-[#5a655e]"
-                              : "font-semibold text-[#181c1a]"
-                          }`}
-                        >
-                          {email.senderName}
-                        </span>
+                        {email.folder === "drafts" ? (
+                          <span className="text-[13px] truncate">
+                            <span className="font-medium text-rose-600">Draft</span>
+                            {email.recipientEmail &&
+                              email.recipientEmail !== "(No recipient)" && (
+                                <span className="text-[#5a655e] font-normal">
+                                  {", "}
+                                  {email.recipientEmail}
+                                </span>
+                              )}
+                          </span>
+                        ) : (
+                          <span
+                            className={`text-[13px] truncate ${
+                              email.isRead
+                                ? "font-normal text-[#5a655e]"
+                                : "font-semibold text-[#181c1a]"
+                            }`}
+                          >
+                            {email.senderName}
+                          </span>
+                        )}
                         {isNudge && (
                           <span className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-[#d97706]/10 text-[#d97706] shrink-0">
                             <Sparkles className="w-2.5 h-2.5" />

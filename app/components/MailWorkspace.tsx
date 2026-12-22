@@ -269,7 +269,10 @@ export default function MailWorkspace({
 
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeDraft, setComposeDraft] = useState<{
+    draftId?: string;
     to?: string;
+    cc?: string;
+    bcc?: string;
     subject?: string;
     body?: string;
   }>({});
@@ -549,6 +552,7 @@ export default function MailWorkspace({
           labelsRes,
           extrasRes,
           schedRes,
+          draftsRes,
           accountsRes,
         ] = await Promise.all([
           fetch("/api/settings", { cache: "no-store", signal: controller.signal }),
@@ -561,6 +565,7 @@ export default function MailWorkspace({
           fetch("/api/labels", { signal: controller.signal }),
           fetch("/api/mail/extras", { signal: controller.signal }),
           fetch("/api/mail/schedule", { signal: controller.signal }),
+          fetch("/api/mail/drafts", { cache: "no-store", signal: controller.signal }),
           fetch("/api/auth/accounts", { cache: "no-store", signal: controller.signal }),
         ]);
 
@@ -614,6 +619,51 @@ export default function MailWorkspace({
           schedData?.scheduled
         )
           ? schedData.scheduled
+          : [];
+
+        const draftsData = draftsRes.ok
+          ? await draftsRes.json().catch(() => null)
+          : null;
+        const dbDraftMessages: EmailMessage[] = Array.isArray(draftsData?.drafts)
+          ? draftsData.drafts.map(
+              (d: {
+                id: string;
+                from_email?: string;
+                to_email?: string;
+                cc_email?: string;
+                subject?: string;
+                body?: string;
+                html?: string;
+                updated_at?: string;
+              }) => {
+                const updatedMs = d.updated_at ? Date.parse(d.updated_at) : Date.now();
+                return {
+                  id: d.id,
+                  senderName: d.from_email || "Draft",
+                  senderEmail: d.from_email || "",
+                  recipientEmail: d.to_email || "(No recipient)",
+                  cc: d.cc_email
+                    ? d.cc_email.split(",").map((s) => s.trim()).filter(Boolean)
+                    : undefined,
+                  subject: d.subject || "(No subject)",
+                  snippet: (d.body || "").slice(0, 110) || "Draft message...",
+                  body: d.body || "",
+                  timestamp: Number.isNaN(updatedMs)
+                    ? "Just now"
+                    : new Date(updatedMs).toLocaleTimeString([], {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      }),
+                  dateMs: Number.isNaN(updatedMs) ? Date.now() : updatedMs,
+                  folder: "drafts" as FolderId,
+                  category: "primary" as const,
+                  isRead: true,
+                  isStarred: false,
+                  isImportant: false,
+                  labels: [],
+                };
+              }
+            )
           : [];
 
         let labeledMessagesFromApi: EmailMessage[] = [];
@@ -759,6 +809,7 @@ export default function MailWorkspace({
                 ...labeledMessagesFromApi,
                 ...extrasSnapshots,
                 ...scheduledMessages,
+                ...dbDraftMessages,
               ];
               if (extraPool.length > 0) {
                 const existingIds = new Set(base.map((e) => e.id));
@@ -1637,8 +1688,25 @@ export default function MailWorkspace({
   };
 
   const handleOpenEmail = (id: string) => {
-    setActiveEmailId(id);
     const target = emails.find((m) => m.id === id);
+    if (target?.folder === "drafts") {
+      setComposeDraft({
+        draftId: target.id,
+        to:
+          target.recipientEmail && target.recipientEmail !== "(No recipient)"
+            ? target.recipientEmail
+            : "",
+        cc: target.cc ? target.cc.join(", ") : "",
+        subject:
+          target.subject && target.subject !== "(No subject)"
+            ? target.subject
+            : "",
+        body: target.body || "",
+      });
+      setComposeOpen(true);
+      return;
+    }
+    setActiveEmailId(id);
     setEmails((prev) =>
       prev.map((m) => (m.id === id ? { ...m, isRead: true } : m))
     );
@@ -1940,6 +2008,7 @@ export default function MailWorkspace({
   };
 
   const dispatchEmail = async (payload: {
+    draftId?: string;
     from: string;
     to: string;
     cc?: string;
@@ -2035,7 +2104,15 @@ export default function MailWorkspace({
         deliveredAt: data.deliveredAt,
       };
 
-      setEmails((prev) => [newMsg, ...prev]);
+      setEmails((prev) => [
+        newMsg,
+        ...prev.filter((e) => !payload.draftId || e.id !== payload.draftId),
+      ]);
+      if (payload.draftId) {
+        void fetch(`/api/mail/drafts?id=${encodeURIComponent(payload.draftId)}`, {
+          method: "DELETE",
+        }).catch(() => null);
+      }
       if (data.warmup) {
         setSmtpConfig((prev) => ({
           ...prev,
@@ -2080,30 +2157,51 @@ export default function MailWorkspace({
     await executeSend();
   };
 
-  const handleSaveDraft = (payload: {
+  const handleSaveDraft = async (payload: {
+    id: string;
     from: string;
     to: string;
+    cc: string;
+    bcc: string;
     subject: string;
     body: string;
+    html: string;
   }) => {
     const draftMsg: EmailMessage = {
-      id: `draft-${Date.now()}`,
+      id: payload.id,
       senderName: payload.from || "Draft",
       senderEmail: payload.from,
       recipientEmail: payload.to || "(No recipient)",
+      cc: payload.cc
+        ? payload.cc.split(",").map((s) => s.trim()).filter(Boolean)
+        : undefined,
       subject: payload.subject || "(No subject)",
       snippet: payload.body.slice(0, 110) || "Draft message...",
       body: payload.body,
       timestamp: "Just now",
+      dateMs: Date.now(),
       folder: "drafts",
       category: "primary",
       isRead: true,
       isStarred: false,
       isImportant: false,
       labels: [],
+      accountEmail: loggedInEmail || undefined,
     };
-    setEmails((prev) => [draftMsg, ...prev]);
-    showToast("Draft saved");
+    setEmails((prev) => [draftMsg, ...prev.filter((e) => e.id !== payload.id)]);
+    void fetch("/api/mail/drafts", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch(() => null);
+  };
+
+  const handleDiscardDraft = async (draftId: string) => {
+    setEmails((prev) => prev.filter((e) => e.id !== draftId));
+    await fetch(`/api/mail/drafts?id=${encodeURIComponent(draftId)}`, {
+      method: "DELETE",
+    }).catch(() => null);
+    showToast("Draft discarded");
   };
 
   const handleSaveLabel = async (payload: {
@@ -2404,6 +2502,7 @@ export default function MailWorkspace({
   };
 
   const handleScheduleSend = async (payload: {
+    draftId?: string;
     to: string;
     cc: string;
     subject: string;
@@ -2421,8 +2520,18 @@ export default function MailWorkspace({
     if (!res.ok || !data?.ok) {
       throw new Error(data?.error || "Failed to schedule email.");
     }
-    if (data.scheduledEmail) {
-      setEmails((prev) => [data.scheduledEmail as EmailMessage, ...prev]);
+    setEmails((prev) => {
+      const withoutDraft = payload.draftId
+        ? prev.filter((e) => e.id !== payload.draftId)
+        : prev;
+      return data.scheduledEmail
+        ? [data.scheduledEmail as EmailMessage, ...withoutDraft]
+        : withoutDraft;
+    });
+    if (payload.draftId) {
+      void fetch(`/api/mail/drafts?id=${encodeURIComponent(payload.draftId)}`, {
+        method: "DELETE",
+      }).catch(() => null);
     }
     showToast(
       `Scheduled for ${new Date(payload.scheduledAt).toLocaleString("en-US", {
@@ -2913,7 +3022,11 @@ export default function MailWorkspace({
       <AnimatePresence>
         {composeOpen && (
           <ComposeModal
+            key={composeDraft.draftId || "new-compose"}
+            initialDraftId={composeDraft.draftId}
             initialTo={composeDraft.to}
+            initialCc={composeDraft.cc}
+            initialBcc={composeDraft.bcc}
             initialSubject={composeDraft.subject}
             initialBody={composeDraft.body}
             smtpConfig={smtpConfig}
@@ -2922,6 +3035,7 @@ export default function MailWorkspace({
             onClose={() => setComposeOpen(false)}
             onSend={dispatchEmail}
             onSaveDraft={handleSaveDraft}
+            onDiscardDraft={handleDiscardDraft}
             onScheduleSend={handleScheduleSend}
           />
         )}

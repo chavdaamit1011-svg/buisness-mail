@@ -36,7 +36,10 @@ export interface OutgoingAttachment {
 }
 
 interface ComposeModalProps {
+  initialDraftId?: string;
   initialTo?: string;
+  initialCc?: string;
+  initialBcc?: string;
   initialSubject?: string;
   initialBody?: string;
   smtpConfig: SmtpConfig;
@@ -44,6 +47,7 @@ interface ComposeModalProps {
   cannedResponses?: CannedResponseItem[];
   onClose: () => void;
   onSend: (payload: {
+    draftId?: string;
     from: string;
     to: string;
     cc: string;
@@ -57,12 +61,18 @@ interface ComposeModalProps {
     trackingEnabled?: boolean;
   }) => Promise<void>;
   onSaveDraft: (payload: {
+    id: string;
     from: string;
     to: string;
+    cc: string;
+    bcc: string;
     subject: string;
     body: string;
-  }) => void;
+    html: string;
+  }) => void | Promise<void>;
+  onDiscardDraft?: (draftId: string) => void | Promise<void>;
   onScheduleSend?: (payload: {
+    draftId?: string;
     to: string;
     cc: string;
     subject: string;
@@ -76,7 +86,10 @@ interface ComposeModalProps {
 const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 
 export default function ComposeModal({
+  initialDraftId,
   initialTo = "",
+  initialCc = "",
+  initialBcc = "",
   initialSubject = "",
   initialBody = "",
   smtpConfig,
@@ -85,14 +98,15 @@ export default function ComposeModal({
   onClose,
   onSend,
   onSaveDraft,
+  onDiscardDraft,
   onScheduleSend,
 }: ComposeModalProps) {
   const [from, setFrom] = useState(smtpConfig.username || "");
   const [to, setTo] = useState(initialTo);
-  const [cc, setCc] = useState("");
-  const [bcc, setBcc] = useState("");
-  const [showCc, setShowCc] = useState(false);
-  const [showBcc, setShowBcc] = useState(false);
+  const [cc, setCc] = useState(initialCc);
+  const [bcc, setBcc] = useState(initialBcc);
+  const [showCc, setShowCc] = useState(Boolean(initialCc));
+  const [showBcc, setShowBcc] = useState(Boolean(initialBcc));
   const [subject, setSubject] = useState(initialSubject);
   const [attachments, setAttachments] = useState<OutgoingAttachment[]>([]);
   const [minimized, setMinimized] = useState(false);
@@ -124,6 +138,51 @@ export default function ComposeModal({
   const editorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const schedulePopoverRef = useRef<HTMLDivElement | null>(null);
+  const [activeDraftId] = useState<string>(
+    () => initialDraftId || `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  );
+  const lastSavedHashRef = useRef<string>(
+    initialDraftId
+      ? JSON.stringify({
+          to: initialTo.trim(),
+          cc: initialCc.trim(),
+          bcc: initialBcc.trim(),
+          subject: initialSubject.trim(),
+          body: initialBody.trim(),
+        })
+      : ""
+  );
+
+  const saveDraftIfChanged = React.useCallback(
+    (force = false) => {
+      const bodyText = editorRef.current?.innerText?.trim() || "";
+      const bodyHtml = editorRef.current?.innerHTML || "";
+      if (!to.trim() && !cc.trim() && !bcc.trim() && !subject.trim() && !bodyText) {
+        return;
+      }
+      const nextHash = JSON.stringify({
+        to: to.trim(),
+        cc: cc.trim(),
+        bcc: bcc.trim(),
+        subject: subject.trim(),
+        body: bodyText,
+      });
+      if (!force && nextHash === lastSavedHashRef.current) return;
+      lastSavedHashRef.current = nextHash;
+      void onSaveDraft({
+        id: activeDraftId,
+        from: from.trim(),
+        to: to.trim(),
+        cc: cc.trim(),
+        bcc: bcc.trim(),
+        subject: subject.trim() || "(No subject)",
+        body: bodyText,
+        html: bodyHtml,
+      });
+      setDraftSavedLabel("Draft saved");
+    },
+    [activeDraftId, from, to, cc, bcc, subject, onSaveDraft]
+  );
 
   const handleScheduleAt = async (targetDate: Date) => {
     if (!to.trim()) {
@@ -136,6 +195,7 @@ export default function ComposeModal({
     setSending(true);
     try {
       await onScheduleSend({
+        draftId: activeDraftId,
         to: to.trim(),
         cc: cc.trim(),
         subject: subject.trim() || "(No subject)",
@@ -204,18 +264,10 @@ export default function ComposeModal({
 
   useEffect(() => {
     const timer = setInterval(() => {
-      const bodyText = editorRef.current?.innerText?.trim() || "";
-      if (!to.trim() && !subject.trim() && !bodyText) return;
-      onSaveDraft({
-        from: from.trim(),
-        to: to.trim(),
-        subject: subject.trim() || "(No subject)",
-        body: bodyText,
-      });
-      setDraftSavedLabel("Draft saved");
-    }, 3500);
+      saveDraftIfChanged(false);
+    }, 2000);
     return () => clearInterval(timer);
-  }, [from, to, subject, onSaveDraft]);
+  }, [saveDraftIfChanged]);
 
   const attachFilesList = async (files: File[]) => {
     if (files.length === 0) return;
@@ -323,6 +375,7 @@ export default function ComposeModal({
       }
 
       await onSend({
+        draftId: activeDraftId,
         from: from.trim(),
         to: to.trim(),
         cc: cc.trim(),
@@ -375,10 +428,7 @@ export default function ComposeModal({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              const text = editorRef.current?.innerText || "";
-              if (to || subject || text.trim()) {
-                onSaveDraft({ from, to, subject, body: text });
-              }
+              saveDraftIfChanged(false);
               onClose();
             }}
             aria-label="Back to inbox"
@@ -423,10 +473,7 @@ export default function ComposeModal({
             <button
               type="button"
               onClick={() => {
-                const text = editorRef.current?.innerText || "";
-                if (to || subject || text.trim()) {
-                  onSaveDraft({ from, to, subject, body: text });
-                }
+                saveDraftIfChanged(false);
                 onClose();
               }}
               className="p-1.5 rounded hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
@@ -953,6 +1000,7 @@ export default function ComposeModal({
                               setSending(true);
                               try {
                                 await onScheduleSend({
+                                  draftId: activeDraftId,
                                   to: to.trim(),
                                   cc: cc.trim(),
                                   subject: subject.trim() || "(No subject)",
@@ -1135,7 +1183,12 @@ export default function ComposeModal({
             <Tooltip content="Discard draft" side="top">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => {
+                  if (onDiscardDraft) {
+                    void onDiscardDraft(activeDraftId);
+                  }
+                  onClose();
+                }}
                 className="shrink-0 p-2 rounded-full hover:bg-[#f2f3ef] text-[#4a007e] cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />

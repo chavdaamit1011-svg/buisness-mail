@@ -719,6 +719,7 @@ function recordIncomingMessage(
   const prevChat = st.chats.get(jid);
   const shouldIncrementUnread =
     incrementUnread && !msg.key?.fromMe && existingIdx === -1;
+  const sentFromAnotherDevice = Boolean(incrementUnread && msg.key?.fromMe);
   st.chats.set(jid, {
     jid,
     name:
@@ -728,7 +729,9 @@ function recordIncomingMessage(
         ? msg.pushName
         : prevChat?.name || jid.split("@")[0],
     avatarUrl: prevChat?.avatarUrl ?? st.profilePics?.get(jid) ?? null,
-    unreadCount: shouldIncrementUnread
+    unreadCount: sentFromAnotherDevice
+      ? 0
+      : shouldIncrementUnread
       ? (prevChat?.unreadCount || 0) + 1
       : prevChat?.unreadCount || 0,
     lastMessageText: parsed.text || (parsed.mediaType ? parsed.mediaType : prevChat?.lastMessageText || ""),
@@ -737,6 +740,31 @@ function recordIncomingMessage(
     isPinned: prevChat?.isPinned,
     isArchived: prevChat?.isArchived,
   });
+  if (sentFromAnotherDevice) {
+    clearChatUnread(st, jid);
+  }
+}
+
+function resolveMappedJids(st: WaClientState, jid: string): string[] {
+  const targets = new Set<string>([jid]);
+  if (jid.endsWith("@lid")) {
+    const pn = st.lidToPn.get(jid);
+    if (pn) targets.add(pn);
+  } else if (jid.endsWith("@s.whatsapp.net")) {
+    for (const [lid, pn] of st.lidToPn.entries()) {
+      if (pn === jid) targets.add(lid);
+    }
+  }
+  return Array.from(targets);
+}
+
+function clearChatUnread(st: WaClientState, jid: string) {
+  for (const targetJid of resolveMappedJids(st, jid)) {
+    const existing = st.chats.get(targetJid);
+    if (existing && existing.unreadCount !== 0) {
+      st.chats.set(targetJid, { ...existing, unreadCount: 0 });
+    }
+  }
 }
 
 export async function syncWhatsAppGroupParticipants(
@@ -1122,13 +1150,19 @@ export async function connectWhatsApp(
         jid: c.id,
         name: contactName || c.name || prev?.name || c.id.split("@")[0],
         avatarUrl: st.profilePics.get(c.id) ?? prev?.avatarUrl ?? null,
-        unreadCount: c.unreadCount || prev?.unreadCount || 0,
+        unreadCount:
+          typeof c.unreadCount === "number"
+            ? Math.max(0, c.unreadCount)
+            : prev?.unreadCount || 0,
         lastMessageText: prev?.lastMessageText || "",
         lastMessageAt: Math.max(prev?.lastMessageAt || 0, ts),
         isGroup: c.id.endsWith("@g.us"),
         isPinned: Boolean(c.pinned) || prev?.isPinned,
         isArchived: Boolean(c.archived) || prev?.isArchived,
       });
+      if (typeof c.unreadCount === "number" && c.unreadCount <= 0) {
+        clearChatUnread(st, c.id);
+      }
       void fetchAvatar(c.id);
     }
     for (const m of messages) {
@@ -1147,31 +1181,44 @@ export async function connectWhatsApp(
         jid: c.id,
         name: contactName || c.name || prev?.name || c.id.split("@")[0],
         avatarUrl: st.profilePics.get(c.id) ?? prev?.avatarUrl ?? null,
-        unreadCount: c.unreadCount ?? prev?.unreadCount ?? 0,
+        unreadCount:
+          typeof c.unreadCount === "number"
+            ? Math.max(0, c.unreadCount)
+            : prev?.unreadCount ?? 0,
         lastMessageText: prev?.lastMessageText || "",
         lastMessageAt: Math.max(prev?.lastMessageAt || 0, ts),
         isGroup: c.id.endsWith("@g.us"),
         isPinned: c.pinned !== undefined ? Boolean(c.pinned) : prev?.isPinned,
         isArchived: c.archived !== undefined ? Boolean(c.archived) : prev?.isArchived,
       });
+      if (typeof c.unreadCount === "number" && c.unreadCount <= 0) {
+        clearChatUnread(st, c.id);
+      }
       void fetchAvatar(c.id);
     }
+    scheduleSaveStore(userEmail, st);
   });
 
   sock.ev.on("chats.update", (updates) => {
     for (const c of updates) {
       if (!c.id || !isAllowedChatJid(c.id)) continue;
-      const prev = st.chats.get(c.id);
-      if (!prev) continue;
-      st.chats.set(c.id, {
-        ...prev,
-        unreadCount:
-          typeof c.unreadCount === "number" ? c.unreadCount : prev.unreadCount,
-        isPinned:
-          c.pinned !== undefined ? Boolean(c.pinned) : prev.isPinned,
-        isArchived:
-          c.archived !== undefined ? Boolean(c.archived) : prev.isArchived,
-      });
+      const candidateJids = resolveMappedJids(st, c.id);
+      for (const targetJid of candidateJids) {
+        const prev = st.chats.get(targetJid);
+        if (!prev) continue;
+        const nextUnread =
+          typeof c.unreadCount === "number"
+            ? Math.max(0, c.unreadCount)
+            : prev.unreadCount;
+        st.chats.set(targetJid, {
+          ...prev,
+          unreadCount: nextUnread,
+          isPinned:
+            c.pinned !== undefined ? Boolean(c.pinned) : prev.isPinned,
+          isArchived:
+            c.archived !== undefined ? Boolean(c.archived) : prev.isArchived,
+        });
+      }
     }
     scheduleSaveStore(userEmail, st);
   });
@@ -1214,16 +1261,26 @@ export async function connectWhatsApp(
   };
 
   sock.ev.on("messages.update", (updates) => {
+    let touchedUnread = false;
     for (const u of updates) {
       const jid = u.key?.remoteJid;
       const id = u.key?.id;
       const nextStatus = u.update?.status;
       if (!jid || !id || typeof nextStatus !== "number") continue;
       updateMessageStatus(jid, id, nextStatus);
+      // When an incoming message is marked READ/PLAYED on another device (e.g. phone), clear unread
+      if (!u.key?.fromMe && nextStatus >= 4) {
+        clearChatUnread(st, jid);
+        touchedUnread = true;
+      }
+    }
+    if (touchedUnread) {
+      scheduleSaveStore(userEmail, st);
     }
   });
 
   sock.ev.on("message-receipt.update", (receipts) => {
+    let touchedUnread = false;
     for (const item of receipts) {
       const jid = item.key?.remoteJid;
       const id = item.key?.id;
@@ -1239,6 +1296,14 @@ export async function connectWhatsApp(
       if (nextStatus > 0) {
         updateMessageStatus(jid, id, nextStatus);
       }
+      // read-self receipt: user read this incoming message on their phone/primary device
+      if (!item.key?.fromMe && (receipt.readTimestamp || receipt.playedTimestamp)) {
+        clearChatUnread(st, jid);
+        touchedUnread = true;
+      }
+    }
+    if (touchedUnread) {
+      scheduleSaveStore(userEmail, st);
     }
   });
 

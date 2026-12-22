@@ -8,7 +8,6 @@ import {
   Minus,
   Maximize2,
   Minimize2,
-  Send,
   Paperclip,
   Trash2,
   Lock,
@@ -17,7 +16,9 @@ import {
   Underline,
   List,
   ChevronDown,
-  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
   FileSignature,
   FileText,
   ShieldCheck,
@@ -108,17 +109,78 @@ export default function ComposeModal({
   const [mailMergeList, setMailMergeList] = useState("");
   const [draftSavedLabel, setDraftSavedLabel] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [scheduleStep, setScheduleStep] = useState<"presets" | "custom">("presets");
+  const [calMonth, setCalMonth] = useState(() => {
+    const d = new Date();
+    return { year: d.getFullYear(), month: d.getMonth() };
+  });
   const [customDate, setCustomDate] = useState(() => {
-    const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   });
-  const [customTime, setCustomTime] = useState("09:00");
+  const [customTime, setCustomTime] = useState("11:17");
   const [scheduleOpenedAt, setScheduleOpenedAt] = useState(() => Date.now());
   const [error, setError] = useState("");
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const schedulePopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const handleScheduleAt = async (targetDate: Date) => {
+    if (!to.trim()) {
+      setError("Recipient email is required.");
+      setScheduleMenuOpen(false);
+      return;
+    }
+    if (!onScheduleSend) return;
+    setScheduleMenuOpen(false);
+    setSending(true);
+    try {
+      await onScheduleSend({
+        to: to.trim(),
+        cc: cc.trim(),
+        subject: subject.trim() || "(No subject)",
+        body: editorRef.current?.innerText || "",
+        html: editorRef.current?.innerHTML || "",
+        attachments,
+        scheduledAt: targetDate.toISOString(),
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to schedule.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const schedulePresets = React.useMemo(() => {
+    const base = new Date(scheduleOpenedAt);
+    const tomorrowMorning = new Date(base);
+    tomorrowMorning.setDate(tomorrowMorning.getDate() + 1);
+    tomorrowMorning.setHours(8, 0, 0, 0);
+
+    const afternoon = new Date(base);
+    afternoon.setHours(13, 0, 0, 0);
+    const isPastAfternoon = afternoon.getTime() <= scheduleOpenedAt;
+    if (isPastAfternoon) {
+      afternoon.setDate(afternoon.getDate() + 1);
+    }
+
+    const mondayMorning = new Date(base);
+    const day = mondayMorning.getDay();
+    const daysUntilMon = day === 0 ? 1 : 8 - day;
+    mondayMorning.setDate(mondayMorning.getDate() + daysUntilMon);
+    mondayMorning.setHours(8, 0, 0, 0);
+
+    return [
+      { label: "Tomorrow morning", date: tomorrowMorning },
+      {
+        label: isPastAfternoon ? "Tomorrow afternoon" : "This afternoon",
+        date: afternoon,
+      },
+      { label: "Monday morning", date: mondayMorning },
+    ];
+  }, [scheduleOpenedAt]);
 
   useEffect(() => {
     if (!scheduleMenuOpen) return;
@@ -599,11 +661,10 @@ export default function ComposeModal({
                   {...hoverScaleProps}
                   type="submit"
                   disabled={sending}
-                  className={`inline-flex items-center gap-1.5 pl-4 py-2 bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    onScheduleSend ? "pr-3 rounded-l-full" : "pr-4 rounded-full"
+                  className={`inline-flex items-center justify-center pl-5 py-2 bg-[#0b57d0] hover:bg-[#0842a0] disabled:opacity-50 text-white text-[14px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    onScheduleSend ? "pr-4 rounded-l-full" : "pr-5 rounded-full"
                   }`}
                 >
-                  <Send className="w-3.5 h-3.5 shrink-0" />
                   <span>{sending ? "Sending..." : "Send"}</span>
                 </motion.button>
                 {onScheduleSend && (
@@ -611,89 +672,281 @@ export default function ComposeModal({
                     type="button"
                     disabled={sending}
                     onClick={() => {
-                      if (!scheduleMenuOpen) {
-                        setScheduleOpenedAt(Date.now());
-                      }
-                      setScheduleMenuOpen((v) => !v);
+                      const now = Date.now();
+                      const d = new Date(now);
+                      const inOneHour = new Date(now + 60 * 60 * 1000);
+                      setScheduleOpenedAt(now);
+                      setScheduleStep("presets");
+                      setCalMonth({ year: d.getFullYear(), month: d.getMonth() });
+                      setCustomDate(
+                        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+                      );
+                      setCustomTime(
+                        `${String(inOneHour.getHours()).padStart(2, "0")}:${String(inOneHour.getMinutes()).padStart(2, "0")}`
+                      );
+                      setScheduleMenuOpen(true);
                     }}
-                    title="Schedule send"
+                    title="More send options"
                     aria-label="Schedule send options"
                     aria-expanded={scheduleMenuOpen}
-                    className="inline-flex items-center justify-center pl-2 pr-3 py-2 rounded-r-full bg-[#2a7de1] hover:bg-[#1e64c2] border-l border-white/25 disabled:opacity-50 text-white cursor-pointer transition-colors"
+                    className="inline-flex items-center justify-center pl-2.5 pr-3 py-2 rounded-r-full bg-[#0b57d0] hover:bg-[#0842a0] border-l border-white/25 disabled:opacity-50 text-white cursor-pointer transition-colors"
                   >
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
-                        scheduleMenuOpen ? "rotate-180" : ""
-                      }`}
-                    />
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                   </button>
                 )}
 
                 {scheduleMenuOpen && onScheduleSend && (
-                  <div className="absolute left-0 bottom-12 z-50 w-72 sm:w-80 max-w-[calc(100vw-2rem)] bg-white rounded-2xl shadow-2xl border border-[#e5e7e2] overflow-hidden text-xs text-[#181c1a]">
-                    <div className="px-3.5 py-2.5 flex items-center justify-between bg-[#f8fafd] border-b border-[#eef0eb]">
-                      <div className="flex items-center gap-2 font-semibold text-[#1f1f1f]">
-                        <CalendarClock className="w-4 h-4 text-[#2a7de1]" />
-                        <span>Schedule send</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setScheduleMenuOpen(false)}
-                        className="p-1 rounded-full hover:bg-[#e8eaed] text-[#5f6368] cursor-pointer transition-colors"
-                        aria-label="Close schedule menu"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="p-1.5 space-y-0.5">
-                      {[
-                        {
-                          label: "In 1 hour",
-                          getDate: () => new Date(scheduleOpenedAt + 60 * 60 * 1000),
-                        },
-                        {
-                          label: "Tomorrow morning",
-                          getDate: () => {
-                            const d = new Date(scheduleOpenedAt);
-                            d.setDate(d.getDate() + 1);
-                            d.setHours(9, 0, 0, 0);
-                            return d;
-                          },
-                        },
-                        {
-                          label: "Tomorrow afternoon",
-                          getDate: () => {
-                            const d = new Date(scheduleOpenedAt);
-                            d.setDate(d.getDate() + 1);
-                            d.setHours(14, 0, 0, 0);
-                            return d;
-                          },
-                        },
-                        {
-                          label: "Monday morning",
-                          getDate: () => {
-                            const d = new Date(scheduleOpenedAt);
-                            const day = d.getDay();
-                            const daysUntilMon = day === 0 ? 1 : 8 - day;
-                            d.setDate(d.getDate() + daysUntilMon);
-                            d.setHours(9, 0, 0, 0);
-                            return d;
-                          },
-                        },
-                      ].map((preset) => {
-                        const targetDate = preset.getDate();
-                        const timeLabel = targetDate.toLocaleTimeString([], {
-                          hour: "numeric",
-                          minute: "2-digit",
-                        });
-                        return (
+                  <div
+                    className="fixed inset-0 z-[100] bg-black/35 flex items-center justify-center p-4"
+                    onMouseDown={(e) => {
+                      if (e.target === e.currentTarget) setScheduleMenuOpen(false);
+                    }}
+                  >
+                    {scheduleStep === "presets" ? (
+                      <div className="w-[330px] max-w-full bg-white rounded-[28px] shadow-2xl overflow-hidden text-[#1f1f1f]">
+                        <div className="px-6 pt-5 pb-3 flex items-start justify-between">
+                          <div>
+                            <h3 className="text-[22px] font-normal leading-tight text-[#1f1f1f]">
+                              Schedule send
+                            </h3>
+                            <p className="text-xs text-[#444746] mt-1">
+                              {Intl.DateTimeFormat(undefined, { timeZoneName: "long" })
+                                .formatToParts(new Date(scheduleOpenedAt))
+                                .find((p) => p.type === "timeZoneName")?.value || "Local Time"}
+                            </p>
+                          </div>
                           <button
-                            key={preset.label}
                             type="button"
+                            onClick={() => setScheduleMenuOpen(false)}
+                            className="p-1.5 -mr-1.5 -mt-1 rounded-full hover:bg-[#f2f2f2] text-[#444746] cursor-pointer transition-colors"
+                            aria-label="Close schedule send"
+                          >
+                            <X className="w-5 h-5" />
+                          </button>
+                        </div>
+
+                        <div className="py-1">
+                          {schedulePresets.map((preset) => {
+                            const formatted = `${preset.date.toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                            })}, ${preset.date.toLocaleTimeString("en-US", {
+                              hour: "numeric",
+                              minute: "2-digit",
+                            })}`;
+                            return (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => handleScheduleAt(preset.date)}
+                                className="w-full px-6 py-3 hover:bg-[#f2f2f2] flex items-center justify-between text-left text-sm cursor-pointer transition-colors"
+                              >
+                                <span className="text-[#1f1f1f]">{preset.label}</span>
+                                <span className="text-[#5f6368] text-[13px]">{formatted}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="border-t border-[#e0e2e0]">
+                          <button
+                            type="button"
+                            onClick={() => setScheduleStep("custom")}
+                            className="w-full px-6 py-3.5 hover:bg-[#f2f2f2] flex items-center gap-3.5 text-left text-sm text-[#1f1f1f] cursor-pointer transition-colors"
+                          >
+                            <Calendar className="w-4 h-4 text-[#444746]" />
+                            <span>Pick date &amp; time</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="w-[460px] max-w-full bg-white rounded-[28px] shadow-2xl p-6 text-[#1f1f1f]">
+                        <h3 className="text-[22px] font-normal leading-tight text-[#1f1f1f] mb-5">
+                          Pick date &amp; time
+                        </h3>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 items-start">
+                          {/* Left: Calendar */}
+                          <div>
+                            <div className="flex items-center justify-between mb-3 px-1">
+                              <span className="text-sm font-medium text-[#1f1f1f]">
+                                {new Date(calMonth.year, calMonth.month, 1).toLocaleDateString(
+                                  "en-US",
+                                  { month: "long", year: "numeric" }
+                                )}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCalMonth((prev) =>
+                                      prev.month === 0
+                                        ? { year: prev.year - 1, month: 11 }
+                                        : { year: prev.year, month: prev.month - 1 }
+                                    )
+                                  }
+                                  className="p-1.5 rounded-full hover:bg-[#f2f2f2] text-[#444746] cursor-pointer"
+                                  aria-label="Previous month"
+                                >
+                                  <ChevronLeft className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCalMonth((prev) =>
+                                      prev.month === 11
+                                        ? { year: prev.year + 1, month: 0 }
+                                        : { year: prev.year, month: prev.month + 1 }
+                                    )
+                                  }
+                                  className="p-1.5 rounded-full hover:bg-[#f2f2f2] text-[#444746] cursor-pointer"
+                                  aria-label="Next month"
+                                >
+                                  <ChevronRight className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-7 text-center text-[11px] font-medium text-[#444746] mb-1">
+                              {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+                                <div key={`${d}-${i}`} className="py-1">
+                                  {d}
+                                </div>
+                              ))}
+                            </div>
+
+                            <div className="grid grid-cols-7 gap-y-0.5 text-center text-xs">
+                              {(() => {
+                                const firstDay = new Date(calMonth.year, calMonth.month, 1).getDay();
+                                const daysInMonth = new Date(
+                                  calMonth.year,
+                                  calMonth.month + 1,
+                                  0
+                                ).getDate();
+                                const prevMonthDays = new Date(
+                                  calMonth.year,
+                                  calMonth.month,
+                                  0
+                                ).getDate();
+                                const todayStart = new Date(scheduleOpenedAt);
+                                todayStart.setHours(0, 0, 0, 0);
+
+                                const cells: {
+                                  date: Date;
+                                  inMonth: boolean;
+                                }[] = [];
+
+                                for (let i = firstDay - 1; i >= 0; i--) {
+                                  cells.push({
+                                    date: new Date(
+                                      calMonth.year,
+                                      calMonth.month - 1,
+                                      prevMonthDays - i
+                                    ),
+                                    inMonth: false,
+                                  });
+                                }
+                                for (let d = 1; d <= daysInMonth; d++) {
+                                  cells.push({
+                                    date: new Date(calMonth.year, calMonth.month, d),
+                                    inMonth: true,
+                                  });
+                                }
+                                while (cells.length < 42) {
+                                  const nextDay = cells.length - (firstDay + daysInMonth) + 1;
+                                  cells.push({
+                                    date: new Date(calMonth.year, calMonth.month + 1, nextDay),
+                                    inMonth: false,
+                                  });
+                                }
+
+                                return cells.map((cell, idx) => {
+                                  const iso = `${cell.date.getFullYear()}-${String(
+                                    cell.date.getMonth() + 1
+                                  ).padStart(2, "0")}-${String(cell.date.getDate()).padStart(
+                                    2,
+                                    "0"
+                                  )}`;
+                                  const isSelected = iso === customDate;
+                                  const isPast = cell.date.getTime() < todayStart.getTime();
+                                  return (
+                                    <button
+                                      key={idx}
+                                      type="button"
+                                      disabled={isPast}
+                                      onClick={() => {
+                                        setCustomDate(iso);
+                                        if (!cell.inMonth) {
+                                          setCalMonth({
+                                            year: cell.date.getFullYear(),
+                                            month: cell.date.getMonth(),
+                                          });
+                                        }
+                                      }}
+                                      className={`w-7 h-7 mx-auto rounded-full flex items-center justify-center transition-colors ${
+                                        isSelected
+                                          ? "bg-[#0b57d0] text-white font-medium"
+                                          : isPast
+                                          ? "text-[#c4c7c5] cursor-not-allowed"
+                                          : cell.inMonth
+                                          ? "text-[#1f1f1f] hover:bg-[#e8f0fe] cursor-pointer"
+                                          : "text-[#747775] hover:bg-[#f2f2f2] cursor-pointer"
+                                      }`}
+                                    >
+                                      {cell.date.getDate()}
+                                    </button>
+                                  );
+                                });
+                              })()}
+                            </div>
+                          </div>
+
+                          {/* Right: Date & Time display/inputs */}
+                          <div className="space-y-4 pt-1">
+                            <div className="border border-[#747775] rounded-lg px-3.5 py-3 text-sm text-[#1f1f1f] bg-white">
+                              {customDate
+                                ? new Date(`${customDate}T00:00:00`).toLocaleDateString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    year: "numeric",
+                                  })
+                                : "Select date"}
+                            </div>
+
+                            <div className="border border-[#747775] focus-within:border-[#0b57d0] focus-within:ring-1 focus-within:ring-[#0b57d0] rounded-lg px-3.5 py-2.5 bg-white">
+                              <input
+                                type="time"
+                                value={customTime}
+                                onChange={(e) => setCustomTime(e.target.value)}
+                                className="w-full text-sm text-[#1f1f1f] bg-transparent focus:outline-none cursor-pointer"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 mt-6">
+                          <button
+                            type="button"
+                            onClick={() => setScheduleStep("presets")}
+                            className="px-4 py-2 rounded-full text-sm font-medium text-[#0b57d0] hover:bg-[#0b57d0]/10 cursor-pointer transition-colors"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!customDate || !customTime}
                             onClick={async () => {
                               if (!to.trim()) {
                                 setError("Recipient email is required.");
                                 setScheduleMenuOpen(false);
+                                return;
+                              }
+                              const chosen = new Date(`${customDate}T${customTime}`);
+                              if (
+                                Number.isNaN(chosen.getTime()) ||
+                                chosen.getTime() <= Date.now()
+                              ) {
+                                setError("Please choose a future date and time.");
                                 return;
                               }
                               setScheduleMenuOpen(false);
@@ -706,96 +959,24 @@ export default function ComposeModal({
                                   body: editorRef.current?.innerText || "",
                                   html: editorRef.current?.innerHTML || "",
                                   attachments,
-                                  scheduledAt: targetDate.toISOString(),
+                                  scheduledAt: chosen.toISOString(),
                                 });
                                 onClose();
                               } catch (err) {
                                 setError(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "Failed to schedule."
+                                  err instanceof Error ? err.message : "Failed to schedule."
                                 );
                               } finally {
                                 setSending(false);
                               }
                             }}
-                            className="w-full px-3 py-2 rounded-xl hover:bg-[#f2f5fa] flex items-center justify-between text-left cursor-pointer transition-colors"
+                            className="px-6 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] disabled:opacity-40 text-white text-sm font-medium cursor-pointer transition-colors shadow-sm"
                           >
-                            <span className="font-medium text-[#1f1f1f]">
-                              {preset.label}
-                            </span>
-                            <span className="text-[11px] text-[#5f6368]">
-                              {timeLabel}
-                            </span>
+                            Schedule send
                           </button>
-                        );
-                      })}
-                    </div>
-                    <div className="p-3 border-t border-[#eef0eb] bg-[#fafbfa] space-y-2.5">
-                      <p className="text-[11px] font-medium text-[#5a655e]">
-                        Pick date &amp; time
-                      </p>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="date"
-                          value={customDate}
-                          min={new Date(scheduleOpenedAt).toISOString().split("T")[0]}
-                          onChange={(e) => setCustomDate(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#dadce0] bg-white text-[11px] text-[#1f1f1f] focus:outline-none focus:border-[#2a7de1]"
-                        />
-                        <input
-                          type="time"
-                          value={customTime}
-                          onChange={(e) => setCustomTime(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#dadce0] bg-white text-[11px] text-[#1f1f1f] focus:outline-none focus:border-[#2a7de1]"
-                        />
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={!customDate || !customTime}
-                        onClick={async () => {
-                          if (!to.trim()) {
-                            setError("Recipient email is required.");
-                            setScheduleMenuOpen(false);
-                            return;
-                          }
-                          if (!customDate || !customTime) {
-                            setError("Please select both date and time.");
-                            return;
-                          }
-                          const chosen = new Date(`${customDate}T${customTime}`);
-                          if (Number.isNaN(chosen.getTime()) || chosen.getTime() <= Date.now()) {
-                            setError("Please choose a future date and time.");
-                            return;
-                          }
-                          setScheduleMenuOpen(false);
-                          setSending(true);
-                          try {
-                            await onScheduleSend({
-                              to: to.trim(),
-                              cc: cc.trim(),
-                              subject: subject.trim() || "(No subject)",
-                              body: editorRef.current?.innerText || "",
-                              html: editorRef.current?.innerHTML || "",
-                              attachments,
-                              scheduledAt: chosen.toISOString(),
-                            });
-                            onClose();
-                          } catch (err) {
-                            setError(
-                              err instanceof Error
-                                ? err.message
-                                : "Failed to schedule."
-                            );
-                          } finally {
-                            setSending(false);
-                          }
-                        }}
-                        className="w-full py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-40 text-white text-xs font-medium cursor-pointer transition-colors shadow-sm"
-                      >
-                        Schedule send
-                      </button>
-                    </div>
+                    )}
                   </div>
                 )}
               </div>

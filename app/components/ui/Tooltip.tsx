@@ -28,7 +28,14 @@ export default function Tooltip({
 
   useEffect(() => {
     const id = setTimeout(() => setMounted(true), 0);
-    return () => clearTimeout(id);
+    const closeTooltip = () => setOpen(false);
+    window.addEventListener("blur", closeTooltip);
+    document.addEventListener("visibilitychange", closeTooltip);
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener("blur", closeTooltip);
+      document.removeEventListener("visibilitychange", closeTooltip);
+    };
   }, []);
   const [pos, setPos] = useState<{
     top: number;
@@ -133,8 +140,14 @@ export default function Tooltip({
         }}
         onMouseLeave={() => setOpen(false)}
         onPointerDown={() => setOpen(false)}
-        onFocus={() => {
-          if (typeof window !== "undefined" && window.innerWidth >= 768) {
+        onFocus={(e) => {
+          if (
+            typeof window !== "undefined" &&
+            window.innerWidth >= 768 &&
+            document.hasFocus() &&
+            e.target instanceof HTMLElement &&
+            e.target.matches(":focus-visible")
+          ) {
             setOpen(true);
           }
         }}

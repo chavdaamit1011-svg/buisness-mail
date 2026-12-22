@@ -1064,22 +1064,24 @@ export default function MailWorkspace({
       if (groups.size === 0) return;
 
       try {
-        for (const group of groups.values()) {
-          const res = await fetch("/api/mail/action", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              folder: group.folder,
-              uids: group.uids,
-              action,
-              accountEmail: group.accountEmail,
-            }),
-          });
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            showToast(err.error || `Failed to ${action} on mail server`);
-          }
-        }
+        await Promise.all(
+          Array.from(groups.values()).map(async (group) => {
+            const res = await fetch("/api/mail/action", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                folder: group.folder,
+                uids: group.uids,
+                action,
+                accountEmail: group.accountEmail,
+              }),
+            });
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              showToast(err.error || `Failed to ${action} on mail server`);
+            }
+          })
+        );
       } catch {
         showToast(`Network error while syncing ${action}`);
       }
@@ -1918,9 +1920,25 @@ export default function MailWorkspace({
   };
 
   const handleMarkRead = (ids: string[], read: boolean) => {
-    const delta = emails.filter(
-      (m) => ids.includes(m.id) && m.isRead !== read
-    ).length;
+    const idSet = new Set(ids);
+    const selectedThreads = new Set(
+      emails
+        .filter((m) => idSet.has(m.id))
+        .map((m) => `${m.folder}::${normalizeThreadSubject(m.subject)}`)
+    );
+    const expandedIds = emails
+      .filter(
+        (m) =>
+          idSet.has(m.id) ||
+          selectedThreads.has(`${m.folder}::${normalizeThreadSubject(m.subject)}`)
+      )
+      .map((m) => m.id);
+    const expandedSet = new Set(expandedIds);
+
+    const changedTargets = emails.filter(
+      (m) => expandedSet.has(m.id) && m.isRead !== read
+    );
+    const delta = changedTargets.length;
     if (delta > 0) {
       setServerUnreadCounts((prev) => {
         const next = { ...prev };
@@ -1934,13 +1952,19 @@ export default function MailWorkspace({
       });
     }
     setEmails((prev) =>
-      prev.map((m) => (ids.includes(m.id) ? { ...m, isRead: read } : m))
+      prev.map((m) => (expandedSet.has(m.id) ? { ...m, isRead: read } : m))
     );
-    if (!read && activeEmailId && ids.includes(activeEmailId) && !splitPane) {
+    setSelectedIds((prev) => prev.filter((id) => !idSet.has(id)));
+    if (!read && activeEmailId && expandedSet.has(activeEmailId) && !splitPane) {
       setActiveEmailId(null);
     }
-    void runImapAction(activeFolder, ids, read ? "read" : "unread");
-    showToast(`Marked as ${read ? "read" : "unread"}`);
+    const imapIds = changedTargets.map((m) => m.id);
+    if (imapIds.length > 0) {
+      void runImapAction(activeFolder, imapIds, read ? "read" : "unread");
+    }
+    showToast(
+      `Marked ${expandedIds.length} conversation${expandedIds.length === 1 ? "" : "s"} as ${read ? "read" : "unread"}`
+    );
   };
 
   const handleAddSafeSender = async (senderEmail: string) => {

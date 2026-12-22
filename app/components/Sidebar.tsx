@@ -577,6 +577,29 @@ export default function Sidebar({
                   <Plus className="w-[18px] h-[18px]" />
                 </button>
               </Tooltip>
+              {orderedLabels.map(({ label: lbl }) => {
+                const isSelected = activeLabel === lbl.id;
+                return (
+                  <Tooltip key={lbl.id} content={lbl.name} side="right" className="w-full justify-center">
+                    <button
+                      type="button"
+                      onClick={() => onSelectLabel(lbl.id)}
+                      aria-label={lbl.name}
+                      className={`flex items-center justify-center w-10 h-10 rounded-full cursor-pointer transition-colors ${
+                        isSelected
+                          ? hasWallpaper && lightText
+                            ? "bg-white/25"
+                            : "bg-[#4a007e]/12"
+                          : hasWallpaper && lightText
+                          ? "hover:bg-white/15"
+                          : "hover:bg-[#f2f3ef]"
+                      }`}
+                    >
+                      <Tag className="w-4 h-4 shrink-0" style={{ color: lbl.color }} />
+                    </button>
+                  </Tooltip>
+                );
+              })}
             </div>
           )}
 

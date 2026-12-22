@@ -188,32 +188,29 @@ function mapImapMessages(
   });
 }
 
-function toMailUrlToken(id: string): string {
-  try {
-    const bytes = new TextEncoder().encode(id);
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 1) {
-      bin += String.fromCharCode(bytes[i]);
-    }
-    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  } catch {
-    return encodeURIComponent(id);
+const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+function toBase62(num: number, len: number): string {
+  let n = num >>> 0;
+  let out = "";
+  for (let i = 0; i < len; i += 1) {
+    out = BASE62[n % 62] + out;
+    n = Math.floor(n / 62);
   }
+  return out;
 }
 
-function fromMailUrlToken(token: string): string {
-  try {
-    const normalized = token.replace(/-/g, "+").replace(/_/g, "/");
-    const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - (normalized.length % 4));
-    const bin = atob(normalized + pad);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) {
-      bytes[i] = bin.charCodeAt(i);
-    }
-    return new TextDecoder().decode(bytes);
-  } catch {
-    return decodeURIComponent(token);
+function toMailUrlToken(id: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  let h3 = 0x243f6a88;
+  for (let i = 0; i < id.length; i += 1) {
+    const ch = id.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+    h3 = Math.imul(h3 ^ (ch * 31 + i), 0xc2b2ae35);
   }
+  return `${toBase62(h1, 6)}${toBase62(h2, 5)}${toBase62(h3, 5)}`;
 }
 
 const VALID_FOLDERS: FolderId[] = [
@@ -292,11 +289,13 @@ export default function MailWorkspace({
   const [onlyAttachments, setOnlyAttachments] = useState(false);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const routeMessageId =
-    typeof params?.messageId === "string" && params.messageId
-      ? fromMailUrlToken(params.messageId)
-      : null;
   const [localActiveEmailId, setLocalActiveEmailId] = useState<string | null>(null);
+  const routeMessageId = useMemo(() => {
+    const token = typeof params?.messageId === "string" ? params.messageId : "";
+    if (!token) return null;
+    const direct = emails.find((m) => toMailUrlToken(m.id) === token || m.id === token);
+    return direct ? direct.id : null;
+  }, [params?.messageId, emails]);
   const activeEmailId = routeMessageId ?? localActiveEmailId;
   const setActiveEmailId = setLocalActiveEmailId;
   const [splitPane, setSplitPane] = useState(false);

@@ -103,7 +103,7 @@ function classifyEmailCategory(m: {
 
   // 2. Updates: OTPs, security alerts, invoices, receipts, shipping, bank alerts, bounces
   const updatesSenders =
-    /(mailer-daemon|postmaster|security@|verify@|otp@|billing@|invoice@|receipts@|alerts@|notifications@|updates@|no-reply@|noreply@|donotreply@|hdfc|icici|sbi|axis|kotak|razorpay|stripe|paypal|paytm|phonepe|irctc|aws\.amazon|accounts\.google|accountprotection\.microsoft|vercel|cloudflare|uber|ola)/i;
+    /(mailer-daemon|postmaster|security@|verify@|otp@|billing@|invoice@|receipts@|alerts@|notifications@|updates@|hdfc|icici|sbi|axis|kotak|razorpay|stripe|paypal|paytm|phonepe|irctc|aws\.amazon|accounts\.google|accountprotection\.microsoft|vercel|cloudflare|uber|ola)/i;
   const updatesKeywords =
     /(\botp\b|one-time password|verification code|verify your|security alert|new sign-in|login alert|password reset|reset your password|invoice|receipt|payment received|debited|credited|transaction alert|bank statement|order confirmed|has shipped|out for delivery|delivered|tracking number|flight|booking confirmed|delivery status notification|undelivered mail|mail delivery subsystem)/i;
   if (updatesSenders.test(sender) || updatesKeywords.test(content)) {
@@ -112,7 +112,7 @@ function classifyEmailCategory(m: {
 
   // 3. Promotions: Deals, marketing, newsletters, coupons, shopping offers
   const promoSenders =
-    /(newsletter|marketing@|promo@|promotions@|offers@|deals@|sales@|campaigns@|digest@|store@|shop@|news@|hello@|info@|zomato|swiggy|amazon\.|flipkart|myntra|nykaa|ajio|meesho|makemytrip|goibibo|bookmyshow|substack|mailchimp|sendgrid|hubspot|coursera|udemy|epicgames|ollama|jitter|ngrok|canva|figma|notion)/i;
+    /(newsletter|marketing@|promo@|promotions@|offers@|deals@|sales@|campaigns@|digest@|store@|shop@|zomato|swiggy|amazon\.|flipkart|myntra|nykaa|ajio|meesho|makemytrip|goibibo|bookmyshow|substack|mailchimp|sendgrid|hubspot|coursera|udemy|epicgames|ollama|jitter|ngrok|canva|figma|notion)/i;
   const promoKeywords =
     /(%\s*off|flat\s+\d+|discount|coupon|promo code|limited time|special offer|exclusive deal|flash sale|mega sale|shop now|buy now|order now|cashback|gift card|free trial|upgrade today|webinar|unsubscribe|opt out|manage preferences|view in browser|now available|half price|save big|gift a |registration is open|holiday present)/i;
   if (
@@ -597,7 +597,9 @@ export default function MailWorkspace({
             ? "inbox"
             : folder;
         const activePage = pageOverride ?? currentPageRef.current ?? 1;
-        const activeLimit = preferencesRef.current.pageSize || 50;
+        const pageSize = preferencesRef.current.pageSize || 50;
+        const activeLimit =
+          imapFolderToFetch === "inbox" ? Math.max(pageSize * 3, 150) : pageSize;
 
         const [
           settingsRes,
@@ -1077,8 +1079,11 @@ export default function MailWorkspace({
     setActiveLabel(null);
     setActiveEmailId(null);
     setSelectedIds([]);
+    setCurrentPage(1);
+    currentPageRef.current = 1;
+    setLoggedInEmail(targetEmail);
     setLoadedFolders({});
-    await loadHealthAndInbox(activeFolder, false, currentPageRef.current);
+    await loadHealthAndInbox(activeFolder, false, 1);
     showToast(`Switched to ${targetEmail}`);
   };
 

@@ -16,6 +16,7 @@ import {
   hasSavedWhatsAppSession,
   listWhatsAppProfiles,
   markWhatsAppChatRead,
+  syncWhatsAppReadState,
   sendWhatsAppMedia,
   sendWhatsAppReaction,
   sendWhatsAppText,
@@ -154,6 +155,16 @@ export async function POST(req: NextRequest) {
         }
         await new Promise((r) => setTimeout(r, 250));
       }
+      return NextResponse.json({
+        ok: true,
+        profileId,
+        profiles: listWhatsAppProfiles(session.email, waUserKey),
+        ...getWhatsAppState(waUserKey),
+      });
+    }
+
+    if (action === "sync_read") {
+      await syncWhatsAppReadState(waUserKey);
       return NextResponse.json({
         ok: true,
         profileId,

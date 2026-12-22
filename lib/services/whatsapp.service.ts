@@ -767,6 +767,38 @@ function clearChatUnread(st: WaClientState, jid: string) {
   }
 }
 
+const lastAppStateSyncMap = new Map<string, number>();
+
+function reconcileReadFromLastMessages(st: WaClientState): boolean {
+  let changed = false;
+  for (const [chatJid, chat] of st.chats.entries()) {
+    if (!chat.unreadCount || chat.unreadCount <= 0) continue;
+    const msgs = st.messages.get(chatJid);
+    if (msgs && msgs.length > 0 && msgs[msgs.length - 1].fromMe) {
+      clearChatUnread(st, chatJid);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function maybeBackgroundSyncReadState(userEmail: string, st: WaClientState) {
+  if (st.status !== "connected" || !st.socket) return;
+  const key = userEmail.toLowerCase();
+  const now = Date.now();
+  const last = lastAppStateSyncMap.get(key) || 0;
+  if (now - last < 25_000) return;
+  lastAppStateSyncMap.set(key, now);
+  void st.socket
+    .resyncAppState(["regular_low", "regular_high"], false)
+    .then(() => {
+      if (reconcileReadFromLastMessages(st)) {
+        scheduleSaveStore(userEmail, st);
+      }
+    })
+    .catch(() => null);
+}
+
 export async function syncWhatsAppGroupParticipants(
   userEmail: string,
   jid?: string | null
@@ -1020,7 +1052,16 @@ export async function connectWhatsApp(
       const rawId = sock.user?.id || "";
       st.phoneNumber = rawId.split(":")[0] || null;
       st.pushName = sock.user?.name || null;
+      reconcileReadFromLastMessages(st);
       saveStoreNow(userEmail, st);
+      lastAppStateSyncMap.set(userEmail.toLowerCase(), Date.now());
+      void sock
+        .resyncAppState(["regular", "regular_low", "regular_high"], false)
+        .then(() => {
+          reconcileReadFromLastMessages(st);
+          scheduleSaveStore(userEmail, st);
+        })
+        .catch(() => null);
       if (st.phoneNumber) {
         const myJid = `${st.phoneNumber}@s.whatsapp.net`;
         sock
@@ -1422,6 +1463,10 @@ export async function disconnectWhatsApp(
 
 export function getWhatsAppState(userEmail: string, jid?: string | null) {
   const st = getOrCreateState(userEmail);
+  if (reconcileReadFromLastMessages(st)) {
+    scheduleSaveStore(userEmail, st);
+  }
+  maybeBackgroundSyncReadState(userEmail, st);
   const chats = Array.from(st.chats.values())
     .filter((c) => isAllowedChatJid(c.jid))
     .map((c) => {
@@ -1506,7 +1551,7 @@ export async function markWhatsAppChatRead(userEmail: string, jid: string) {
   const st = getOrCreateState(userEmail);
   const existing = st.chats.get(jid);
   if (existing && existing.unreadCount > 0) {
-    st.chats.set(jid, { ...existing, unreadCount: 0 });
+    clearChatUnread(st, jid);
     scheduleSaveStore(userEmail, st);
   }
   if (st.socket && st.status === "connected") {
@@ -1519,6 +1564,18 @@ export async function markWhatsAppChatRead(userEmail: string, jid: string) {
       }
     }
   }
+}
+
+export async function syncWhatsAppReadState(userEmail: string) {
+  const st = getOrCreateState(userEmail);
+  if (st.socket && st.status === "connected") {
+    lastAppStateSyncMap.set(userEmail.toLowerCase(), Date.now());
+    await st.socket
+      .resyncAppState(["regular", "regular_low", "regular_high"], false)
+      .catch(() => null);
+  }
+  reconcileReadFromLastMessages(st);
+  saveStoreNow(userEmail, st);
 }
 
 async function ensureConnectedSocket(userEmail: string): Promise<{

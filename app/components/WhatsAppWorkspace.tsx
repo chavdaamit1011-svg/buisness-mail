@@ -821,7 +821,16 @@ export default function WhatsAppWorkspace() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChatTab("unread")}
+                  onClick={() => {
+                    setChatTab("unread");
+                    void fetch("/api/whatsapp", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "sync_read", profileId }),
+                    })
+                      .then(() => fetchState(activeJid))
+                      .catch(() => null);
+                  }}
                   className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${
                     chatTab === "unread"
                       ? "bg-[#25D366]/15 text-[#128C7E]"

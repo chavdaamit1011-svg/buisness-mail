@@ -134,6 +134,7 @@ export default function ComposeModal({
   const [customTime, setCustomTime] = useState("11:17");
   const [scheduleOpenedAt, setScheduleOpenedAt] = useState(() => Date.now());
   const [error, setError] = useState("");
+  const [scheduleErrorModal, setScheduleErrorModal] = useState<string | null>(null);
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -718,6 +719,20 @@ export default function ComposeModal({
                       type="button"
                       disabled={sending}
                       onClick={() => {
+                        setError("");
+                        if (!to.trim() || !to.includes("@")) {
+                          setScheduleErrorModal(
+                            "Please enter a valid recipient email address in the To field before scheduling."
+                          );
+                          return;
+                        }
+                        const bodyText = editorRef.current?.innerText?.trim() || "";
+                        if (!bodyText && attachments.length === 0) {
+                          setScheduleErrorModal(
+                            "Please type a message before scheduling send."
+                          );
+                          return;
+                        }
                         const now = Date.now();
                         const d = new Date(now);
                         const inOneHour = new Date(now + 60 * 60 * 1000);
@@ -1196,6 +1211,33 @@ export default function ComposeModal({
             </Tooltip>
           </div>
         </form>
+      )}
+
+      {scheduleErrorModal && (
+        <div
+          className="fixed inset-0 z-[110] bg-black/35 flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setScheduleErrorModal(null);
+          }}
+        >
+          <div className="w-[340px] max-w-full bg-white rounded-[24px] shadow-2xl p-6 text-[#1f1f1f]">
+            <h3 className="text-lg font-medium text-[#1f1f1f]">
+              Cannot schedule send
+            </h3>
+            <p className="text-sm text-[#444746] mt-2 leading-relaxed">
+              {scheduleErrorModal}
+            </p>
+            <div className="flex justify-end mt-5">
+              <button
+                type="button"
+                onClick={() => setScheduleErrorModal(null)}
+                className="px-5 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-sm font-medium cursor-pointer transition-colors"
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </motion.div>
   );

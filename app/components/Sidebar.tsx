@@ -561,6 +561,25 @@ export default function Sidebar({
           </nav>
 
           {/* Gmail-Style Labels Section */}
+          {collapsed && onCreateLabel && (
+            <div className={`pt-2 border-t flex flex-col items-center gap-1 ${hasWallpaper && lightText ? "border-white/20" : "border-[#e5e7e2]"}`}>
+              <Tooltip content="Create new label" side="right" className="w-full justify-center">
+                <button
+                  type="button"
+                  onClick={() => onCreateLabel(null)}
+                  aria-label="Create new label"
+                  className={`flex items-center justify-center w-10 h-10 rounded-full cursor-pointer transition-colors ${
+                    hasWallpaper && lightText
+                      ? "hover:bg-white/15 text-white/90 hover:text-white"
+                      : "hover:bg-[#e5e7e2]/80 text-[#5a655e] hover:text-[#181c1a]"
+                  }`}
+                >
+                  <Plus className="w-[18px] h-[18px]" />
+                </button>
+              </Tooltip>
+            </div>
+          )}
+
           {!collapsed && (
             <div className={`pt-2 border-t ${hasWallpaper && lightText ? "border-white/20" : "border-[#e5e7e2]"}`}>
               <div className="px-3 py-1 flex items-center justify-between">

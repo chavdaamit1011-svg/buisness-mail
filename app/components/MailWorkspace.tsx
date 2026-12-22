@@ -188,6 +188,34 @@ function mapImapMessages(
   });
 }
 
+function toMailUrlToken(id: string): string {
+  try {
+    const bytes = new TextEncoder().encode(id);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  } catch {
+    return encodeURIComponent(id);
+  }
+}
+
+function fromMailUrlToken(token: string): string {
+  try {
+    const normalized = token.replace(/-/g, "+").replace(/_/g, "/");
+    const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - (normalized.length % 4));
+    const bin = atob(normalized + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return decodeURIComponent(token);
+  }
+}
+
 const VALID_FOLDERS: FolderId[] = [
   "all-inboxes",
   "inbox",
@@ -208,7 +236,7 @@ export default function MailWorkspace({
   initialFolder?: FolderId;
 }) {
   const router = useRouter();
-  const params = useParams<{ folder?: string }>();
+  const params = useParams<{ folder?: string; messageId?: string }>();
   const [mounted, setMounted] = useState(false);
   const [emails, setEmails] = useState<EmailMessage[]>([]);
   const [labels, setLabels] = useState<BusinessLabel[]>([]);
@@ -264,7 +292,13 @@ export default function MailWorkspace({
   const [onlyAttachments, setOnlyAttachments] = useState(false);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [activeEmailId, setActiveEmailId] = useState<string | null>(null);
+  const routeMessageId =
+    typeof params?.messageId === "string" && params.messageId
+      ? fromMailUrlToken(params.messageId)
+      : null;
+  const [localActiveEmailId, setLocalActiveEmailId] = useState<string | null>(null);
+  const activeEmailId = routeMessageId ?? localActiveEmailId;
+  const setActiveEmailId = setLocalActiveEmailId;
   const [splitPane, setSplitPane] = useState(false);
 
   const [composeOpen, setComposeOpen] = useState(false);
@@ -1709,7 +1743,12 @@ export default function MailWorkspace({
     setSelectedIds([]);
     setCurrentPage(1);
     currentPageRef.current = 1;
-    if (!splitPane) setActiveEmailId(null);
+    if (!splitPane) {
+      setActiveEmailId(null);
+      if (params?.messageId) {
+        router.push(`/${activeFolder}`);
+      }
+    }
   };
 
   const handleOpenEmail = (id: string) => {
@@ -1732,6 +1771,8 @@ export default function MailWorkspace({
       return;
     }
     setActiveEmailId(id);
+    const nextUrl = `/${activeFolder}/${toMailUrlToken(id)}`;
+    router.push(nextUrl);
     setEmails((prev) =>
       prev.map((m) => (m.id === id ? { ...m, isRead: true } : m))
     );
@@ -1802,8 +1843,14 @@ export default function MailWorkspace({
         filteredEmails.slice(idx + 1).find((m) => !removedIds.includes(m.id)) ||
         filteredEmails.slice(0, Math.max(0, idx)).reverse().find((m) => !removedIds.includes(m.id));
       setActiveEmailId(next ? next.id : null);
+      if (params?.messageId) {
+        router.replace(next ? `/${activeFolder}/${toMailUrlToken(next.id)}` : `/${activeFolder}`);
+      }
     } else {
       setActiveEmailId(null);
+      if (params?.messageId) {
+        router.replace(`/${activeFolder}`);
+      }
     }
   };
 
@@ -2988,7 +3035,12 @@ export default function MailWorkspace({
                   email={activeEmail}
                   threadEmails={activeThreadEmails}
                   labels={labels}
-                  onBack={() => setActiveEmailId(null)}
+                  onBack={() => {
+                    setActiveEmailId(null);
+                    if (params?.messageId) {
+                      router.push(`/${activeFolder}`);
+                    }
+                  }}
                   onToggleStar={(id) => handleToggleStar(id)}
                   onDelete={(id) => handleDeleteEmails([id])}
                   onArchive={(id) => handleArchiveEmails([id])}

@@ -580,11 +580,12 @@ export default function MailWorkspace({
     async (
       folder: FolderId = "inbox",
       showSyncToast = false,
-      pageOverride?: number
+      pageOverride?: number,
+      isBackground = false
     ) => {
-      // Background/focus syncs must not abort a slow All Mail request. Page
-      // navigation and an explicit refresh may still replace the active load.
-      if (syncingRef.current && pageOverride === undefined) return;
+      // Only background/focus pollers should skip when a sync is already in flight.
+      // Folder switches, account switches, page changes, and manual refreshes must always run.
+      if (syncingRef.current && isBackground) return;
       const requestId = ++loadRequestIdRef.current;
       loadAbortRef.current?.abort();
       const controller = new AbortController();
@@ -964,7 +965,7 @@ export default function MailWorkspace({
 
     const syncIfVisible = () => {
       if (document.visibilityState === "visible") {
-        void loadHealthAndInbox(activeFolder, false);
+        void loadHealthAndInbox(activeFolder, false, undefined, true);
       }
     };
 

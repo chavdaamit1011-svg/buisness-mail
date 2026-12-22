@@ -51,6 +51,7 @@ interface SidebarProps {
   ) => void;
   onCompose: () => void;
   unreadCounts: Record<FolderId, number>;
+  labelCounts?: Record<string, number>;
   hiddenFolders?: FolderId[];
   hasWallpaper?: boolean;
   lightText?: boolean;
@@ -114,6 +115,7 @@ export default function Sidebar({
   onUpdateLabel,
   onCompose,
   unreadCounts,
+  labelCounts = {},
   hiddenFolders = [],
   hasWallpaper = false,
   lightText = false,
@@ -597,6 +599,7 @@ export default function Sidebar({
                   {orderedLabels.map(({ label: lbl, depth }) => {
                     const isSelected = activeLabel === lbl.id;
                     const menuOpen = menuLabelId === lbl.id;
+                    const lblCount = labelCounts[lbl.id] || 0;
 
                     return (
                       <div key={lbl.id} className="relative group">
@@ -668,34 +671,53 @@ export default function Sidebar({
                             <span className="truncate">{lbl.name}</span>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              setColorSubmenuFor(null);
-                              const pad = 12;
-                              const initX = Math.min(
-                                Math.max(pad, rect.right + 8),
-                                Math.max(pad, window.innerWidth - 220)
-                              );
-                              const initY = Math.min(
-                                Math.max(pad, rect.top),
-                                Math.max(pad, window.innerHeight - 380)
-                              );
-                              setMenuAnchor({ x: initX, y: initY });
-                              setMenuLabelId((prev) =>
-                                prev === lbl.id ? null : lbl.id
-                              );
-                            }}
-                            className={`relative z-10 p-1 rounded-full hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer transition-opacity ${
-                              menuOpen
-                                ? "opacity-100 bg-[#e5e7e2]"
-                                : "opacity-0 group-hover:opacity-100"
-                            }`}
+                          <div className="relative z-10 flex items-center gap-1 shrink-0">
+                            {lblCount > 0 && (
+                              <span
+                                className={`text-xs px-1.5 py-0.5 rounded-full ${
+                                  menuOpen ? "hidden" : "group-hover:hidden"
+                                } ${
+                                  isSelected
+                                    ? hasWallpaper && lightText
+                                      ? "bg-white/25 text-white font-semibold"
+                                      : "bg-[#4a007e] text-white font-semibold"
+                                    : hasWallpaper && lightText
+                                    ? "text-white/90 font-semibold"
+                                    : "text-[#046638] font-semibold"
+                                }`}
+                              >
+                                {lblCount}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                setColorSubmenuFor(null);
+                                const pad = 12;
+                                const initX = Math.min(
+                                  Math.max(pad, rect.right + 8),
+                                  Math.max(pad, window.innerWidth - 220)
+                                );
+                                const initY = Math.min(
+                                  Math.max(pad, rect.top),
+                                  Math.max(pad, window.innerHeight - 380)
+                                );
+                                setMenuAnchor({ x: initX, y: initY });
+                                setMenuLabelId((prev) =>
+                                  prev === lbl.id ? null : lbl.id
+                                );
+                              }}
+                              className={`p-1 rounded-full hover:bg-[#e5e7e2] text-[#5a655e] cursor-pointer transition-opacity ${
+                                menuOpen
+                                  ? "opacity-100 bg-[#e5e7e2]"
+                                  : "opacity-0 group-hover:opacity-100"
+                              }`}
                           >
                             <MoreVertical className="w-3.5 h-3.5" />
                           </button>
+                          </div>
                         </div>
 
                         {/* Gmail-Style Label Options Menu (Portaled & Viewport-Clamped) */}

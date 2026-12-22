@@ -1246,6 +1246,12 @@ export default function MailWorkspace({
       if (m.isImportant && !m.isRead && m.folder !== "trash") {
         counts.important += 1;
       }
+      if (m.folder === "drafts") {
+        counts.drafts += 1;
+      }
+      if (m.folder === "snoozed") {
+        counts.snoozed += 1;
+      }
       if (m.folder === "scheduled") {
         counts.scheduled += 1;
       }
@@ -1257,6 +1263,21 @@ export default function MailWorkspace({
     }
     return counts;
   }, [emails, serverUnreadCounts]);
+
+  const labelCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const m of emails) {
+      if (m.folder === "trash") continue;
+      const ids = new Set<string>([
+        ...(m.labels || []),
+        ...(labelAssignments[m.id] || []),
+      ]);
+      for (const lblId of ids) {
+        counts[lblId] = (counts[lblId] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [emails, labelAssignments]);
 
   const isSafeSenderAddress = (senderEmail: string, safeList?: string[]): boolean => {
     if (!senderEmail || !safeList || safeList.length === 0) return false;
@@ -2647,6 +2668,7 @@ export default function MailWorkspace({
               setComposeOpen(true);
             }}
             unreadCounts={unreadCounts}
+            labelCounts={labelCounts}
             hiddenFolders={hiddenFolders}
             hasWallpaper={hasWallpaper}
             lightText={effectiveLightText}
@@ -2708,6 +2730,7 @@ export default function MailWorkspace({
                     setComposeOpen(true);
                   }}
                   unreadCounts={unreadCounts}
+                  labelCounts={labelCounts}
                   hiddenFolders={hiddenFolders}
                   hasWallpaper={false}
                   lightText={false}

@@ -200,12 +200,13 @@ function toBase62(num: number, len: number): string {
   return out;
 }
 
-function toMailUrlToken(id: string): string {
+function toMailUrlToken(id: string, userScope = ""): string {
+  const input = `${userScope.trim().toLowerCase()}::${id}`;
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   let h3 = 0x243f6a88;
-  for (let i = 0; i < id.length; i += 1) {
-    const ch = id.charCodeAt(i);
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
     h1 = Math.imul(h1 ^ ch, 0x01000193);
     h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
     h3 = Math.imul(h3 ^ (ch * 31 + i), 0xc2b2ae35);
@@ -290,14 +291,6 @@ export default function MailWorkspace({
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [localActiveEmailId, setLocalActiveEmailId] = useState<string | null>(null);
-  const routeMessageId = useMemo(() => {
-    const token = typeof params?.messageId === "string" ? params.messageId : "";
-    if (!token) return null;
-    const direct = emails.find((m) => toMailUrlToken(m.id) === token || m.id === token);
-    return direct ? direct.id : null;
-  }, [params?.messageId, emails]);
-  const activeEmailId = routeMessageId ?? localActiveEmailId;
-  const setActiveEmailId = setLocalActiveEmailId;
   const [splitPane, setSplitPane] = useState(false);
 
   const [composeOpen, setComposeOpen] = useState(false);
@@ -354,6 +347,35 @@ export default function MailWorkspace({
     }
   }, [hiddenFolders]);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
+  const routeMessageId = useMemo(() => {
+    const token = typeof params?.messageId === "string" ? params.messageId : "";
+    if (!token || !loggedInEmail) return null;
+    const direct = emails.find((m) => {
+      if (
+        activeFolder !== "all-inboxes" &&
+        m.accountEmail &&
+        m.accountEmail.toLowerCase() !== loggedInEmail.toLowerCase()
+      ) {
+        return false;
+      }
+      return toMailUrlToken(m.id, loggedInEmail) === token;
+    });
+    return direct ? direct.id : null;
+  }, [params?.messageId, emails, loggedInEmail, activeFolder]);
+  const activeEmailId = routeMessageId ?? localActiveEmailId;
+  const setActiveEmailId = setLocalActiveEmailId;
+
+  useEffect(() => {
+    if (
+      typeof params?.messageId === "string" &&
+      params.messageId &&
+      loggedInEmail &&
+      loadedFolders[activeFolder] &&
+      !routeMessageId
+    ) {
+      router.replace(`/${activeFolder}`);
+    }
+  }, [params?.messageId, loggedInEmail, loadedFolders, activeFolder, routeMessageId, router]);
   const [loggedInRole, setLoggedInRole] = useState<"admin" | "owner" | "user" | null>(null);
   const [userAccess, setUserAccess] = useState({
     canAccessAdmin: false,
@@ -1770,7 +1792,7 @@ export default function MailWorkspace({
       return;
     }
     setActiveEmailId(id);
-    const nextUrl = `/${activeFolder}/${toMailUrlToken(id)}`;
+    const nextUrl = `/${activeFolder}/${toMailUrlToken(id, loggedInEmail || "")}`;
     router.push(nextUrl);
     setEmails((prev) =>
       prev.map((m) => (m.id === id ? { ...m, isRead: true } : m))
@@ -1843,7 +1865,11 @@ export default function MailWorkspace({
         filteredEmails.slice(0, Math.max(0, idx)).reverse().find((m) => !removedIds.includes(m.id));
       setActiveEmailId(next ? next.id : null);
       if (params?.messageId) {
-        router.replace(next ? `/${activeFolder}/${toMailUrlToken(next.id)}` : `/${activeFolder}`);
+        router.replace(
+          next
+            ? `/${activeFolder}/${toMailUrlToken(next.id, loggedInEmail || "")}`
+            : `/${activeFolder}`
+        );
       }
     } else {
       setActiveEmailId(null);

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense } from "react";
 import MailWorkspace from "../components/MailWorkspace";
 
 export default function MailLayout({
@@ -8,7 +8,9 @@ export default function MailLayout({
 }) {
   return (
     <>
-      <MailWorkspace />
+      <Suspense fallback={null}>
+        <MailWorkspace />
+      </Suspense>
       {children}
     </>
   );

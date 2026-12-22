@@ -94,16 +94,16 @@ function classifyEmailCategory(m: {
 
   // 1. Social networks & community notifications
   const socialSenders =
-    /(facebook|instagram|linkedin|twitter|x\.com|youtube|pinterest|snapchat|reddit|discord|quora|medium\.com|tiktok|threads\.net|meetup|github\.com)/i;
+    /(facebook|instagram|linkedin|twitter|x\.com|youtube|pinterest|snapchat|reddit|discord|quora|medium\.com|tiktok|threads\.net|meetup|github\.com|twitch|dribbble|behance|producthunt|stackoverflow|telegram|slack)/i;
   const socialKeywords =
-    /(sent you a message|friend request|tagged you|new follower|liked your|commented on|connection request|mentioned you|invited you to connect|subscribed to your channel)/i;
+    /(sent you a message|friend request|tagged you|new follower|followed you|liked your|commented on|replied to your|upvoted|connection request|mentioned you|invited you to connect|subscribed to your channel|\br\/[a-z0-9_]+)/i;
   if (socialSenders.test(sender) || socialKeywords.test(content)) {
     return "social";
   }
 
   // 2. Updates: OTPs, security alerts, invoices, receipts, shipping, bank alerts, bounces
   const updatesSenders =
-    /(mailer-daemon|postmaster|security@|verify@|otp@|billing@|invoice@|receipts@|alerts@|notifications@|hdfc|icici|sbi|axis|kotak|razorpay|stripe|paypal|paytm|phonepe|irctc|aws\.amazon|accounts\.google|accountprotection\.microsoft)/i;
+    /(mailer-daemon|postmaster|security@|verify@|otp@|billing@|invoice@|receipts@|alerts@|notifications@|updates@|no-reply@|noreply@|donotreply@|hdfc|icici|sbi|axis|kotak|razorpay|stripe|paypal|paytm|phonepe|irctc|aws\.amazon|accounts\.google|accountprotection\.microsoft|vercel|cloudflare|uber|ola)/i;
   const updatesKeywords =
     /(\botp\b|one-time password|verification code|verify your|security alert|new sign-in|login alert|password reset|reset your password|invoice|receipt|payment received|debited|credited|transaction alert|bank statement|order confirmed|has shipped|out for delivery|delivered|tracking number|flight|booking confirmed|delivery status notification|undelivered mail|mail delivery subsystem)/i;
   if (updatesSenders.test(sender) || updatesKeywords.test(content)) {
@@ -112,9 +112,9 @@ function classifyEmailCategory(m: {
 
   // 3. Promotions: Deals, marketing, newsletters, coupons, shopping offers
   const promoSenders =
-    /(newsletter@|marketing@|promo@|promotions@|offers@|deals@|sales@|campaigns@|digest@|store@|shop@|zomato|swiggy|amazon\.|flipkart|myntra|nykaa|ajio|meesho|makemytrip|goibibo|bookmyshow|substack|mailchimp)/i;
+    /(newsletter|marketing@|promo@|promotions@|offers@|deals@|sales@|campaigns@|digest@|store@|shop@|news@|hello@|info@|zomato|swiggy|amazon\.|flipkart|myntra|nykaa|ajio|meesho|makemytrip|goibibo|bookmyshow|substack|mailchimp|sendgrid|hubspot|coursera|udemy|epicgames|ollama|jitter|ngrok|canva|figma|notion)/i;
   const promoKeywords =
-    /(%\s*off|flat\s+\d+|discount|coupon|promo code|limited time|special offer|exclusive deal|flash sale|mega sale|shop now|buy now|order now|cashback|gift card|free trial|upgrade today|webinar|unsubscribe|opt out|manage preferences|view in browser)/i;
+    /(%\s*off|flat\s+\d+|discount|coupon|promo code|limited time|special offer|exclusive deal|flash sale|mega sale|shop now|buy now|order now|cashback|gift card|free trial|upgrade today|webinar|unsubscribe|opt out|manage preferences|view in browser|now available|half price|save big|gift a |registration is open|holiday present)/i;
   if (
     promoSenders.test(sender) ||
     promoKeywords.test(content) ||
@@ -1594,8 +1594,15 @@ export default function MailWorkspace({
         if (effectiveFolder !== "all-inboxes" && effectiveFolder !== "archive") return false;
       } else {
         if (effectiveFolder !== activeFolder) return false;
-        if (activeFolder === "inbox" && !rawQ && m.category !== activeCategory) {
-          return false;
+        if (activeFolder === "inbox" && !rawQ) {
+          const emailCat = classifyEmailCategory({
+            from: m.senderEmail,
+            fromName: m.senderName,
+            subject: m.subject,
+            snippet: m.snippet,
+            body: m.body,
+          });
+          if (emailCat !== activeCategory) return false;
         }
       }
 
@@ -2977,11 +2984,22 @@ export default function MailWorkspace({
             >
               <EmailList
                 emails={filteredEmails}
-                allInboxEmails={emails.filter((m) =>
-                  activeFolder === "all-inboxes"
-                    ? m.folder === "all-inboxes" || m.folder === "archive"
-                    : m.folder === "inbox"
-                )}
+                allInboxEmails={emails
+                  .filter((m) =>
+                    activeFolder === "all-inboxes"
+                      ? m.folder === "all-inboxes" || m.folder === "archive"
+                      : m.folder === "inbox"
+                  )
+                  .map((m) => ({
+                    ...m,
+                    category: classifyEmailCategory({
+                      from: m.senderEmail,
+                      fromName: m.senderName,
+                      subject: m.subject,
+                      snippet: m.snippet,
+                      body: m.body,
+                    }),
+                  }))}
                 labels={labels}
                 activeFolder={activeFolder}
                 activeCategory={activeCategory}

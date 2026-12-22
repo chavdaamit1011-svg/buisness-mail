@@ -1223,7 +1223,11 @@ export async function connectWhatsApp(
         name: contactName || c.name || prev?.name || c.id.split("@")[0],
         avatarUrl: st.profilePics.get(c.id) ?? prev?.avatarUrl ?? null,
         unreadCount:
-          typeof c.unreadCount === "number"
+          c.unreadCount === null || c.unreadCount === 0
+            ? 0
+            : c.unreadCount === -1
+            ? Math.max(1, prev?.unreadCount ?? 0)
+            : typeof c.unreadCount === "number"
             ? Math.max(0, c.unreadCount)
             : prev?.unreadCount ?? 0,
         lastMessageText: prev?.lastMessageText || "",
@@ -1232,7 +1236,7 @@ export async function connectWhatsApp(
         isPinned: c.pinned !== undefined ? Boolean(c.pinned) : prev?.isPinned,
         isArchived: c.archived !== undefined ? Boolean(c.archived) : prev?.isArchived,
       });
-      if (typeof c.unreadCount === "number" && c.unreadCount <= 0) {
+      if (c.unreadCount === null || (typeof c.unreadCount === "number" && c.unreadCount <= 0 && c.unreadCount !== -1)) {
         clearChatUnread(st, c.id);
       }
       void fetchAvatar(c.id);
@@ -1247,8 +1251,14 @@ export async function connectWhatsApp(
       for (const targetJid of candidateJids) {
         const prev = st.chats.get(targetJid);
         if (!prev) continue;
+        // Baileys emits unreadCount: null on initial sync when markReadAction.read === true,
+        // unreadCount: 0 when marked read live, and unreadCount: -1 when marked unread.
         const nextUnread =
-          typeof c.unreadCount === "number"
+          c.unreadCount === null || c.unreadCount === 0
+            ? 0
+            : c.unreadCount === -1
+            ? Math.max(1, prev.unreadCount)
+            : typeof c.unreadCount === "number"
             ? Math.max(0, c.unreadCount)
             : prev.unreadCount;
         st.chats.set(targetJid, {
@@ -1259,6 +1269,9 @@ export async function connectWhatsApp(
           isArchived:
             c.archived !== undefined ? Boolean(c.archived) : prev.isArchived,
         });
+      }
+      if (c.unreadCount === null || c.unreadCount === 0) {
+        clearChatUnread(st, c.id);
       }
     }
     scheduleSaveStore(userEmail, st);

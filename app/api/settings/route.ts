@@ -123,13 +123,25 @@ async function ensureSettingsTables() {
     CREATE TABLE IF NOT EXISTS user_preferences (
       user_email VARCHAR(255) PRIMARY KEY,
       language VARCHAR(32) NOT NULL DEFAULT 'en-US',
-      page_size INTEGER NOT NULL DEFAULT 25,
+      page_size INTEGER NOT NULL DEFAULT 50,
       theme_id VARCHAR(32) NOT NULL DEFAULT 'classic',
       wallpaper_url TEXT NOT NULL DEFAULT '',
       wallpaper_text_tone VARCHAR(16) NOT NULL DEFAULT 'auto',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  await query(
+    `ALTER TABLE user_preferences ALTER COLUMN page_size SET DEFAULT 50`
+  ).catch(() => null);
+  await query(
+    `ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS page_size_migrated BOOLEAN NOT NULL DEFAULT FALSE`
+  ).catch(() => null);
+  await query(
+    `UPDATE user_preferences SET page_size = 50, page_size_migrated = TRUE WHERE page_size_migrated = FALSE AND page_size = 25`
+  ).catch(() => null);
+  await query(
+    `UPDATE user_preferences SET page_size_migrated = TRUE WHERE page_size_migrated = FALSE`
+  ).catch(() => null);
   await query(
     `ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS wallpaper_text_tone VARCHAR(16) NOT NULL DEFAULT 'auto'`
   ).catch(() => null);

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -296,16 +296,25 @@ export default function SettingsModal({
   const [expiryScope, setExpiryScope] = useState<"onebox" | "all">("onebox");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const lastSavedPrefJsonRef = useRef<string>(JSON.stringify(preferences));
 
-  const handleSaveGeneralAndTheme = async () => {
-    setSaving(true);
-    setMsg(null);
-    try {
-      await onSavePreferences(pref);
-      setMsg("Settings saved.");
-    } finally {
-      setSaving(false);
+  useEffect(() => {
+    const serialized = JSON.stringify(pref);
+    if (serialized === lastSavedPrefJsonRef.current) return;
+    const timer = setTimeout(() => {
+      lastSavedPrefJsonRef.current = serialized;
+      void onSavePreferences(pref);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [pref, onSavePreferences]);
+
+  const handleCloseWithFlush = () => {
+    const serialized = JSON.stringify(pref);
+    if (serialized !== lastSavedPrefJsonRef.current) {
+      lastSavedPrefJsonRef.current = serialized;
+      void onSavePreferences(pref);
     }
+    onClose();
   };
 
   const handleAddBlock = async (e: React.FormEvent) => {
@@ -917,22 +926,16 @@ export default function SettingsModal({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[#5a655e]">
+                  Changes apply automatically
+                </span>
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+                  onClick={handleCloseWithFlush}
+                  className="px-4 py-2 rounded-full text-xs font-medium bg-[#f2f3ef] text-[#181c1a] hover:bg-[#e5e7e2] cursor-pointer"
                 >
                   Close
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleSaveGeneralAndTheme()}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  {saving ? "Saving..." : "Save Changes"}
                 </button>
               </div>
             </div>
@@ -1771,22 +1774,16 @@ export default function SettingsModal({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex items-center justify-between gap-2 pt-2">
+                <span className="text-[11px] text-[#5a655e]">
+                  Theme &amp; wallpaper apply automatically
+                </span>
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+                  onClick={handleCloseWithFlush}
+                  className="px-4 py-2 rounded-full text-xs font-medium bg-[#f2f3ef] text-[#181c1a] hover:bg-[#e5e7e2] cursor-pointer"
                 >
                   Close
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleSaveGeneralAndTheme()}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  {saving ? "Applying..." : "Apply Theme"}
                 </button>
               </div>
             </div>

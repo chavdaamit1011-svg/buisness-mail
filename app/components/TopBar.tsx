@@ -594,16 +594,6 @@ export default function TopBar({
                     >
                       Manage your OneBox Account
                     </Link>
-
-                    {isOwner && (
-                      <Link
-                        href="/owner"
-                        onClick={() => setAccountMenuOpen(false)}
-                        className="block w-full text-center py-1.5 rounded-full border border-[#e5e7e2] hover:bg-[#f8f8f6] text-[11px] font-medium text-[#046638] transition-colors"
-                      >
-                        Open Owner Panel
-                      </Link>
-                    )}
                   </div>
                 </div>
 

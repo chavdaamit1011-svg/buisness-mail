@@ -634,9 +634,11 @@ export default function MailWorkspace({
                 subject?: string;
                 body?: string;
                 html?: string;
+                folder?: string;
                 updated_at?: string;
               }) => {
                 const updatedMs = d.updated_at ? Date.parse(d.updated_at) : Date.now();
+                const draftFolder: FolderId = d.folder === "trash" ? "trash" : "drafts";
                 return {
                   id: d.id,
                   senderName: d.from_email || "Draft",
@@ -655,7 +657,7 @@ export default function MailWorkspace({
                         minute: "2-digit",
                       }),
                   dateMs: Number.isNaN(updatedMs) ? Date.now() : updatedMs,
-                  folder: "drafts" as FolderId,
+                  folder: draftFolder,
                   category: "primary" as const,
                   isRead: true,
                   isStarred: false,
@@ -1806,14 +1808,48 @@ export default function MailWorkspace({
   };
 
   const handleDeleteEmails = (ids: string[]) => {
+    const idSet = new Set(ids);
+    const targetMsgs = emails.filter((m) => idSet.has(m.id));
+    const isPermanent =
+      activeFolder === "trash" ||
+      (targetMsgs.length > 0 && targetMsgs.every((m) => m.folder === "trash"));
+
+    const draftIds = ids.filter((id) => id.startsWith("draft-"));
+    const imapIds = ids.filter((id) => !id.startsWith("draft-"));
+
+    if (isPermanent) {
+      setEmails((prev) => prev.filter((m) => !idSet.has(m.id)));
+      setSelectedIds((prev) => prev.filter((id) => !idSet.has(id)));
+      resolveAutoAdvance(ids);
+      if (imapIds.length > 0) {
+        void runImapAction("trash", imapIds, "delete");
+      }
+      for (const did of draftIds) {
+        void fetch(`/api/mail/drafts?id=${encodeURIComponent(did)}`, {
+          method: "DELETE",
+        }).catch(() => null);
+      }
+      showToast(`Permanently deleted ${ids.length} conversation(s)`);
+      return;
+    }
+
     setEmails((prev) =>
       prev.map((m) =>
-        ids.includes(m.id) ? { ...m, folder: "trash", isRead: true } : m
+        idSet.has(m.id) ? { ...m, folder: "trash", isRead: true } : m
       )
     );
-    setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+    setSelectedIds((prev) => prev.filter((id) => !idSet.has(id)));
     resolveAutoAdvance(ids);
-    void runImapAction(activeFolder, ids, "trash");
+    if (imapIds.length > 0) {
+      void runImapAction(activeFolder, imapIds, "trash");
+    }
+    for (const did of draftIds) {
+      void fetch("/api/mail/drafts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: did, folder: "trash" }),
+      }).catch(() => null);
+    }
     showToast(`Moved ${ids.length} conversation(s) to Trash`);
   };
 

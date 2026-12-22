@@ -21,6 +21,10 @@ async function ensureDraftsTable() {
     CREATE INDEX IF NOT EXISTS idx_email_drafts_user_updated
     ON email_drafts (user_email, updated_at DESC)
   `);
+  await query(`
+    ALTER TABLE email_drafts
+    ADD COLUMN IF NOT EXISTS folder VARCHAR(32) NOT NULL DEFAULT 'drafts'
+  `);
 }
 
 export async function GET(req: NextRequest) {
@@ -40,9 +44,10 @@ export async function GET(req: NextRequest) {
       subject: string;
       body: string;
       html: string;
+      folder: string;
       updated_at: string;
     }>(
-      `SELECT id, from_email, to_email, cc_email, bcc_email, subject, body, html, updated_at
+      `SELECT id, from_email, to_email, cc_email, bcc_email, subject, body, html, folder, updated_at
        FROM email_drafts
        WHERE LOWER(user_email) = LOWER($1)
        ORDER BY updated_at DESC
@@ -103,6 +108,36 @@ export async function PUT(req: NextRequest) {
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : "Failed to save draft" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json({ ok: true });
+  }
+
+  try {
+    const body = await req.json();
+    const id = String(body?.id || "").trim();
+    const folder = body?.folder === "trash" ? "trash" : "drafts";
+    if (!id) {
+      return NextResponse.json({ ok: false, error: "Draft id is required" }, { status: 400 });
+    }
+    await ensureDraftsTable();
+    await query(
+      `UPDATE email_drafts SET folder = $3, updated_at = NOW() WHERE id = $1 AND LOWER(user_email) = LOWER($2)`,
+      [id, session.email, folder]
+    );
+    return NextResponse.json({ ok: true, id, folder });
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "Failed to update draft folder" },
       { status: 500 }
     );
   }

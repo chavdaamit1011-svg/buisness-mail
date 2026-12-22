@@ -599,7 +599,7 @@ export default function MailWorkspace({
         const activePage = pageOverride ?? currentPageRef.current ?? 1;
         const pageSize = preferencesRef.current.pageSize || 50;
         const activeLimit =
-          imapFolderToFetch === "inbox" ? Math.max(pageSize * 3, 150) : pageSize;
+          imapFolderToFetch === "inbox" ? Math.max(pageSize * 5, 250) : pageSize;
 
         const [
           settingsRes,

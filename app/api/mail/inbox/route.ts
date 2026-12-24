@@ -7,7 +7,12 @@ import {
   verifyAuthToken,
 } from "@/lib/services/auth.service";
 import { resolveSessionMailCreds } from "@/lib/services/google-oauth.service";
-import { fetchImapInbox, fetchImapInboxPage } from "@/lib/services/imap.service";
+import {
+  fetchImapCategoryCounts,
+  fetchImapInbox,
+  fetchImapInboxPage,
+  type ImapCategoryCounts,
+} from "@/lib/services/imap.service";
 
 async function attachSenderAvatars<T extends { from?: string }>(
   messages: T[]
@@ -80,6 +85,7 @@ export async function GET(req: NextRequest) {
     const folder = req.nextUrl.searchParams.get("folder") || "INBOX";
     const limit = Math.max(1, Number(req.nextUrl.searchParams.get("limit") || 50));
     const page = Math.max(1, Number(req.nextUrl.searchParams.get("page") || 1));
+    const includeCategoryCounts = req.nextUrl.searchParams.get("includeCategoryCounts") === "1";
 
     if (folder.toLowerCase() === "all-inboxes") {
       const accountCredsMap = new Map<
@@ -144,7 +150,11 @@ export async function GET(req: NextRequest) {
 
       const results = await Promise.allSettled(
         accountsList.map(async (acc) => {
-          const paged = await fetchImapInboxPage(
+          const fetchFolder = acc.provider === "gmail-app" || acc.provider === "gmail-oauth"
+            ? "all-mail"
+            : "INBOX";
+          const [paged, categoryCounts] = await Promise.all([
+            fetchImapInboxPage(
             {
               host: acc.imapHost,
               port: acc.imapPort,
@@ -153,12 +163,24 @@ export async function GET(req: NextRequest) {
               pass: acc.pass,
               accessToken: acc.accessToken,
             },
-            acc.provider === "gmail-app" || acc.provider === "gmail-oauth"
-              ? "all-mail"
-              : "INBOX",
+            fetchFolder,
             limit,
             page
-          );
+            ),
+            includeCategoryCounts
+              ? fetchImapCategoryCounts(
+                  {
+                    host: acc.imapHost,
+                    port: acc.imapPort,
+                    secure: acc.imapSecure,
+                    user: acc.user,
+                    pass: acc.pass,
+                    accessToken: acc.accessToken,
+                  },
+                  fetchFolder
+                )
+              : Promise.resolve(null),
+          ]);
           return {
             total: paged.total,
             unread: paged.unread,
@@ -166,12 +188,14 @@ export async function GET(req: NextRequest) {
               ...m,
               accountEmail: acc.user,
             })),
+            categoryCounts,
           };
         })
       );
 
       let totalAll = 0;
       let unreadAll = 0;
+      const categoryCounts: ImapCategoryCounts = { primary: 0, promotions: 0, social: 0, updates: 0 };
       const accountStatus = results.map((result, index) => ({
         email: accountsList[index].user,
         ok: result.status === "fulfilled",
@@ -183,6 +207,11 @@ export async function GET(req: NextRequest) {
           if (r.status !== "fulfilled") return [];
           totalAll += r.value.total;
           unreadAll += r.value.unread;
+          if (r.value.categoryCounts) {
+            for (const key of Object.keys(categoryCounts) as Array<keyof ImapCategoryCounts>) {
+              categoryCounts[key] += r.value.categoryCounts[key];
+            }
+          }
           return r.value.messages;
         })
         .sort((a, b) => {
@@ -203,6 +232,7 @@ export async function GET(req: NextRequest) {
         folder,
         total: totalAll,
         unread: unreadAll,
+        categoryCounts: includeCategoryCounts ? categoryCounts : undefined,
         page,
         pageSize: limit,
         messages: enrichedMerged,
@@ -219,7 +249,8 @@ export async function GET(req: NextRequest) {
           messages: [],
         });
       }
-      const paged = await fetchImapInboxPage(
+      const [paged, categoryCounts] = await Promise.all([
+        fetchImapInboxPage(
         {
           host: creds.imapHost,
           port: creds.imapPort,
@@ -231,7 +262,21 @@ export async function GET(req: NextRequest) {
         folder,
         limit,
         page
-      );
+        ),
+        includeCategoryCounts
+          ? fetchImapCategoryCounts(
+              {
+                host: creds.imapHost,
+                port: creds.imapPort,
+                secure: creds.imapSecure,
+                user: creds.user,
+                pass: creds.pass,
+                accessToken: creds.accessToken,
+              },
+              folder
+            )
+          : Promise.resolve(null),
+      ]);
       const enrichedMessages = await attachSenderAvatars(paged.messages);
       return NextResponse.json({
         ok: true,
@@ -241,6 +286,7 @@ export async function GET(req: NextRequest) {
         folder,
         total: paged.total,
         unread: paged.unread,
+        categoryCounts: categoryCounts || undefined,
         page: paged.page,
         pageSize: paged.pageSize,
         messages: enrichedMessages,

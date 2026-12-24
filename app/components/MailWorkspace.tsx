@@ -283,6 +283,7 @@ export default function MailWorkspace({
     ? (params.folder as FolderId)
     : initialFolder;
   const [activeCategory, setActiveCategory] = useState<CategoryTab>("primary");
+const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab, number>>>({});
   const [activeLabel, setActiveLabel] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -617,7 +618,7 @@ export default function MailWorkspace({
           fetch("/api/auth/session", { cache: "no-store", signal: controller.signal }),
           fetch("/api/health", { signal: controller.signal }),
           fetch(
-            `/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}&limit=${activeLimit}&page=${activePage}`,
+            `/api/mail/inbox?folder=${encodeURIComponent(imapFolderToFetch)}&limit=${activeLimit}&page=${activePage}&includeCategoryCounts=1`,
             { cache: "no-store", signal: controller.signal }
           ),
           fetch("/api/labels", { signal: controller.signal }),
@@ -831,6 +832,9 @@ export default function MailWorkspace({
             }));
           }
           if (Array.isArray(data?.messages)) {
+            if (data?.categoryCounts && typeof data.categoryCounts === "object") {
+              setCategoryCounts(data.categoryCounts);
+            }
             const nextTotal = Number(data?.total ?? data.messages.length);
             setTotalMessages(nextTotal);
             setFolderTotals((prev) => ({
@@ -3006,6 +3010,7 @@ export default function MailWorkspace({
                       body: m.body,
                     }),
                   }))}
+                categoryCounts={categoryCounts}
                 labels={labels}
                 activeFolder={activeFolder}
                 activeCategory={activeCategory}

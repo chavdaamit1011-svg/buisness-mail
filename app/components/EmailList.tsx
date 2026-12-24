@@ -95,6 +95,7 @@ interface EmailListProps {
   currentPage?: number;
   pageSize?: number;
   totalCount?: number;
+  categoryCounts?: Partial<Record<CategoryTab, number>>;
   onPageChange?: (page: number) => void;
 }
 
@@ -148,6 +149,7 @@ export default function EmailList({
   currentPage = 1,
   pageSize = 50,
   totalCount,
+  categoryCounts,
   onPageChange,
 }: EmailListProps) {
   const [nowMs] = useState(() => Date.now());
@@ -409,7 +411,9 @@ export default function EmailList({
 
         <div className="flex items-center gap-2.5">
           {(() => {
-            const effectiveTotal = Math.max(emails.length, totalCount ?? emails.length);
+            const categoryTotal =
+              activeFolder === "inbox" ? categoryCounts?.[activeCategory] : undefined;
+            const effectiveTotal = categoryTotal ?? totalCount ?? emails.length;
             const startNum = emails.length === 0 ? 0 : (currentPage - 1) * pageSize + 1;
             const endNum = emails.length === 0 ? 0 : Math.min(effectiveTotal, startNum + emails.length - 1);
             const hasPrev = currentPage > 1;
@@ -476,8 +480,8 @@ export default function EmailList({
             {CATEGORY_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeCategory === tab.id;
-              const tabUnread = (allInboxEmails || []).filter(
-                (m) => m.category === tab.id && !m.isRead
+              const tabCount = categoryCounts?.[tab.id] ?? (allInboxEmails || []).filter(
+                (m) => m.category === tab.id
               ).length;
               return (
                 <button
@@ -500,7 +504,7 @@ export default function EmailList({
                   <span className="relative z-10 truncate hidden sm:inline">
                     {tab.label}
                   </span>
-                  {tabUnread > 0 && (
+                  {tabCount > 0 && (
                     <span
                       className={`relative z-10 ml-auto px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none ${
                         active
@@ -508,7 +512,7 @@ export default function EmailList({
                           : "bg-[#046638]/10 text-[#046638]"
                       }`}
                     >
-                      {tabUnread > 99 ? "99+" : tabUnread}
+                      {tabCount > 9999 ? "9999+" : tabCount}
                     </span>
                   )}
                 </button>

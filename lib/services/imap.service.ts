@@ -298,6 +298,51 @@ export interface PagedImapResult {
   pageSize: number;
 }
 
+export interface ImapCategoryCounts {
+  primary: number;
+  promotions: number;
+  social: number;
+  updates: number;
+}
+
+function classifyCategoryFromEnvelope(from: string, subject: string): keyof ImapCategoryCounts {
+  const sender = `${from} ${subject}`.toLowerCase();
+  if (/(facebook|instagram|linkedin|twitter|x\.com|youtube|pinterest|snapchat|reddit|discord|quora|tiktok|threads\.net|github\.com|telegram|slack)/i.test(sender)) {
+    return "social";
+  }
+  if (/(mailer-daemon|postmaster|security@|verify@|otp@|billing@|invoice@|receipts@|alerts@|notifications@|updates@|hdfc|icici|sbi|axis|kotak|razorpay|stripe|paypal|paytm|phonepe|irctc|aws\.amazon|accounts\.google|vercel|cloudflare|uber|ola|\botp\b|verification code|security alert|login alert|password reset|invoice|receipt|payment received|debited|credited|transaction alert|order confirmed|has shipped|delivered|tracking number|booking confirmed)/i.test(sender)) {
+    return "updates";
+  }
+  if (/(newsletter|marketing@|promo@|promotions@|offers@|deals@|sales@|campaigns@|digest@|store@|shop@|zomato|swiggy|amazon\.|flipkart|myntra|nykaa|ajio|meesho|makemytrip|goibibo|bookmyshow|substack|mailchimp|sendgrid|hubspot|coursera|udemy|epicgames|ollama|canva|figma|notion|%\s*off|flat\s+\d+|discount|coupon|promo code|limited time|special offer|exclusive deal|flash sale|mega sale|shop now|buy now|cashback|gift card|free trial|upgrade today|webinar|unsubscribe|opt out|manage preferences|view in browser|now available|half price|save big|registration is open)/i.test(sender)) {
+    return "promotions";
+  }
+  return "primary";
+}
+
+export async function fetchImapCategoryCounts(
+  creds: ImapCredentials,
+  folder = "INBOX"
+): Promise<ImapCategoryCounts> {
+  const counts: ImapCategoryCounts = { primary: 0, promotions: 0, social: 0, updates: 0 };
+  const client = createImapClient(creds);
+  await client.connect();
+  let lock;
+  try {
+    const resolved = await resolveFolderPath(client, folder);
+    if (!resolved) return counts;
+    lock = await client.getMailboxLock(resolved, { readOnly: true });
+    for await (const msg of client.fetch("1:*", { envelope: true })) {
+      const from = msg.envelope?.from?.[0]?.address || "";
+      const subject = msg.envelope?.subject || "";
+      counts[classifyCategoryFromEnvelope(from, subject)] += 1;
+    }
+    return counts;
+  } finally {
+    lock?.release();
+    await client.logout().catch(() => {});
+  }
+}
+
 export async function fetchImapInboxPage(
   creds: ImapCredentials,
   folder = "INBOX",

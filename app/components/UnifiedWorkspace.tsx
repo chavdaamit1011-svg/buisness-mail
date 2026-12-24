@@ -35,6 +35,32 @@ interface UnifiedContact {
   verified: boolean;
 }
 
+type EmailDeliveryStatus =
+  | "queued"
+  | "sending"
+  | "sent"
+  | "delivered"
+  | "opened"
+  | "read"
+  | "read_receipt"
+  | "clicked"
+  | "deferred"
+  | "bounced"
+  | "failed";
+
+interface MailTrackingRecord {
+  trackingId: string;
+  messageId?: string | null;
+  recipientEmail: string;
+  subject: string;
+  status: EmailDeliveryStatus;
+  openClassification?: string;
+  clickCount?: number;
+  readAt?: string;
+  mdnReceivedAt?: string;
+  bounceReason?: string;
+}
+
 interface RealEmailItem {
   id: string;
   from: string;
@@ -48,7 +74,14 @@ interface RealEmailItem {
   dateMs: number;
   folder: "inbox" | "sent" | "spam";
   accountEmail?: string;
-  deliveryStatus?: "sent" | "delivered" | "bounced" | "read";
+  trackingId?: string;
+  messageId?: string;
+  deliveryStatus?: EmailDeliveryStatus;
+  openClassification?: string;
+  clickCount?: number;
+  readAt?: string;
+  mdnReceivedAt?: string;
+  bounceReason?: string;
 }
 
 interface RealWaChat {
@@ -67,6 +100,7 @@ interface RealWaMessage {
   fromMe: boolean;
   text: string;
   timestamp: number;
+  status?: number;
   mediaType?: string;
   fileName?: string;
   mimeType?: string;
@@ -86,6 +120,11 @@ type TimelineItem =
       peerEmail: string;
       meta: string;
       deliveryStatus?: RealEmailItem["deliveryStatus"];
+      openClassification?: string;
+      clickCount?: number;
+      readAt?: string;
+      mdnReceivedAt?: string;
+      bounceReason?: string;
     }
   | {
       kind: "whatsapp";
@@ -94,6 +133,7 @@ type TimelineItem =
       fromMe: boolean;
       text: string;
       meta: string;
+      status?: number;
       jid?: string;
       mediaType?: string;
       fileName?: string;
@@ -295,6 +335,7 @@ export default function UnifiedWorkspace() {
   const [searchQuery, setSearchQuery] = useState("");
 
   const [allEmails, setAllEmails] = useState<RealEmailItem[]>([]);
+  const [trackingMap, setTrackingMap] = useState<Record<string, MailTrackingRecord>>({});
   const [waChats, setWaChats] = useState<RealWaChat[]>([]);
   const [waProfileId, setWaProfileId] = useState("default");
   const [waMessages, setWaMessages] = useState<RealWaMessage[]>([]);
@@ -347,12 +388,13 @@ export default function UnifiedWorkspace() {
   const loadBaseData = useCallback(async () => {
     setLoading(true);
     try {
-      const [contactsRes, inboxRes, sentRes, spamRes, waRes] = await Promise.all([
+      const [contactsRes, inboxRes, sentRes, spamRes, waRes, trackRes] = await Promise.all([
         fetch("/api/unified/contacts", { cache: "no-store" }),
         fetch("/api/mail/inbox?folder=all-inboxes&limit=100", { cache: "no-store" }),
         fetch("/api/mail/inbox?folder=sent&limit=100", { cache: "no-store" }),
         fetch("/api/mail/inbox?folder=spam&limit=100", { cache: "no-store" }),
         fetch("/api/whatsapp?action=chats", { cache: "no-store" }),
+        fetch("/api/mail/track?action=list", { cache: "no-store" }),
       ]);
 
       if (contactsRes.status === 403) {
@@ -405,7 +447,31 @@ export default function UnifiedWorkspace() {
             dateMs: m.date ? new Date(m.date).getTime() : 0,
             folder: "sent",
             accountEmail: m.accountEmail || "",
+            messageId: m.messageId || undefined,
+            trackingId: m.trackingId || undefined,
           });
+        }
+      }
+      if (trackRes.ok) {
+        const tData = await trackRes.json().catch(() => null);
+        if (tData?.ok && Array.isArray(tData.items)) {
+          const nextMap: Record<string, MailTrackingRecord> = {};
+          for (const it of tData.items as MailTrackingRecord[]) {
+            if (it.trackingId && !nextMap[it.trackingId]) nextMap[it.trackingId] = it;
+            if (it.messageId && !nextMap[it.messageId]) nextMap[it.messageId] = it;
+            if (it.recipientEmail && it.subject) {
+              const cleanRec = extractCleanEmail(it.recipientEmail);
+              const cleanSubj = String(it.subject).trim().toLowerCase();
+              const normSubj = cleanSubj.replace(/^(re|fwd|fw)\s*:\s*/i, "");
+              if (!nextMap[`${cleanRec}::${cleanSubj}`]) {
+                nextMap[`${cleanRec}::${cleanSubj}`] = it;
+              }
+              if (!nextMap[`${cleanRec}::${normSubj}`]) {
+                nextMap[`${cleanRec}::${normSubj}`] = it;
+              }
+            }
+          }
+          setTrackingMap(nextMap);
         }
       }
       if (spamRes.ok) {
@@ -447,6 +513,36 @@ export default function UnifiedWorkspace() {
     }, 0);
     return () => clearTimeout(id);
   }, [loadBaseData]);
+
+  useEffect(() => {
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource("/api/mail/track/stream");
+      es.addEventListener("tracking_update", (ev) => {
+        try {
+          const payload = JSON.parse((ev as MessageEvent).data) as MailTrackingRecord;
+          if (!payload?.trackingId) return;
+          setTrackingMap((prev) => {
+            const next = { ...prev, [payload.trackingId]: payload };
+            if (payload.messageId) next[payload.messageId] = payload;
+            if (payload.recipientEmail && payload.subject) {
+              const cleanRec = extractCleanEmail(payload.recipientEmail);
+              const cleanSubj = String(payload.subject).trim().toLowerCase();
+              next[`${cleanRec}::${cleanSubj}`] = payload;
+            }
+            return next;
+          });
+        } catch {
+          // ignore malformed SSE event
+        }
+      });
+    } catch {
+      // ignore SSE setup errors
+    }
+    return () => {
+      es?.close();
+    };
+  }, []);
 
   const activeContact = useMemo(
     () => contacts.find((c) => c.id === activeContactId) || null,
@@ -651,6 +747,16 @@ export default function UnifiedWorkspace() {
         const fromClean = extractCleanEmail(m.from);
         const toClean = extractCleanEmail(m.to);
         const peer = m.folder === "sent" ? toClean : fromClean;
+        const cleanSubj = (m.subject || "").trim().toLowerCase();
+        const normSubj = cleanSubj.replace(/^(re|fwd|fw)\s*:\s*/i, "");
+        const tracked =
+          m.folder === "sent"
+            ? (m.trackingId && trackingMap[m.trackingId]) ||
+              (m.messageId && trackingMap[m.messageId]) ||
+              trackingMap[`${toClean}::${cleanSubj}`] ||
+              trackingMap[`${toClean}::${normSubj}`] ||
+              null
+            : null;
         return {
           kind: "email",
           id: m.id,
@@ -661,7 +767,12 @@ export default function UnifiedWorkspace() {
           html: m.bodyHtml,
           peerEmail: peer,
           meta: m.folder === "sent" ? `Email Sent` : `Email Received`,
-          deliveryStatus: m.deliveryStatus,
+          deliveryStatus: tracked?.status || m.deliveryStatus || (m.folder === "sent" ? "sent" : undefined),
+          openClassification: tracked?.openClassification || m.openClassification,
+          clickCount: tracked?.clickCount ?? m.clickCount,
+          readAt: tracked?.readAt || m.readAt,
+          mdnReceivedAt: tracked?.mdnReceivedAt || m.mdnReceivedAt,
+          bounceReason: tracked?.bounceReason || m.bounceReason,
         };
       });
 
@@ -674,6 +785,7 @@ export default function UnifiedWorkspace() {
         w.text ||
         (w.mediaType ? `[${w.mediaType}${w.fileName ? `: ${w.fileName}` : ""}]` : ""),
       meta: w.fromMe ? "WhatsApp Sent" : "WhatsApp Received",
+      status: w.status,
       jid: w.jid,
       mediaType: w.mediaType,
       fileName: w.fileName,
@@ -683,7 +795,7 @@ export default function UnifiedWorkspace() {
     }));
 
     return [...emailItems, ...waItems].sort((a, b) => a.timeMs - b.timeMs);
-  }, [activeContact, allEmails, replyTargetEmail, waMessages]);
+  }, [activeContact, allEmails, replyTargetEmail, waMessages, trackingMap]);
 
   const visibleTimelineItems = useMemo(
     () =>
@@ -901,6 +1013,7 @@ export default function UnifiedWorkspace() {
               dateMs: Date.now(),
               folder: "sent",
               accountEmail: "",
+              trackingId: result.trackingId,
               deliveryStatus: result.deliveryStatus || "delivered",
             },
           ]);
@@ -1286,16 +1399,65 @@ export default function UnifiedWorkspace() {
                                       {badge.label} · {item.peerEmail}
                                     </span>
                                   )}
-                                  {item.fromMe && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[#2a7de1]/20 text-[10px] font-medium text-[#2a7de1]">
-                                      <CheckCircle2 className="h-2.5 w-2.5" />
+                                  {item.fromMe && item.deliveryStatus && (
+                                    <span
+                                      title={
+                                        item.deliveryStatus === "bounced"
+                                          ? `Bounced${item.bounceReason ? `: ${item.bounceReason}` : ""}`
+                                          : item.deliveryStatus === "failed"
+                                          ? `Failed${item.bounceReason ? `: ${item.bounceReason}` : ""}`
+                                          : item.deliveryStatus === "deferred"
+                                          ? "Deferred — temporary delivery delay"
+                                          : item.deliveryStatus === "read_receipt"
+                                          ? `Read Receipt Received${item.mdnReceivedAt ? ` at ${new Date(item.mdnReceivedAt).toLocaleString()}` : ""}`
+                                          : item.deliveryStatus === "clicked"
+                                          ? `Link Clicked (${item.clickCount || 1}x)`
+                                          : item.deliveryStatus === "opened" || item.deliveryStatus === "read"
+                                          ? `Opened (Pixel${item.openClassification ? ` · ${item.openClassification}` : ""})${item.readAt ? ` at ${new Date(item.readAt).toLocaleString()}` : ""}`
+                                          : item.deliveryStatus === "delivered"
+                                          ? "Delivered — SMTP acceptance confirmed"
+                                          : "Sent"
+                                      }
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border text-[10px] font-semibold ${
+                                        item.deliveryStatus === "bounced" || item.deliveryStatus === "failed"
+                                          ? "border-[#b42318]/25 text-[#b42318]"
+                                          : item.deliveryStatus === "deferred"
+                                          ? "border-amber-500/30 text-amber-600"
+                                          : item.deliveryStatus === "read_receipt"
+                                          ? "border-[#046638]/25 text-[#046638]"
+                                          : item.deliveryStatus === "opened" ||
+                                            item.deliveryStatus === "read" ||
+                                            item.deliveryStatus === "clicked"
+                                          ? "border-[#2a7de1]/25 text-[#2a7de1]"
+                                          : "border-[#e5e7e2] text-[#667781]"
+                                      }`}
+                                    >
+                                      <span className="font-bold leading-none">
+                                        {item.deliveryStatus === "bounced" || item.deliveryStatus === "failed"
+                                          ? "!"
+                                          : item.deliveryStatus === "deferred"
+                                          ? "◷"
+                                          : item.deliveryStatus === "sent" ||
+                                            item.deliveryStatus === "queued" ||
+                                            item.deliveryStatus === "sending"
+                                          ? "✓"
+                                          : "✓✓"}
+                                      </span>
                                       <span>
-                                        {item.deliveryStatus === "read"
-                                          ? "Seen"
+                                        {item.deliveryStatus === "bounced"
+                                          ? "Bounced"
+                                          : item.deliveryStatus === "failed"
+                                          ? "Failed"
+                                          : item.deliveryStatus === "deferred"
+                                          ? "Deferred"
+                                          : item.deliveryStatus === "read_receipt"
+                                          ? "Read Receipt"
+                                          : item.deliveryStatus === "clicked"
+                                          ? "Clicked"
+                                          : item.deliveryStatus === "opened" || item.deliveryStatus === "read"
+                                          ? "Read"
                                           : item.deliveryStatus === "delivered"
                                           ? "Delivered"
-                                          : item.deliveryStatus === "bounced"
-                                          ? "Bounced"
                                           : "Sent"}
                                       </span>
                                     </span>
@@ -1343,8 +1505,30 @@ export default function UnifiedWorkspace() {
                               <MessageSquare className="w-2.5 h-2.5" />
                               <span>{item.meta}</span>
                             </span>
-                            <span className="text-[10px] text-[#5a655e]">
-                              {item.timeMs ? new Date(item.timeMs).toLocaleString() : ""}
+                            <span className="inline-flex items-center gap-1 text-[10px] text-[#5a655e]">
+                              <span>{item.timeMs ? new Date(item.timeMs).toLocaleString() : ""}</span>
+                              {item.fromMe && (
+                                <span
+                                  title={
+                                    (item.status ?? 1) >= 4
+                                      ? "Read"
+                                      : (item.status ?? 1) === 3
+                                      ? "Delivered"
+                                      : (item.status ?? 1) === 0
+                                      ? "Sending"
+                                      : "Sent"
+                                  }
+                                  className={`font-bold leading-none ${
+                                    (item.status ?? 1) >= 4 ? "text-[#53bdeb]" : "text-[#667781]"
+                                  }`}
+                                >
+                                  {(item.status ?? 1) >= 3
+                                    ? "✓✓"
+                                    : (item.status ?? 1) === 0
+                                    ? "◷"
+                                    : "✓"}
+                                </span>
+                              )}
                             </span>
                           </div>
                           {item.mediaType === "image" &&

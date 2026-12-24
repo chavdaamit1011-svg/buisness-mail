@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import DOMPurify from "dompurify";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -42,9 +43,12 @@ interface RealEmailItem {
   subject: string;
   snippet: string;
   body: string;
+  bodyHtml?: string;
   date: string;
   dateMs: number;
-  folder: "inbox" | "sent";
+  folder: "inbox" | "sent" | "spam";
+  accountEmail?: string;
+  deliveryStatus?: "sent" | "delivered" | "bounced" | "read";
 }
 
 interface RealWaChat {
@@ -59,11 +63,15 @@ interface RealWaChat {
 
 interface RealWaMessage {
   id: string;
+  jid: string;
   fromMe: boolean;
   text: string;
   timestamp: number;
   mediaType?: string;
   fileName?: string;
+  mimeType?: string;
+  hasMedia?: boolean;
+  thumbnailDataUrl?: string;
 }
 
 type TimelineItem =
@@ -74,8 +82,10 @@ type TimelineItem =
       fromMe: boolean;
       subject: string;
       text: string;
+      html?: string;
       peerEmail: string;
       meta: string;
+      deliveryStatus?: RealEmailItem["deliveryStatus"];
     }
   | {
       kind: "whatsapp";
@@ -84,11 +94,116 @@ type TimelineItem =
       fromMe: boolean;
       text: string;
       meta: string;
+      jid?: string;
+      mediaType?: string;
+      fileName?: string;
+      mimeType?: string;
+      hasMedia?: boolean;
+      thumbnailDataUrl?: string;
     };
 
 function extractCleanEmail(raw: string): string {
   const m = (raw || "").match(/<([^>]+)>/);
   return (m ? m[1] : raw || "").trim().toLowerCase();
+}
+
+function UnifiedEmailHtml({ html }: { html: string }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const shadowRef = useRef<ShadowRoot | null>(null);
+  const safeHtml = useMemo(
+    () =>
+      DOMPurify.sanitize(html, {
+        WHOLE_DOCUMENT: false,
+        ADD_TAGS: ["style"],
+        ADD_ATTR: ["target", "bgcolor", "align", "valign", "cellpadding", "cellspacing", "border", "width", "height"],
+        FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "meta", "base", "title"],
+      }),
+    [html]
+  );
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    if (!shadowRef.current) {
+      shadowRef.current = host.attachShadow({ mode: "open" });
+    }
+    const shadow = shadowRef.current;
+    shadow.innerHTML = `<style>:host{display:block;width:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:13px;line-height:1.55;color:#181c1a;overflow-wrap:anywhere;word-break:break-word}img{max-width:100%;height:auto;border-radius:8px}a{color:#146dcc;text-decoration:underline}blockquote,.gmail_quote{margin:8px 0 0 0;padding-left:10px;border-left:2px solid #d0d7de;color:#5a655e}p{margin:0 0 6px 0}p:last-child{margin-bottom:0}</style>${safeHtml}`;
+    shadow.querySelectorAll("a").forEach((anchor) => {
+      anchor.setAttribute("target", "_blank");
+      anchor.setAttribute("rel", "noopener noreferrer");
+    });
+  }, [safeHtml]);
+
+  return (
+    <div
+      ref={hostRef}
+      className="w-full max-w-full overflow-x-auto text-[13px] leading-relaxed text-[#181c1a]"
+    />
+  );
+}
+
+function UnifiedEmailTextBody({ text }: { text: string }) {
+  const [showQuoted, setShowQuoted] = useState(false);
+  const { mainText, quotedText } = useMemo(() => {
+    const raw = text || "";
+    const match = raw.match(/\n\s*(On .+wrote:|-----Original Message-----|From:\s.+)/i);
+    if (!match || match.index === undefined) {
+      return { mainText: raw, quotedText: "" };
+    }
+    return {
+      mainText: raw.slice(0, match.index).trimEnd(),
+      quotedText: raw.slice(match.index).trim(),
+    };
+  }, [text]);
+
+  return (
+    <div className="space-y-2">
+      <p className="text-[13px] text-[#181c1a] whitespace-pre-wrap break-words leading-relaxed">
+        {mainText ? <UnifiedLinkifiedText text={mainText} /> : "(No text)"}
+      </p>
+      {quotedText && (
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowQuoted((v) => !v)}
+            title={showQuoted ? "Hide quoted text" : "Show trimmed content"}
+            className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#f2f3ef] hover:bg-[#e5e7e2] text-[11px] font-semibold text-[#5a655e] cursor-pointer transition-colors"
+          >
+            {showQuoted ? "Hide quoted" : "···"}
+          </button>
+          {showQuoted && (
+            <div className="mt-2 pl-3 border-l-2 border-[#d0d7de] text-xs text-[#5a655e] whitespace-pre-wrap break-words leading-relaxed">
+              <UnifiedLinkifiedText text={quotedText} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UnifiedLinkifiedText({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s<>()]+[\s<>().,;:!?"')\]])/gi);
+  return (
+    <>
+      {parts.map((part, index) =>
+        /^https?:\/\//i.test(part) ? (
+          <a
+            key={`${part}-${index}`}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="break-all text-[#146dcc] underline underline-offset-2 hover:text-[#0d4f9e]"
+          >
+            {part}
+          </a>
+        ) : (
+          <React.Fragment key={`${part}-${index}`}>{part}</React.Fragment>
+        )
+      )}
+    </>
+  );
 }
 
 function formatPhoneLabel(phone?: string | null, jid?: string): string {
@@ -120,6 +235,55 @@ function getEmailProviderBadge(
     return { label: "Outlook", isOneBox: false };
   }
   return { label: "External", isOneBox: false };
+}
+
+function dedupeUnifiedEmails(items: RealEmailItem[]): RealEmailItem[] {
+  const messageFingerprint = (item: RealEmailItem) =>
+    [
+      extractCleanEmail(item.from),
+      extractCleanEmail(item.to),
+      item.subject.trim().toLowerCase(),
+      String(item.dateMs || 0),
+      item.body.trim().slice(0, 160),
+    ].join("|");
+  const sentFromAddresses = new Set(
+    items
+      .filter((item) => item.folder === "sent")
+      .map((item) => extractCleanEmail(item.from))
+      .filter(Boolean)
+  );
+  const sentFingerprints = new Set(
+    items
+      .filter((item) => item.folder === "sent")
+      .map(messageFingerprint)
+  );
+  const normalized = items.map((item) =>
+    item.folder === "inbox" &&
+    ((item.accountEmail &&
+      extractCleanEmail(item.from) === extractCleanEmail(item.accountEmail)) ||
+      sentFromAddresses.has(extractCleanEmail(item.from)) ||
+      sentFingerprints.has(messageFingerprint(item)))
+      ? { ...item, folder: "sent" as const }
+      : item
+  );
+  const sentKeys = new Set(
+    normalized
+      .filter((item) => item.folder === "sent")
+      .map((item) => item.id.replace(/^(?:in|sent|spam)-/, ""))
+  );
+  const seen = new Set<string>();
+  return normalized.filter((item) => {
+    const key = item.id.replace(/^(?:in|sent|spam)-/, "");
+    const fingerprint = messageFingerprint(item);
+    // Gmail all-mail can return a sent message in the inbox response too.
+    if (item.folder === "inbox" && sentKeys.has(key)) return false;
+    if (seen.has(`${item.folder}:${key}`) || seen.has(`${item.folder}:${fingerprint}`)) {
+      return false;
+    }
+    seen.add(`${item.folder}:${key}`);
+    seen.add(`${item.folder}:${fingerprint}`);
+    return true;
+  });
 }
 
 export default function UnifiedWorkspace() {
@@ -155,6 +319,9 @@ export default function UnifiedWorkspace() {
 
   // Reply bar state
   const [replyChannel, setReplyChannel] = useState<"whatsapp" | "email">("whatsapp");
+  const [timelineChannel, setTimelineChannel] = useState<"all" | "whatsapp" | "email">("whatsapp");
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [emailRecipientOpen, setEmailRecipientOpen] = useState(false);
   const [replyTargetEmail, setReplyTargetEmail] = useState("");
   const [replySubject, setReplySubject] = useState("");
   const [replyText, setReplyText] = useState("");
@@ -162,14 +329,29 @@ export default function UnifiedWorkspace() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const timelineEndRef = useRef<HTMLDivElement | null>(null);
+  const emailRecipientRef = useRef<HTMLDivElement | null>(null);
+  const replyTargetEmailRef = useRef("");
+  const waLoadIdRef = useRef(0);
+
+  useEffect(() => {
+    if (!emailRecipientOpen) return;
+    const close = (event: MouseEvent) => {
+      if (!emailRecipientRef.current?.contains(event.target as Node)) {
+        setEmailRecipientOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [emailRecipientOpen]);
 
   const loadBaseData = useCallback(async () => {
     setLoading(true);
     try {
-      const [contactsRes, inboxRes, sentRes, waRes] = await Promise.all([
+      const [contactsRes, inboxRes, sentRes, spamRes, waRes] = await Promise.all([
         fetch("/api/unified/contacts", { cache: "no-store" }),
         fetch("/api/mail/inbox?folder=all-inboxes&limit=100", { cache: "no-store" }),
         fetch("/api/mail/inbox?folder=sent&limit=100", { cache: "no-store" }),
+        fetch("/api/mail/inbox?folder=spam&limit=100", { cache: "no-store" }),
         fetch("/api/whatsapp?action=chats", { cache: "no-store" }),
       ]);
 
@@ -199,9 +381,11 @@ export default function UnifiedWorkspace() {
             subject: m.subject || "(No subject)",
             snippet: m.snippet || "",
             body: m.body || m.snippet || "",
+            bodyHtml: m.bodyHtml || undefined,
             date: m.date || "",
             dateMs: m.date ? new Date(m.date).getTime() : 0,
             folder: "inbox",
+            accountEmail: m.accountEmail || "",
           });
         }
       }
@@ -216,13 +400,34 @@ export default function UnifiedWorkspace() {
             subject: m.subject || "(No subject)",
             snippet: m.snippet || "",
             body: m.body || m.snippet || "",
+            bodyHtml: m.bodyHtml || undefined,
             date: m.date || "",
             dateMs: m.date ? new Date(m.date).getTime() : 0,
             folder: "sent",
+            accountEmail: m.accountEmail || "",
           });
         }
       }
-      setAllEmails(combinedEmails);
+      if (spamRes.ok) {
+        const sData = await spamRes.json().catch(() => null);
+        for (const m of sData?.messages || []) {
+          combinedEmails.push({
+            id: `spam-${m.uid}-${m.accountEmail || ""}`,
+            from: m.from || "",
+            fromName: m.fromName || m.from || "",
+            to: m.to || "",
+            subject: m.subject || "(No subject)",
+            snippet: m.snippet || "",
+            body: m.body || m.snippet || "",
+            bodyHtml: m.bodyHtml || undefined,
+            date: m.date || "",
+            dateMs: m.date ? new Date(m.date).getTime() : 0,
+            folder: "spam",
+            accountEmail: m.accountEmail || "",
+          });
+        }
+      }
+      setAllEmails(dedupeUnifiedEmails(combinedEmails));
 
       if (waRes.ok) {
         const wData = await waRes.json().catch(() => null);
@@ -249,6 +454,7 @@ export default function UnifiedWorkspace() {
   );
 
   const loadWhatsAppForContact = useCallback(async (contact: UnifiedContact) => {
+    const loadId = ++waLoadIdRef.current;
     setLoadingTimeline(true);
     try {
       const res = await fetch(
@@ -259,12 +465,12 @@ export default function UnifiedWorkspace() {
       );
       if (res.ok) {
         const data = await res.json().catch(() => null);
-        if (Array.isArray(data?.messages)) {
+        if (loadId === waLoadIdRef.current && Array.isArray(data?.messages)) {
           setWaMessages(data.messages);
         }
       }
     } finally {
-      setLoadingTimeline(false);
+      if (loadId === waLoadIdRef.current) setLoadingTimeline(false);
     }
   }, []);
 
@@ -276,8 +482,9 @@ export default function UnifiedWorkspace() {
       Promise.all([
         fetch("/api/mail/inbox?folder=all-inboxes&limit=100", { cache: "no-store" }),
         fetch("/api/mail/inbox?folder=sent&limit=100", { cache: "no-store" }),
+        fetch("/api/mail/inbox?folder=spam&limit=100", { cache: "no-store" }),
       ])
-        .then(async ([inboxRes, sentRes]) => {
+        .then(async ([inboxRes, sentRes, spamRes]) => {
           const next: RealEmailItem[] = [];
           if (inboxRes.ok) {
             const iData = await inboxRes.json().catch(() => null);
@@ -290,9 +497,11 @@ export default function UnifiedWorkspace() {
                 subject: m.subject || "(No subject)",
                 snippet: m.snippet || "",
                 body: m.body || m.snippet || "",
+                bodyHtml: m.bodyHtml || undefined,
                 date: m.date || "",
                 dateMs: m.date ? new Date(m.date).getTime() : 0,
                 folder: "inbox",
+                accountEmail: m.accountEmail || "",
               });
             }
           }
@@ -307,24 +516,53 @@ export default function UnifiedWorkspace() {
                 subject: m.subject || "(No subject)",
                 snippet: m.snippet || "",
                 body: m.body || m.snippet || "",
+                bodyHtml: m.bodyHtml || undefined,
                 date: m.date || "",
                 dateMs: m.date ? new Date(m.date).getTime() : 0,
                 folder: "sent",
+                accountEmail: m.accountEmail || "",
               });
             }
           }
-          if (next.length > 0) setAllEmails(next);
+          if (spamRes.ok) {
+            const sData = await spamRes.json().catch(() => null);
+            for (const m of sData?.messages || []) {
+              next.push({
+                id: `spam-${m.uid}-${m.accountEmail || ""}`,
+                from: m.from || "",
+                fromName: m.fromName || m.from || "",
+                to: m.to || "",
+                subject: m.subject || "(No subject)",
+                snippet: m.snippet || "",
+                body: m.body || m.snippet || "",
+                bodyHtml: m.bodyHtml || undefined,
+                date: m.date || "",
+                dateMs: m.date ? new Date(m.date).getTime() : 0,
+                folder: "spam",
+                accountEmail: m.accountEmail || "",
+              });
+            }
+          }
+          if (next.length > 0) setAllEmails(dedupeUnifiedEmails(next));
         })
         .catch(() => null);
     };
 
-    const initId = setTimeout(() => {
-      setReplyTargetEmail(activeContact.emails?.[0] || activeContact.email || "");
-      void loadWhatsAppForContact(activeContact);
-    }, 0);
+    const contactEmails = (activeContact.emails?.length
+      ? activeContact.emails
+      : [activeContact.email]
+    ).filter(Boolean);
+    setReplyTargetEmail((current) => {
+      const stillAvailable = current && contactEmails.some(
+        (email) => email.toLowerCase() === current.toLowerCase()
+      );
+      const next = stillAvailable ? current : contactEmails[0] || "";
+      replyTargetEmailRef.current = next;
+      return next;
+    });
+    void loadWhatsAppForContact(activeContact);
     const t = setInterval(syncBoth, 8000);
     return () => {
-      clearTimeout(initId);
       clearInterval(t);
     };
   }, [activeContact, loadWhatsAppForContact]);
@@ -394,12 +632,20 @@ export default function UnifiedWorkspace() {
         : [activeContact.email]
       ).map((e) => e.toLowerCase())
     );
+    const selectedEmail = (
+      replyTargetEmail || activeContact.emails?.[0] || activeContact.email
+    ).toLowerCase();
 
     const emailItems: TimelineItem[] = allEmails
       .filter((m) => {
         const fromClean = extractCleanEmail(m.from);
         const toClean = extractCleanEmail(m.to);
-        return targetSet.has(fromClean) || targetSet.has(toClean);
+        const belongsToSelectedMailbox =
+          !selectedEmail || selectedEmail === fromClean || selectedEmail === toClean;
+        return (
+          (targetSet.has(fromClean) || targetSet.has(toClean)) &&
+          belongsToSelectedMailbox
+        );
       })
       .map((m) => {
         const fromClean = extractCleanEmail(m.from);
@@ -412,24 +658,40 @@ export default function UnifiedWorkspace() {
           fromMe: m.folder === "sent",
           subject: m.subject,
           text: (m.body || m.snippet || "").trim(),
+          html: m.bodyHtml,
           peerEmail: peer,
           meta: m.folder === "sent" ? `Email Sent` : `Email Received`,
+          deliveryStatus: m.deliveryStatus,
         };
       });
 
     const waItems: TimelineItem[] = waMessages.map((w) => ({
       kind: "whatsapp",
       id: `wa-${w.id}`,
-      timeMs: (w.timestamp || 0) * 1000,
+      timeMs: w.timestamp > 1_000_000_000_000 ? w.timestamp : (w.timestamp || 0) * 1000,
       fromMe: w.fromMe,
       text:
         w.text ||
         (w.mediaType ? `[${w.mediaType}${w.fileName ? `: ${w.fileName}` : ""}]` : ""),
       meta: w.fromMe ? "WhatsApp Sent" : "WhatsApp Received",
+      jid: w.jid,
+      mediaType: w.mediaType,
+      fileName: w.fileName,
+      mimeType: w.mimeType,
+      hasMedia: w.hasMedia,
+      thumbnailDataUrl: w.thumbnailDataUrl,
     }));
 
     return [...emailItems, ...waItems].sort((a, b) => a.timeMs - b.timeMs);
-  }, [activeContact, allEmails, waMessages]);
+  }, [activeContact, allEmails, replyTargetEmail, waMessages]);
+
+  const visibleTimelineItems = useMemo(
+    () =>
+      timelineChannel === "all"
+        ? timelineItems
+        : timelineItems.filter((item) => item.kind === timelineChannel),
+    [timelineChannel, timelineItems]
+  );
 
   useEffect(() => {
     if (timelineItems.length > 0) {
@@ -592,8 +854,12 @@ export default function UnifiedWorkspace() {
           setNotice("WhatsApp message sent");
         }
       } else {
-        const toAddress =
-          replyTargetEmail || activeContact.emails?.[0] || activeContact.email;
+        const toAddress = (
+          replyTargetEmailRef.current ||
+          replyTargetEmail ||
+          activeContact.emails?.[0] ||
+          activeContact.email
+        ).trim();
         const lastEmail = [...allEmails]
           .reverse()
           .find(
@@ -615,9 +881,12 @@ export default function UnifiedWorkspace() {
             to: toAddress,
             subject: subj,
             text: replyText.trim(),
+            trackingEnabled: true,
+            requestReadReceipt: true,
           }),
         });
-        if (res.ok) {
+        const result = await res.json().catch(() => null);
+        if (res.ok && result?.ok !== false) {
           setAllEmails((prev) => [
             ...prev,
             {
@@ -631,13 +900,19 @@ export default function UnifiedWorkspace() {
               date: new Date().toISOString(),
               dateMs: Date.now(),
               folder: "sent",
+              accountEmail: "",
+              deliveryStatus: result.deliveryStatus || "delivered",
             },
           ]);
           setReplyText("");
           setReplySubject("");
           setNotice(`Email sent to ${toAddress}`);
+        } else {
+          throw new Error(result?.error || "Email could not be sent");
         }
       }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Message could not be sent");
       setTimeout(() => setNotice(null), 3000);
     } finally {
       setSending(false);
@@ -914,6 +1189,33 @@ export default function UnifiedWorkspace() {
                   {loadingTimeline && (
                     <span className="text-[11px] text-[#5a655e]">Syncing...</span>
                   )}
+                  <div className="hidden sm:inline-flex items-center p-0.5 rounded-full bg-[#f2f3ef] border border-[#e5e7e2]">
+                    {(
+                      [
+                        { id: "all", label: "All" },
+                        { id: "whatsapp", label: "WhatsApp" },
+                        { id: "email", label: "Email" },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setTimelineChannel(tab.id);
+                          if (tab.id === "whatsapp" || tab.id === "email") {
+                            setReplyChannel(tab.id);
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
+                          timelineChannel === tab.id
+                            ? "bg-white text-[#181c1a] shadow-xs"
+                            : "text-[#5a655e] hover:text-[#181c1a]"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
                   <button
                     type="button"
                     onClick={() => openEditLinkModal(activeContact)}
@@ -928,12 +1230,12 @@ export default function UnifiedWorkspace() {
 
               {/* Combined Timeline */}
               <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3">
-                {timelineItems.length === 0 ? (
+                {visibleTimelineItems.length === 0 ? (
                   <div className="py-16 text-center text-xs text-[#5a655e]">
                     No Email or WhatsApp history found for this contact yet.
                   </div>
                 ) : (
-                  timelineItems.map((item) => {
+                  visibleTimelineItems.map((item) => {
                     const badge =
                       item.kind === "email"
                         ? getEmailProviderBadge(
@@ -942,6 +1244,88 @@ export default function UnifiedWorkspace() {
                             activeContact.oneboxEmails
                           )
                         : null;
+                    const mediaUrl =
+                      item.kind === "whatsapp" && item.hasMedia && item.jid
+                        ? `/api/whatsapp?profileId=${encodeURIComponent(
+                            activeContact.whatsappProfileId || "default"
+                          )}&downloadJid=${encodeURIComponent(item.jid)}&messageId=${encodeURIComponent(item.id.replace(/^wa-/, ""))}`
+                        : null;
+                    if (item.kind === "email") {
+                      return (
+                        <div
+                          key={item.id}
+                          className={`flex ${item.fromMe ? "justify-end" : "justify-start"}`}
+                        >
+                          <div className="w-full max-w-[92%] sm:max-w-[78%] rounded-2xl bg-white border border-[#e5e7e2] shadow-xs overflow-hidden">
+                            {/* Email Header */}
+                            <div
+                              className={`px-4 py-2.5 border-b border-[#eef0eb] ${
+                                item.fromMe ? "bg-[#f4f8ff]" : "bg-[#f8fafd]"
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                      item.fromMe
+                                        ? "bg-[#2a7de1] text-white"
+                                        : "bg-[#2a7de1]/12 text-[#2a7de1]"
+                                    }`}
+                                  >
+                                    <Mail className="w-2.5 h-2.5" />
+                                    <span>{item.meta}</span>
+                                  </span>
+                                  {badge && (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                                        badge.isOneBox
+                                          ? "bg-[#046638]/10 text-[#046638]"
+                                          : "bg-white border border-[#e5e7e2] text-[#5a655e]"
+                                      }`}
+                                    >
+                                      {badge.label} · {item.peerEmail}
+                                    </span>
+                                  )}
+                                  {item.fromMe && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[#2a7de1]/20 text-[10px] font-medium text-[#2a7de1]">
+                                      <CheckCircle2 className="h-2.5 w-2.5" />
+                                      <span>
+                                        {item.deliveryStatus === "read"
+                                          ? "Seen"
+                                          : item.deliveryStatus === "delivered"
+                                          ? "Delivered"
+                                          : item.deliveryStatus === "bounced"
+                                          ? "Bounced"
+                                          : "Sent"}
+                                      </span>
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[11px] text-[#5a655e] whitespace-nowrap">
+                                  {item.timeMs ? new Date(item.timeMs).toLocaleString() : ""}
+                                </span>
+                              </div>
+                              <p className="text-[13px] font-semibold text-[#181c1a] mt-1.5 leading-snug">
+                                {item.subject || "(No subject)"}
+                              </p>
+                              <p className="text-[11px] text-[#5a655e] mt-0.5">
+                                {item.fromMe ? `To: ${item.peerEmail}` : `From: ${item.peerEmail}`}
+                              </p>
+                            </div>
+
+                            {/* Email Body (auto-sized to content) */}
+                            <div className="px-4 py-3 bg-white">
+                              {item.html ? (
+                                <UnifiedEmailHtml html={item.html} />
+                              ) : (
+                                <UnifiedEmailTextBody text={item.text} />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <div
                         key={item.id}
@@ -949,54 +1333,58 @@ export default function UnifiedWorkspace() {
                       >
                         <div
                           className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-4 py-2.5 shadow-xs border ${
-                            item.kind === "whatsapp"
-                              ? item.fromMe
-                                ? "bg-[#e7ffdb] border-[#25D366]/30 text-[#181c1a]"
-                                : "bg-white border-[#e5e7e2] text-[#181c1a]"
-                              : item.fromMe
-                              ? "bg-[#eef5ff] border-[#2a7de1]/25 text-[#181c1a]"
-                              : "bg-white border-[#2a7de1]/20 text-[#181c1a]"
+                            item.fromMe
+                              ? "bg-[#e7ffdb] border-[#25D366]/30 text-[#181c1a]"
+                              : "bg-white border-[#e5e7e2] text-[#181c1a]"
                           }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                  item.kind === "whatsapp"
-                                    ? "bg-[#25D366]/15 text-[#128C7E]"
-                                    : "bg-[#2a7de1]/12 text-[#2a7de1]"
-                                }`}
-                              >
-                                {item.kind === "whatsapp" ? (
-                                  <MessageSquare className="w-2.5 h-2.5" />
-                                ) : (
-                                  <Mail className="w-2.5 h-2.5" />
-                                )}
-                                <span>{item.meta}</span>
-                              </span>
-                              {item.kind === "email" && badge && (
-                                <span
-                                  className={`px-1.5 py-0.5 rounded-full text-[9px] font-semibold ${
-                                    badge.isOneBox
-                                      ? "bg-[#046638]/10 text-[#046638]"
-                                      : "bg-[#f2f3ef] text-[#5a655e]"
-                                  }`}
-                                >
-                                  {badge.label} · {item.peerEmail}
-                                </span>
-                              )}
-                            </div>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#25D366]/15 text-[#128C7E]">
+                              <MessageSquare className="w-2.5 h-2.5" />
+                              <span>{item.meta}</span>
+                            </span>
                             <span className="text-[10px] text-[#5a655e]">
                               {item.timeMs ? new Date(item.timeMs).toLocaleString() : ""}
                             </span>
                           </div>
-                          {item.kind === "email" && item.subject && (
-                            <p className="text-xs font-semibold text-[#181c1a] mb-1">
-                              {item.subject}
-                            </p>
+                          {item.mediaType === "image" &&
+                            (mediaUrl || item.thumbnailDataUrl) && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewImage(mediaUrl || item.thumbnailDataUrl || null)}
+                                className="mb-2 block cursor-zoom-in rounded-xl focus:outline-none"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={mediaUrl || item.thumbnailDataUrl}
+                                  alt={item.fileName || "WhatsApp image"}
+                                  className="max-h-80 max-w-full rounded-xl object-contain"
+                                  onError={(event) => {
+                                    if (item.thumbnailDataUrl && event.currentTarget.src !== item.thumbnailDataUrl) {
+                                      event.currentTarget.src = item.thumbnailDataUrl;
+                                    }
+                                  }}
+                                />
+                              </button>
+                            )}
+                          {item.mediaType === "video" && mediaUrl && (
+                            <video controls src={mediaUrl} className="mb-2 max-h-80 max-w-full rounded-xl" />
+                          )}
+                          {item.mediaType === "audio" && mediaUrl && (
+                            <audio controls src={mediaUrl} className="mb-2 max-w-full" />
+                          )}
+                          {item.mediaType === "document" && mediaUrl && (
+                            <a
+                              href={mediaUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mb-2 block rounded-xl bg-[#f2f3ef] px-3 py-2 text-xs font-medium text-[#146dcc] hover:underline"
+                            >
+                              Download {item.fileName || "WhatsApp document"}
+                            </a>
                           )}
                           <p className="text-xs sm:text-[13px] whitespace-pre-wrap break-words leading-relaxed">
-                            {item.text || "(No text)"}
+                            {item.text ? <UnifiedLinkifiedText text={item.text} /> : "(No text)"}
                           </p>
                         </div>
                       </div>
@@ -1015,7 +1403,10 @@ export default function UnifiedWorkspace() {
                   <span className="text-[11px] font-medium text-[#5a655e]">Reply via:</span>
                   <button
                     type="button"
-                    onClick={() => setReplyChannel("whatsapp")}
+                    onClick={() => {
+                      setReplyChannel("whatsapp");
+                      setTimelineChannel("whatsapp");
+                    }}
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                       replyChannel === "whatsapp"
                         ? "bg-[#128C7E] text-white"
@@ -1027,7 +1418,10 @@ export default function UnifiedWorkspace() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setReplyChannel("email")}
+                    onClick={() => {
+                      setReplyChannel("email");
+                      setTimelineChannel("email");
+                    }}
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                       replyChannel === "email"
                         ? "bg-[#2a7de1] text-white"
@@ -1039,17 +1433,50 @@ export default function UnifiedWorkspace() {
                   </button>
                   {replyChannel === "email" &&
                     (activeContact.emails?.length || 0) > 1 && (
-                      <select
-                        value={replyTargetEmail}
-                        onChange={(e) => setReplyTargetEmail(e.target.value)}
-                        className="ml-auto px-2.5 py-1 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] text-[11px] text-[#181c1a]"
-                      >
-                        {activeContact.emails.map((em) => (
-                          <option key={em} value={em}>
-                            To: {em}
-                          </option>
-                        ))}
-                      </select>
+                      <div ref={emailRecipientRef} className="relative ml-auto">
+                        <button
+                          type="button"
+                          aria-haspopup="listbox"
+                          aria-expanded={emailRecipientOpen}
+                          onClick={() => setEmailRecipientOpen((open) => !open)}
+                          className="inline-flex max-w-[260px] items-center gap-2 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] px-3 py-1.5 text-[11px] text-[#181c1a] shadow-xs hover:bg-white"
+                        >
+                          <span className="truncate">To: {replyTargetEmail || activeContact.emails[0]}</span>
+                          <span className="text-[10px] text-[#5a655e]">⌄</span>
+                        </button>
+                        <div
+                          className={`absolute right-0 bottom-full z-50 mb-2 w-[min(19rem,calc(100vw-2rem))] origin-bottom-right overflow-hidden rounded-2xl border border-[#e5e7e2] bg-white p-1.5 shadow-xl transition duration-150 ${
+                            emailRecipientOpen
+                              ? "visible translate-y-0 scale-100 opacity-100"
+                              : "invisible translate-y-1 scale-95 opacity-0 pointer-events-none"
+                          }`}
+                        >
+                          <p className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#5a655e]">
+                            Send email to
+                          </p>
+                          {activeContact.emails.map((em) => (
+                            <button
+                              key={em}
+                              type="button"
+                              onClick={() => {
+                                replyTargetEmailRef.current = em;
+                                setReplyTargetEmail(em);
+                                setEmailRecipientOpen(false);
+                              }}
+                              className={`flex w-full items-center rounded-xl px-3 py-2 text-left text-xs transition-colors ${
+                                (replyTargetEmail || activeContact.emails[0]) === em
+                                  ? "bg-[#2a7de1]/10 font-semibold text-[#2a7de1]"
+                                  : "text-[#181c1a] hover:bg-[#f8f8f6]"
+                              }`}
+                            >
+                              <span className="truncate">{em}</span>
+                              {(replyTargetEmail || activeContact.emails[0]) === em && (
+                                <span className="ml-auto">✓</span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     )}
                 </div>
 
@@ -1093,6 +1520,31 @@ export default function UnifiedWorkspace() {
           )}
         </section>
       </div>
+
+      {previewImage && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewImage(null)}
+        >
+          <button
+            type="button"
+            aria-label="Close image preview"
+            onClick={() => setPreviewImage(null)}
+            className="absolute right-4 top-4 rounded-full bg-white/15 px-3 py-2 text-xl text-white hover:bg-white/25"
+          >
+            ×
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={previewImage}
+            alt="WhatsApp media preview"
+            onClick={(event) => event.stopPropagation()}
+            className="max-h-[90vh] max-w-[95vw] rounded-xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
 
       {/* Step 1: Verified WhatsApp Number -> Step 2: Multi-Email + Auto-Detect OneBox Modal */}
       {linkModalOpen && (

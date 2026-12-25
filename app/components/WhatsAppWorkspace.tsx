@@ -116,6 +116,19 @@ export default function WhatsAppWorkspace() {
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState(false);
+  const [mediaAuditOpen, setMediaAuditOpen] = useState(false);
+  const [mediaAuditLoading, setMediaAuditLoading] = useState(false);
+  const [mediaRecovering, setMediaRecovering] = useState(false);
+  const [mediaAudit, setMediaAudit] = useState<{
+    totalHistoricalImages: number;
+    alreadyStored: number;
+    memoryOrUrlAccessible: number;
+    recoverableFromPayload: number;
+    thumbnailOnly: number;
+    downloadFailed: number;
+    noMetadata: number;
+    remainingRecoverable: number;
+  } | null>(null);
   const [msgContextMenu, setMsgContextMenu] = useState<{
     msg: WaMessageItem;
     x: number;
@@ -499,6 +512,30 @@ export default function WhatsAppWorkspace() {
           <p className="text-xs text-[#5a655e]">
             Your administrator has not enabled WhatsApp access for this account.
           </p>
+          <button
+            type="button"
+            onClick={async () => {
+              setMediaAuditOpen(true);
+              setMediaAuditLoading(true);
+              try {
+                const res = await fetch(
+                  `/api/whatsapp?action=media-audit&profileId=${encodeURIComponent(profileId)}`,
+                  { cache: "no-store" }
+                );
+                const data = await res.json().catch(() => null);
+                if (res.ok && data?.audit) {
+                  setMediaAudit(data.audit);
+                }
+              } finally {
+                setMediaAuditLoading(false);
+              }
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#f2f3ef] hover:bg-[#e5e7e2] text-[#181c1a] text-[11px] sm:text-xs font-medium whitespace-nowrap cursor-pointer"
+            title="Audit & recover historical WhatsApp images"
+          >
+            <ImageIcon className="w-3.5 h-3.5 text-[#128C7E]" />
+            <span className="hidden md:inline">Media Recovery</span>
+          </button>
           <Link
             href="/inbox"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#2a7de1] text-white text-xs font-medium"
@@ -615,6 +652,30 @@ export default function WhatsAppWorkspace() {
                 </button>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={async () => {
+              setMediaAuditOpen(true);
+              setMediaAuditLoading(true);
+              try {
+                const res = await fetch(
+                  `/api/whatsapp?action=media-audit&profileId=${encodeURIComponent(profileId)}`,
+                  { cache: "no-store" }
+                );
+                const data = await res.json().catch(() => null);
+                if (res.ok && data?.audit) {
+                  setMediaAudit(data.audit);
+                }
+              } finally {
+                setMediaAuditLoading(false);
+              }
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#f2f3ef] hover:bg-[#e5e7e2] text-[#181c1a] text-[11px] sm:text-xs font-medium whitespace-nowrap cursor-pointer"
+            title="Audit & recover historical WhatsApp images"
+          >
+            <ImageIcon className="w-3.5 h-3.5 text-[#128C7E]" />
+            <span className="hidden md:inline">Media Recovery</span>
+          </button>
           <Link
             href="/inbox"
             className="inline-flex items-center gap-1 px-3 sm:px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-[11px] sm:text-xs font-medium whitespace-nowrap"
@@ -1303,6 +1364,103 @@ export default function WhatsAppWorkspace() {
               </>
             )}
           </section>
+        </div>
+      )}
+
+      {/* Historical Media Audit & Recovery Modal */}
+      {mediaAuditOpen && (
+        <div
+          onClick={() => setMediaAuditOpen(false)}
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white border border-[#e5e7e2] shadow-2xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#181c1a]">
+                Historical WhatsApp Image Audit
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMediaAuditOpen(false)}
+                className="p-1 text-[#5a655e] hover:text-[#181c1a] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {mediaAuditLoading ? (
+              <div className="flex items-center justify-center py-6 gap-2 text-xs text-[#5a655e]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Scanning historical images...</span>
+              </div>
+            ) : mediaAudit ? (
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-xl bg-[#f8f8f6] p-2.5 border border-[#e5e7e2]">
+                  <p className="text-[#5a655e]">Total Images</p>
+                  <p className="text-base font-semibold text-[#181c1a]">{mediaAudit.totalHistoricalImages}</p>
+                </div>
+                <div className="rounded-xl bg-emerald-50 p-2.5 border border-emerald-200">
+                  <p className="text-emerald-700">Already Stored</p>
+                  <p className="text-base font-semibold text-emerald-900">{mediaAudit.alreadyStored}</p>
+                </div>
+                <div className="rounded-xl bg-blue-50 p-2.5 border border-blue-200">
+                  <p className="text-blue-700">Recoverable</p>
+                  <p className="text-base font-semibold text-blue-900">
+                    {mediaAudit.memoryOrUrlAccessible + mediaAudit.recoverableFromPayload}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-amber-50 p-2.5 border border-amber-200">
+                  <p className="text-amber-700">Thumbnail Only</p>
+                  <p className="text-base font-semibold text-amber-900">{mediaAudit.thumbnailOnly}</p>
+                </div>
+                <div className="rounded-xl bg-red-50 p-2.5 border border-red-200">
+                  <p className="text-red-700">Failed</p>
+                  <p className="text-base font-semibold text-red-900">{mediaAudit.downloadFailed}</p>
+                </div>
+                <div className="rounded-xl bg-[#f2f3ef] p-2.5 border border-[#e5e7e2]">
+                  <p className="text-[#5a655e]">Missing Metadata</p>
+                  <p className="text-base font-semibold text-[#181c1a]">{mediaAudit.noMetadata}</p>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-[#5a655e]">Could not load audit statistics.</p>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMediaAuditOpen(false)}
+                className="px-3 py-1.5 rounded-lg border border-[#e5e7e2] text-xs font-medium text-[#5a655e] hover:bg-[#f8f8f6] cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                disabled={mediaRecovering || !mediaAudit || mediaAudit.remainingRecoverable === 0}
+                onClick={async () => {
+                  if (mediaRecovering) return;
+                  setMediaRecovering(true);
+                  try {
+                    const res = await fetch("/api/whatsapp", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "recover-media", profileId }),
+                    });
+                    const data = await res.json().catch(() => null);
+                    if (res.ok && data?.audit) {
+                      setMediaAudit(data.audit);
+                      void fetchState(activeJid);
+                    }
+                  } finally {
+                    setMediaRecovering(false);
+                  }
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-[#128C7E] hover:bg-[#0e7266] disabled:opacity-50 text-white text-xs font-medium cursor-pointer"
+              >
+                {mediaRecovering ? "Recovering..." : "Start Batch Recovery"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

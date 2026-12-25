@@ -1788,6 +1788,9 @@ export default function UnifiedWorkspace() {
                     const res = await fetch(nextUrl, { cache: "no-store" });
                     if (res.ok) {
                       setPreviewImage(nextUrl);
+                      if (activeContact) {
+                        void loadWhatsAppForContact(activeContact);
+                      }
                     } else {
                       const data = await res.json().catch(() => null);
                       setPreviewLoading(false);

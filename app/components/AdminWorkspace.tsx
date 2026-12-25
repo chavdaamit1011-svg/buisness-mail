@@ -58,6 +58,7 @@ interface ApiKeyItem {
   id: number;
   name: string;
   keyPrefix: string;
+  rawKey: string | null;
   boundEmail: string;
   hasStoredSecret: boolean;
   maxDevices: number;
@@ -193,8 +194,8 @@ export default function AdminWorkspace({
   const [newKeyName, setNewKeyName] = useState("");
   const [newKeyMaxDevices, setNewKeyMaxDevices] = useState(3);
   const [creatingApiKey, setCreatingApiKey] = useState(false);
-  const [revealedRawKey, setRevealedRawKey] = useState<string | null>(null);
-  const [copiedApiKey, setCopiedApiKey] = useState(false);
+  const [visibleKeyIds, setVisibleKeyIds] = useState<Record<number, boolean>>({});
+  const [copiedKeyId, setCopiedKeyId] = useState<number | null>(null);
 
   const [userEmail, setUserEmail] = useState("");
   const [userPassword, setUserPassword] = useState("");
@@ -1831,7 +1832,6 @@ Value: ${bimiValue}`}
                     setCreatingApiKey(true);
                     setErrorMsg(null);
                     setStatusMsg(null);
-                    setRevealedRawKey(null);
                     try {
                       const res = await fetch("/api/admin/api-keys", {
                         method: "POST",
@@ -1846,9 +1846,8 @@ Value: ${bimiValue}`}
                       if (!res.ok || !data?.ok) {
                         throw new Error(data?.error || "Failed to create API key");
                       }
-                      setRevealedRawKey(data.rawKey);
                       setNewKeyName("");
-                      setStatusMsg(`API Key '${data.key.name}' created.`);
+                      setStatusMsg(`API Key '${data.key.name}' generated.`);
                       await loadAll();
                     } catch (err) {
                       setErrorMsg(err instanceof Error ? err.message : "Failed to create API key");
@@ -1906,41 +1905,6 @@ Value: ${bimiValue}`}
                       <span>{creatingApiKey ? "Generating..." : "Generate API Key"}</span>
                     </button>
                   </div>
-
-                  {revealedRawKey && (
-                    <div className="p-4 rounded-2xl bg-[#046638]/8 border border-[#046638]/25 space-y-2 text-xs">
-                      <p className="font-semibold text-[#046638]">
-                        Copy your API key now — it will not be shown again:
-                      </p>
-                      <div className="flex items-center gap-2">
-                        <code className="flex-1 px-3 py-2 rounded-xl bg-white border border-[#e5e7e2] font-mono text-[11px] text-[#181c1a] break-all">
-                          {revealedRawKey}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(revealedRawKey);
-                            setCopiedApiKey(true);
-                            setTimeout(() => setCopiedApiKey(false), 2000);
-                          }}
-                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#046638] text-white font-medium cursor-pointer shrink-0"
-                        >
-                          {copiedApiKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span>{copiedApiKey ? "Copied" : "Copy"}</span>
-                        </button>
-                      </div>
-                      <p className="text-[11px] text-[#5a655e]">
-                        <strong>Embed in any tool (user logs in once with Gmail / OneBox / Zoho):</strong>{" "}
-                        <code>
-                          {typeof window !== "undefined" ? window.location.origin : ""}/embed?apiKey={revealedRawKey}
-                        </code>
-                      </p>
-                      <p className="text-[11px] text-[#5a655e]">
-                        <strong>REST API headers:</strong> <code>x-api-key</code>, <code>x-device-id</code>,{" "}
-                        <code>Authorization: Bearer &lt;token&gt;</code>
-                      </p>
-                    </div>
-                  )}
                 </form>
 
                 {/* Existing API Keys & Device Tracking */}
@@ -1959,9 +1923,51 @@ Value: ${bimiValue}`}
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <h3 className="text-sm font-semibold text-[#181c1a]">{k.name}</h3>
-                              <code className="px-2 py-0.5 rounded-lg bg-[#f2f3ef] text-[11px] font-mono text-[#5a655e]">
-                                {k.keyPrefix}•••
-                              </code>
+                              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#f2f3ef] border border-[#e5e7e2]">
+                                <code className="text-[11px] font-mono text-[#181c1a] break-all">
+                                  {visibleKeyIds[k.id] && k.rawKey
+                                    ? k.rawKey
+                                    : `${k.keyPrefix}••••••••••••••••••••`}
+                                </code>
+                                {k.rawKey && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setVisibleKeyIds((prev) => ({
+                                          ...prev,
+                                          [k.id]: !prev[k.id],
+                                        }))
+                                      }
+                                      title={visibleKeyIds[k.id] ? "Hide API Key" : "View API Key"}
+                                      className="p-1 rounded-md hover:bg-[#e5e7e2] text-[#5a655e] hover:text-[#181c1a] cursor-pointer"
+                                    >
+                                      {visibleKeyIds[k.id] ? (
+                                        <EyeOff className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Eye className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!k.rawKey) return;
+                                        void navigator.clipboard.writeText(k.rawKey);
+                                        setCopiedKeyId(k.id);
+                                        setTimeout(() => setCopiedKeyId(null), 1800);
+                                      }}
+                                      title="Copy API Key"
+                                      className="p-1 rounded-md hover:bg-[#e5e7e2] text-[#5a655e] hover:text-[#046638] cursor-pointer"
+                                    >
+                                      {copiedKeyId === k.id ? (
+                                        <Check className="w-3.5 h-3.5 text-[#046638]" />
+                                      ) : (
+                                        <Copy className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                               <span
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                                   k.isActive

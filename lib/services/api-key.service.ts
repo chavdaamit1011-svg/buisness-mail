@@ -40,6 +40,7 @@ export interface ApiKeyRecord {
   id: number;
   name: string;
   keyPrefix: string;
+  rawKey: string | null;
   boundEmail: string;
   hasStoredSecret: boolean;
   maxDevices: number;
@@ -89,6 +90,7 @@ export async function ensureApiKeyTables(): Promise<void> {
       name VARCHAR(120) NOT NULL,
       key_prefix VARCHAR(32) NOT NULL,
       key_hash VARCHAR(64) NOT NULL UNIQUE,
+      key_enc TEXT,
       bound_email VARCHAR(255) NOT NULL DEFAULT '*',
       bound_password_enc TEXT,
       max_devices INTEGER NOT NULL DEFAULT 3,
@@ -100,6 +102,7 @@ export async function ensureApiKeyTables(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  await query(`ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS key_enc TEXT`).catch(() => null);
   await query(`
     CREATE TABLE IF NOT EXISTS api_key_devices (
       id SERIAL PRIMARY KEY,
@@ -131,6 +134,7 @@ export async function createApiKey(input: {
   const rawKey = crypto.randomBytes(32).toString("hex");
   const keyPrefix = rawKey.slice(0, 10);
   const keyHash = hashApiKey(rawKey);
+  const keyEnc = encryptMailSecret(rawKey);
   const boundEmail = (input.boundEmail || "*").trim().toLowerCase() || "*";
   const boundPasswordEnc =
     input.boundPassword && boundEmail !== "*"
@@ -155,13 +159,14 @@ export async function createApiKey(input: {
     created_at: string;
   }>(
     `INSERT INTO api_keys
-       (name, key_prefix, key_hash, bound_email, bound_password_enc, max_devices, allowed_features, is_active, created_by, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, TRUE, $8, $9)
+       (name, key_prefix, key_hash, key_enc, bound_email, bound_password_enc, max_devices, allowed_features, is_active, created_by, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, TRUE, $9, $10)
      RETURNING id, name, key_prefix, bound_email, bound_password_enc, max_devices, allowed_features, is_active, created_by, expires_at, last_used_at, created_at`,
     [
       input.name.trim(),
       keyPrefix,
       keyHash,
+      keyEnc,
       boundEmail,
       boundPasswordEnc,
       maxDevices,
@@ -178,6 +183,7 @@ export async function createApiKey(input: {
       id: row.id,
       name: row.name,
       keyPrefix: row.key_prefix,
+      rawKey,
       boundEmail: row.bound_email,
       hasStoredSecret: Boolean(row.bound_password_enc),
       maxDevices: row.max_devices,
@@ -202,6 +208,7 @@ export async function listApiKeys(): Promise<ApiKeyRecord[]> {
       id: number;
       name: string;
       key_prefix: string;
+      key_enc: string | null;
       bound_email: string;
       bound_password_enc: string | null;
       max_devices: number;
@@ -212,7 +219,7 @@ export async function listApiKeys(): Promise<ApiKeyRecord[]> {
       last_used_at: string | null;
       created_at: string;
     }>(
-      `SELECT id, name, key_prefix, bound_email, bound_password_enc, max_devices, allowed_features, is_active, created_by, expires_at, last_used_at, created_at
+      `SELECT id, name, key_prefix, key_enc, bound_email, bound_password_enc, max_devices, allowed_features, is_active, created_by, expires_at, last_used_at, created_at
        FROM api_keys
        ORDER BY created_at DESC`
     ),
@@ -256,10 +263,19 @@ export async function listApiKeys(): Promise<ApiKeyRecord[]> {
 
   return keysRes.rows.map((row) => {
     const devices = devicesByKey.get(row.id) || [];
+    let rawKey: string | null = null;
+    if (row.key_enc) {
+      try {
+        rawKey = decryptMailSecret(row.key_enc);
+      } catch {
+        rawKey = null;
+      }
+    }
     return {
       id: row.id,
       name: row.name,
       keyPrefix: row.key_prefix,
+      rawKey,
       boundEmail: row.bound_email,
       hasStoredSecret: Boolean(row.bound_password_enc),
       maxDevices: row.max_devices,

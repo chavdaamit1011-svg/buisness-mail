@@ -573,7 +573,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4500);
+    const t = setTimeout(() => setToast(null), 6000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -3274,7 +3274,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={{ type: "spring", stiffness: 420, damping: 32 }}
-            className="fixed bottom-5 left-4 sm:left-5 z-50 bg-white/95 backdrop-blur-md text-[#181c1a] px-3.5 py-2.5 rounded-2xl shadow-[0_12px_32px_rgba(24,28,26,0.12)] border border-[#e5e7e2] flex items-center gap-3 max-w-[calc(100vw-2rem)] sm:max-w-md"
+            className="fixed bottom-5 right-4 sm:right-5 z-[90] bg-white/95 backdrop-blur-md text-[#181c1a] px-3.5 py-2.5 rounded-2xl shadow-[0_12px_32px_rgba(24,28,26,0.12)] border border-[#e5e7e2] flex items-center gap-3 max-w-[calc(100vw-2rem)] sm:max-w-md"
           >
             {undoAction ? (
               <span className="w-8 h-8 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center shrink-0">

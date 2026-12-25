@@ -1008,12 +1008,8 @@ export default function UnifiedWorkspace() {
       });
       setActiveContactId(data.contact.id);
       setLinkModalOpen(false);
-      setNotice(
-        useWhatsApp
-          ? `Saved ${data.contact.displayName} (${finalEmails.length} email + WhatsApp)`
-          : `Saved ${data.contact.displayName} (${finalEmails.length} email)`
-      );
-      setTimeout(() => setNotice(null), 3000);
+      setNotice(`Saved ${data.contact.displayName} (${finalEmails.length} email${useWhatsApp ? " + WhatsApp" : ""})`);
+      setTimeout(() => setNotice(null), 6000);
     } finally {
       setSavingLink(false);
     }
@@ -1191,9 +1187,21 @@ export default function UnifiedWorkspace() {
       </header>
 
       {notice && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-2xl bg-white border border-[#e5e7e2] shadow-lg flex items-center gap-2 text-xs font-medium text-[#181c1a]">
-          <CheckCircle2 className="w-4 h-4 text-[#046638]" />
-          <span>{notice}</span>
+        <div className="fixed bottom-5 right-4 sm:right-5 z-[90] bg-white/95 backdrop-blur-md text-[#181c1a] px-3.5 py-2.5 rounded-2xl shadow-[0_12px_32px_rgba(24,28,26,0.12)] border border-[#e5e7e2] flex items-center gap-3 max-w-[calc(100vw-2rem)] sm:max-w-md">
+          <span className="w-8 h-8 rounded-full bg-[#046638]/10 text-[#046638] flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-4 h-4" />
+          </span>
+          <span className="text-xs sm:text-[13px] font-medium text-[#181c1a] truncate min-w-0">
+            {notice}
+          </span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss"
+            className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a] cursor-pointer transition-colors shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

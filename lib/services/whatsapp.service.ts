@@ -695,43 +695,7 @@ function recordIncomingMessage(
 
   st.rawMessages.set(`${jid}::${id}`, msg);
   if (parsed.hasMedia && st.ownerEmail) {
-    const cacheKey = `${jid}::${id}`;
-    writeDiskMediaRef(st.ownerEmail, cacheKey, msg);
-    if (
-      parsed.mediaType === "image" &&
-      st.socket &&
-      st.status === "connected" &&
-      !readDiskMedia(st.ownerEmail, cacheKey)
-    ) {
-      const owner = st.ownerEmail;
-      const sock = st.socket;
-      void (async () => {
-        try {
-          const buf = (await downloadMediaMessage(
-            msg,
-            "buffer",
-            {},
-            {
-              logger: pino({ level: "silent" }) as unknown as NonNullable<
-                Parameters<typeof makeWASocket>[0]["logger"]
-              >,
-              reuploadRequest: sock.updateMediaMessage,
-            }
-          )) as Buffer;
-          if (buf && buf.length > 0) {
-            const entry = {
-              buffer: buf,
-              mimeType: parsed.mimeType || "image/jpeg",
-              fileName: parsed.fileName || `whatsapp-${id}.jpg`,
-            };
-            st.mediaCache?.set(cacheKey, entry);
-            writeDiskMedia(owner, cacheKey, entry);
-          }
-        } catch {
-          // Will retry on demand via downloadWhatsAppMedia
-        }
-      })();
-    }
+    writeDiskMediaRef(st.ownerEmail, `${jid}::${id}`, msg);
   }
 
   const list = st.messages.get(jid) || [];
@@ -1019,7 +983,7 @@ export async function connectWhatsApp(
       logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
       printQRInTerminal: false,
       browser: Browsers.ubuntu("Chrome"),
-      syncFullHistory: true,
+      syncFullHistory: false,
       markOnlineOnConnect: true,
       keepAliveIntervalMs: 25_000,
       connectTimeoutMs: 60_000,
@@ -1921,26 +1885,6 @@ export async function downloadWhatsAppMedia(
       }
       await inflight;
       raw = findRawMessage(st, userEmail, candidateJids, messageId);
-      if (!raw) {
-        for (const altJid of candidateJids) {
-          if (altJid === anchorJid) continue;
-          try {
-            await st.socket?.fetchMessageHistory(
-              50,
-              { remoteJid: altJid, fromMe: anchor.fromMe, id: anchor.id },
-              anchorTsMs + 1000
-            );
-            for (let w = 0; w < 10; w++) {
-              await new Promise((r) => setTimeout(r, 300));
-              raw = findRawMessage(st, userEmail, candidateJids, messageId);
-              if (raw) break;
-            }
-            if (raw) break;
-          } catch {
-            // ignore alternate JID history failure
-          }
-        }
-      }
       if (!raw) {
         console.warn("[WhatsApp Media] raw message still missing after fetchMessageHistory", {
           jid,

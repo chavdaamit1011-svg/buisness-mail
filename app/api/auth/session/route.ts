@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { getEmbedRestrictions } from "@/lib/services/api-key.service";
 import {
   getSessionFromRequest,
   getUserPermissions,
@@ -142,21 +143,46 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const perms = await getUserPermissions(session.email, session.role);
+  const [perms, embed] = await Promise.all([
+    getUserPermissions(session.email, session.role),
+    getEmbedRestrictions(req),
+  ]);
+
+  if (embed.isEmbedded && embed.revokedError) {
+    const res = NextResponse.json({
+      ok: true,
+      authenticated: false,
+      revoked: true,
+      embedError: embed.revokedError,
+      user: null,
+    });
+    res.cookies.delete("onebox_embed_ctx");
+    return res;
+  }
+
+  const embedFeatures = embed.allowedFeatures;
+  const allowWhatsapp =
+    perms.allowWhatsapp &&
+    (!embed.isEmbedded || !embedFeatures || embedFeatures.includes("whatsapp"));
+  const allowUnified =
+    perms.allowUnified &&
+    (!embed.isEmbedded || !embedFeatures || embedFeatures.includes("unified"));
 
   return NextResponse.json({
     ok: true,
     authenticated: true,
+    embedded: embed.isEmbedded,
+    allowedFeatures: embedFeatures,
     user: {
       email: session.email,
-      role: perms.role,
+      role: embed.isEmbedded ? "user" : perms.role,
       provider: session.provider,
       domain: perms.domain,
-      canAccessAdmin: perms.canAccessAdmin,
-      canAccessOwner: perms.canAccessOwner,
-      isSuperOwner: perms.isSuperOwner,
-      allowWhatsapp: perms.allowWhatsapp,
-      allowUnified: perms.allowUnified,
+      canAccessAdmin: embed.isEmbedded ? false : perms.canAccessAdmin,
+      canAccessOwner: embed.isEmbedded ? false : perms.canAccessOwner,
+      isSuperOwner: embed.isEmbedded ? false : perms.isSuperOwner,
+      allowWhatsapp,
+      allowUnified,
     },
   });
 }

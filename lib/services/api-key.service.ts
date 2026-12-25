@@ -393,6 +393,140 @@ function decodeBearerUserToken(authHeader: string | null): SessionInfo | null {
   }
 }
 
+function readEmbedCookie(req: NextRequest): { apiKey: string; deviceId: string } | null {
+  const raw = req.cookies.get("onebox_embed_ctx")?.value;
+  if (!raw) return null;
+  try {
+    const decoded = JSON.parse(decryptMailSecret(raw)) as {
+      apiKey?: string;
+      deviceId?: string;
+    };
+    if (decoded?.apiKey && decoded?.deviceId) {
+      return { apiKey: decoded.apiKey, deviceId: decoded.deviceId };
+    }
+  } catch {
+    // ignore invalid embed cookie
+  }
+  return null;
+}
+
+export function encodeEmbedCookie(apiKey: string, deviceId: string): string {
+  return encryptMailSecret(JSON.stringify({ apiKey, deviceId }));
+}
+
+export async function verifyEmbedApiKey(
+  req: NextRequest,
+  rawApiKey: string,
+  explicitDeviceId?: string,
+  explicitDeviceName?: string
+): Promise<{
+  ok: boolean;
+  apiKeyId?: number;
+  deviceId?: string;
+  allowedFeatures?: ApiKeyFeature[];
+  error?: string;
+  status?: number;
+}> {
+  if (!isDatabaseConfigured()) {
+    return { ok: false, error: "Database is required for API key authentication.", status: 503 };
+  }
+  await ensureApiKeyTables();
+  const keyHash = hashApiKey(rawApiKey);
+  const keyRes = await query<{
+    id: number;
+    max_devices: number;
+    allowed_features: unknown;
+    is_active: boolean;
+    expires_at: string | null;
+  }>(
+    `SELECT id, max_devices, allowed_features, is_active, expires_at
+     FROM api_keys
+     WHERE key_hash = $1
+     LIMIT 1`,
+    [keyHash]
+  );
+  const keyRow = keyRes.rows[0];
+  if (!keyRow || !keyRow.is_active) {
+    return { ok: false, error: "Invalid or disabled API key.", status: 401 };
+  }
+  if (keyRow.expires_at && new Date(keyRow.expires_at).getTime() <= Date.now()) {
+    return { ok: false, error: "API key has expired.", status: 401 };
+  }
+
+  const ua = (req.headers.get("user-agent") || "unknown").slice(0, 300);
+  const ip = getClientIp(req);
+  const cleanDevId = (explicitDeviceId || "").trim().slice(0, 160);
+  const deviceId =
+    cleanDevId ||
+    `fp-${crypto.createHash("sha256").update(`${ip}::${ua}`).digest("hex").slice(0, 20)}`;
+  const deviceName = (
+    explicitDeviceName?.trim() ||
+    cleanDevId ||
+    ua.split(" ")[0] ||
+    "Embedded Browser"
+  ).slice(0, 160);
+
+  const existingDevRes = await query<{ id: number; is_revoked: boolean }>(
+    `SELECT id, is_revoked FROM api_key_devices WHERE api_key_id = $1 AND device_id = $2 LIMIT 1`,
+    [keyRow.id, deviceId]
+  );
+  const existingDev = existingDevRes.rows[0];
+  if (existingDev?.is_revoked) {
+    return { ok: false, error: "This device has been revoked by the administrator.", status: 403 };
+  }
+  if (!existingDev) {
+    const countRes = await query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt FROM api_key_devices WHERE api_key_id = $1 AND is_revoked = FALSE`,
+      [keyRow.id]
+    );
+    const activeCount = Number(countRes.rows[0]?.cnt || 0);
+    if (activeCount >= keyRow.max_devices) {
+      return {
+        ok: false,
+        error: `Device limit reached (max ${keyRow.max_devices} device${keyRow.max_devices === 1 ? "" : "s"}). Ask Admin to revoke an unused device.`,
+        status: 403,
+      };
+    }
+  }
+
+  await query(
+    `INSERT INTO api_key_devices (api_key_id, device_id, device_name, user_agent, ip_address, last_endpoint, request_count, first_seen_at, last_used_at)
+     VALUES ($1, $2, $3, $4, $5, '/embed', 1, NOW(), NOW())
+     ON CONFLICT (api_key_id, device_id) DO UPDATE SET
+       device_name = CASE WHEN EXCLUDED.device_name <> '' THEN EXCLUDED.device_name ELSE api_key_devices.device_name END,
+       user_agent = EXCLUDED.user_agent,
+       ip_address = EXCLUDED.ip_address,
+       last_endpoint = '/embed',
+       request_count = api_key_devices.request_count + 1,
+       last_used_at = NOW()`,
+    [keyRow.id, deviceId, deviceName, ua, ip]
+  ).catch(() => null);
+  await query(`UPDATE api_keys SET last_used_at = NOW() WHERE id = $1`, [keyRow.id]).catch(
+    () => null
+  );
+
+  return {
+    ok: true,
+    apiKeyId: keyRow.id,
+    deviceId,
+    allowedFeatures: normalizeFeatures(keyRow.allowed_features),
+  };
+}
+
+export async function getEmbedRestrictions(req: NextRequest): Promise<{
+  isEmbedded: boolean;
+  allowedFeatures?: ApiKeyFeature[];
+  revokedError?: string;
+}> {
+  const ctx = readEmbedCookie(req);
+  if (!ctx) return { isEmbedded: false };
+  const check = await verifyEmbedApiKey(req, ctx.apiKey, ctx.deviceId);
+  if (!check.ok) {
+    return { isEmbedded: true, revokedError: check.error || "API key access revoked" };
+  }
+  return { isEmbedded: true, allowedFeatures: check.allowedFeatures };
+}
+
 export async function resolveApiSession(
   req: NextRequest,
   requiredFeature?: ApiKeyFeature
@@ -403,7 +537,9 @@ export async function resolveApiSession(
     authHeader && authHeader.toLowerCase().startsWith("bearer ")
       ? authHeader.slice(7).trim()
       : "";
-  const rawApiKey = headerApiKey || (bearerRaw.startsWith("obx_") ? bearerRaw : "");
+  const embedCtx = readEmbedCookie(req);
+  const rawApiKey =
+    headerApiKey || (bearerRaw.startsWith("obx_") ? bearerRaw : "") || embedCtx?.apiKey || "";
 
   // Normal OneBox browser session (or direct user JWT when no API key is involved)
   if (!rawApiKey) {
@@ -476,7 +612,7 @@ export async function resolveApiSession(
   // Device identification & max_devices enforcement
   const ua = (req.headers.get("user-agent") || "unknown").slice(0, 300);
   const ip = getClientIp(req);
-  const explicitDeviceId = req.headers.get("x-device-id")?.trim().slice(0, 160);
+  const explicitDeviceId = req.headers.get("x-device-id")?.trim().slice(0, 160) || embedCtx?.deviceId;
   const deviceId =
     explicitDeviceId ||
     `fp-${crypto.createHash("sha256").update(`${ip}::${ua}`).digest("hex").slice(0, 20)}`;
@@ -518,8 +654,9 @@ export async function resolveApiSession(
     }
   }
 
-  // Resolve user credentials (either from user Bearer token or bound account)
+  // Resolve user credentials (either from user Bearer token, browser session cookie, or bound account)
   const bearerSession = decodeBearerUserToken(authHeader);
+  const cookieSession = getSessionFromRequest(req);
   let resolvedSession: SessionInfo | null = null;
 
   if (bearerSession) {
@@ -535,6 +672,19 @@ export async function resolveApiSession(
       };
     }
     resolvedSession = bearerSession;
+  } else if (cookieSession) {
+    if (
+      keyRow.bound_email !== "*" &&
+      cookieSession.email.toLowerCase() !== keyRow.bound_email.toLowerCase()
+    ) {
+      return {
+        session: null,
+        viaApiKey: true,
+        error: `This API key is restricted to ${keyRow.bound_email}.`,
+        status: 403,
+      };
+    }
+    resolvedSession = { ...cookieSession, role: "user" };
   } else if (keyRow.bound_email !== "*") {
     const boundEmail = keyRow.bound_email.toLowerCase();
     const password = keyRow.bound_password_enc

@@ -201,8 +201,6 @@ export default function AdminWorkspace({
 
   const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
   const [newKeyName, setNewKeyName] = useState("");
-  const [newKeyBoundEmail, setNewKeyBoundEmail] = useState("*");
-  const [newKeyBoundPassword, setNewKeyBoundPassword] = useState("");
   const [newKeyMaxDevices, setNewKeyMaxDevices] = useState(3);
   const [newKeyFeatures, setNewKeyFeatures] = useState<string[]>([
     "mail_read",
@@ -1857,8 +1855,7 @@ Value: ${bimiValue}`}
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
                           name: newKeyName.trim(),
-                          boundEmail: newKeyBoundEmail.trim() || "*",
-                          boundPassword: newKeyBoundPassword,
+                          boundEmail: "*",
                           maxDevices: newKeyMaxDevices,
                           allowedFeatures: newKeyFeatures,
                         }),
@@ -1869,7 +1866,6 @@ Value: ${bimiValue}`}
                       }
                       setRevealedRawKey(data.rawKey);
                       setNewKeyName("");
-                      setNewKeyBoundPassword("");
                       setStatusMsg(`API Key '${data.key.name}' created.`);
                       await loadAll();
                     } catch (err) {
@@ -1892,50 +1888,17 @@ Value: ${bimiValue}`}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div className="space-y-1">
                       <label className="font-semibold text-[#181c1a]">Tool / Key Name</label>
                       <input
                         type="text"
                         required
+                        autoComplete="off"
                         value={newKeyName}
                         onChange={(e) => setNewKeyName(e.target.value)}
                         placeholder="e.g. CRM Integration"
                         className="w-full px-3.5 py-2 rounded-xl border border-[#e5e7e2] bg-white focus:border-[#2a7de1] focus:outline-none"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="font-semibold text-[#181c1a]">Allowed User (* = any login)</label>
-                      <input
-                        type="text"
-                        list="api-bound-users"
-                        value={newKeyBoundEmail}
-                        onChange={(e) => setNewKeyBoundEmail(e.target.value)}
-                        placeholder="* or user@domain.com"
-                        className="w-full px-3.5 py-2 rounded-xl border border-[#e5e7e2] bg-white focus:border-[#2a7de1] focus:outline-none"
-                      />
-                      <datalist id="api-bound-users">
-                        <option value="*" />
-                        {users.map((u) => (
-                          <option key={u.id} value={u.email} />
-                        ))}
-                      </datalist>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="font-semibold text-[#181c1a]">
-                        Mailbox Password (optional)
-                      </label>
-                      <input
-                        type="password"
-                        value={newKeyBoundPassword}
-                        onChange={(e) => setNewKeyBoundPassword(e.target.value)}
-                        disabled={newKeyBoundEmail.trim() === "*" || !newKeyBoundEmail.trim()}
-                        placeholder={
-                          newKeyBoundEmail.trim() === "*"
-                            ? "User signs in via /api/auth/login"
-                            : "Optional standalone password"
-                        }
-                        className="w-full px-3.5 py-2 rounded-xl border border-[#e5e7e2] bg-white disabled:bg-[#f8f8f6] focus:border-[#2a7de1] focus:outline-none"
                       />
                     </div>
                     <div className="space-y-1">
@@ -2018,9 +1981,14 @@ Value: ${bimiValue}`}
                         </button>
                       </div>
                       <p className="text-[11px] text-[#5a655e]">
-                        Send headers: <code>x-api-key: {revealedRawKey.slice(0, 16)}...</code>,{" "}
-                        <code>x-device-id: device-1</code>, and user&apos;s{" "}
-                        <code>Authorization: Bearer &lt;token from /api/auth/login&gt;</code>.
+                        <strong>Embed in any tool (user logs in once with Gmail / OneBox / Zoho):</strong>{" "}
+                        <code>
+                          {typeof window !== "undefined" ? window.location.origin : ""}/embed?apiKey={revealedRawKey}
+                        </code>
+                      </p>
+                      <p className="text-[11px] text-[#5a655e]">
+                        <strong>REST API headers:</strong> <code>x-api-key</code>, <code>x-device-id</code>,{" "}
+                        <code>Authorization: Bearer &lt;token&gt;</code>
                       </p>
                     </div>
                   )}
@@ -2059,10 +2027,9 @@ Value: ${bimiValue}`}
                               </span>
                             </div>
                             <p className="text-[11px] text-[#5a655e]">
-                              User Scope: <strong className="text-[#181c1a]">{k.boundEmail}</strong>
                               {k.lastUsedAt
-                                ? ` · Last used ${new Date(k.lastUsedAt).toLocaleString()}`
-                                : " · Never used yet"}
+                                ? `Last used ${new Date(k.lastUsedAt).toLocaleString()}`
+                                : "Never used yet"}
                             </p>
                           </div>
 

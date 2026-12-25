@@ -1781,6 +1781,26 @@ export async function forwardWhatsAppMessage(
   }
 }
 
+const historyFetchInFlight = new Map<string, Promise<void>>();
+
+function findRawMessage(
+  st: WaClientState,
+  userEmail: string,
+  candidateJids: string[],
+  messageId: string
+): WAMessage | undefined {
+  for (const candJid of candidateJids) {
+    const key = `${candJid}::${messageId}`;
+    const found = st.rawMessages.get(key) || readDiskMediaRef(userEmail, key) || undefined;
+    if (found) return found;
+  }
+  const suffix = `::${messageId}`;
+  for (const [k, v] of st.rawMessages.entries()) {
+    if (k.endsWith(suffix)) return v;
+  }
+  return undefined;
+}
+
 export async function downloadWhatsAppMedia(
   userEmail: string,
   jid: string,
@@ -1805,12 +1825,7 @@ export async function downloadWhatsAppMedia(
     }
   }
 
-  let raw: WAMessage | undefined;
-  for (const candJid of candidateJids) {
-    const key = `${candJid}::${messageId}`;
-    raw = st.rawMessages.get(key) || readDiskMediaRef(userEmail, key) || undefined;
-    if (raw) break;
-  }
+  let raw = findRawMessage(st, userEmail, candidateJids, messageId);
 
   if (!raw && st.socket && st.status === "connected") {
     let targetList: WaMessageItem[] = [];
@@ -1828,23 +1843,32 @@ export async function downloadWhatsAppMedia(
     }
     const target = targetIdx >= 0 ? targetList[targetIdx] : undefined;
     if (target) {
-      const newer =
-        targetIdx + 1 < targetList.length ? targetList[targetIdx + 1] : target;
-      await st.socket
-        .fetchMessageHistory(
-          15,
-          { remoteJid: anchorJid, fromMe: newer.fromMe, id: newer.id },
-          newer.timestamp + 1000
-        )
-        .catch(() => null);
-      for (let w = 0; w < 6; w++) {
-        await new Promise((r) => setTimeout(r, 350));
-        for (const candJid of candidateJids) {
-          raw = st.rawMessages.get(`${candJid}::${messageId}`);
-          if (raw) break;
-        }
-        if (raw) break;
+      const newest = targetList[targetList.length - 1] || target;
+      const anchor = targetIdx + 1 < targetList.length ? newest : target;
+      const flightKey = `${userEmail.toLowerCase()}::${anchorJid}`;
+      let inflight = historyFetchInFlight.get(flightKey);
+      if (!inflight) {
+        inflight = (async () => {
+          try {
+            await st.socket!.fetchMessageHistory(
+              50,
+              { remoteJid: anchorJid, fromMe: anchor.fromMe, id: anchor.id },
+              anchor.timestamp + 1000
+            );
+          } catch (err) {
+            console.warn("[WhatsApp Media] fetchMessageHistory failed:", err);
+          }
+          for (let w = 0; w < 24; w++) {
+            await new Promise((r) => setTimeout(r, 300));
+            if (findRawMessage(st, userEmail, candidateJids, messageId)) break;
+          }
+        })().finally(() => {
+          historyFetchInFlight.delete(flightKey);
+        });
+        historyFetchInFlight.set(flightKey, inflight);
       }
+      await inflight;
+      raw = findRawMessage(st, userEmail, candidateJids, messageId);
     }
   }
   if (!raw) {

@@ -75,6 +75,7 @@ export async function GET(req: NextRequest) {
           "Content-Type": media.mimeType,
           "Content-Disposition": `inline; filename="${encodeURIComponent(media.fileName)}"`,
           "Cache-Control": media.isThumbnail ? "no-store" : "private, max-age=86400",
+          ...(media.isThumbnail ? { "X-Wa-Is-Thumbnail": "1" } : {}),
           "X-Content-Type-Options": "nosniff",
         },
       });

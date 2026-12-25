@@ -1845,6 +1845,10 @@ export async function downloadWhatsAppMedia(
     if (target) {
       const newest = targetList[targetList.length - 1] || target;
       const anchor = targetIdx + 1 < targetList.length ? newest : target;
+      const anchorTsMs =
+        anchor.timestamp > 1_000_000_000_000
+          ? anchor.timestamp
+          : (anchor.timestamp || Math.floor(Date.now() / 1000)) * 1000;
       const flightKey = `${userEmail.toLowerCase()}::${anchorJid}`;
       let inflight = historyFetchInFlight.get(flightKey);
       if (!inflight) {
@@ -1853,7 +1857,7 @@ export async function downloadWhatsAppMedia(
             await st.socket!.fetchMessageHistory(
               50,
               { remoteJid: anchorJid, fromMe: anchor.fromMe, id: anchor.id },
-              anchor.timestamp + 1000
+              anchorTsMs + 1000
             );
           } catch (err) {
             console.warn("[WhatsApp Media] fetchMessageHistory failed:", err);
@@ -1869,7 +1873,27 @@ export async function downloadWhatsAppMedia(
       }
       await inflight;
       raw = findRawMessage(st, userEmail, candidateJids, messageId);
+      if (!raw) {
+        console.warn("[WhatsApp Media] raw message still missing after fetchMessageHistory", {
+          jid,
+          anchorJid,
+          messageId,
+          anchorId: anchor.id,
+          anchorTsMs,
+        });
+      }
+    } else {
+      console.warn("[WhatsApp Media] target message not in st.messages", {
+        jid,
+        messageId,
+        candidateJids,
+      });
     }
+  } else if (!raw) {
+    console.warn("[WhatsApp Media] cannot fetch history, socket status:", st.status, {
+      jid,
+      messageId,
+    });
   }
   if (!raw) {
     // Fall back to persisted thumbnailDataUrl from store.json if available

@@ -128,9 +128,8 @@ export async function createApiKey(input: {
   createdBy: string;
 }): Promise<{ record: ApiKeyRecord; rawKey: string }> {
   await ensureApiKeyTables();
-  const rawRandom = crypto.randomBytes(24).toString("base64url");
-  const rawKey = `obx_live_${rawRandom}`;
-  const keyPrefix = rawKey.slice(0, 16);
+  const rawKey = crypto.randomBytes(32).toString("hex");
+  const keyPrefix = rawKey.slice(0, 10);
   const keyHash = hashApiKey(rawKey);
   const boundEmail = (input.boundEmail || "*").trim().toLowerCase() || "*";
   const boundPasswordEnc =
@@ -361,7 +360,7 @@ export async function removeApiKeyDevice(
 function decodeBearerUserToken(authHeader: string | null): SessionInfo | null {
   if (!authHeader || !authHeader.toLowerCase().startsWith("bearer ")) return null;
   const token = authHeader.slice(7).trim();
-  if (!token || token.startsWith("obx_")) return null;
+  if (!token || !token.startsWith("eyJ")) return null;
   try {
     const decoded = verifyAuthToken(token);
     const password = decoded.encryptedPass
@@ -540,7 +539,10 @@ export async function resolveApiSession(
       : "";
   const embedCtx = readEmbedCookie(req);
   const rawApiKey =
-    headerApiKey || (bearerRaw.startsWith("obx_") ? bearerRaw : "") || embedCtx?.apiKey || "";
+    headerApiKey ||
+    (bearerRaw && !bearerRaw.startsWith("eyJ") ? bearerRaw : "") ||
+    embedCtx?.apiKey ||
+    "";
 
   // Normal OneBox browser session (or direct user JWT when no API key is involved)
   if (!rawApiKey) {

@@ -24,7 +24,7 @@ function EmbedBootstrap() {
   const apiKey = (searchParams.get("apiKey") || searchParams.get("key") || "").trim();
   const [asyncError, setAsyncError] = useState<string | null>(null);
   const error = !apiKey
-    ? "Missing API key. Pass ?apiKey=obx_live_... in the embed URL."
+    ? "Missing API key. Pass ?apiKey=YOUR_API_KEY in the embed URL."
     : asyncError;
 
   useEffect(() => {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireApiSession } from "@/lib/services/api-key.service";
 import {
   decryptMailSecret,
-  getSessionFromRequest,
   readAccountTokensCookie,
   verifyAuthToken,
 } from "@/lib/services/auth.service";
@@ -10,7 +10,9 @@ import { performImapAction } from "@/lib/services/imap.service";
 
 export async function POST(req: NextRequest) {
   try {
-    const session = getSessionFromRequest(req);
+    const auth = await requireApiSession(req, "mail_send");
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const { folder, uids, action, accountEmail } = await req.json();
     const targetAccount =
       typeof accountEmail === "string" ? accountEmail.trim().toLowerCase() : "";

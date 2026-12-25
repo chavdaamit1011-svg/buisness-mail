@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { getSessionFromRequest } from "@/lib/services/auth.service";
+import { requireApiSession } from "@/lib/services/api-key.service";
 import {
   getPublicOrigin,
   resolveSessionMailCreds,
@@ -20,7 +20,9 @@ import {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = getSessionFromRequest(req);
+    const auth = await requireApiSession(req, "mail_send");
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const body = await req.json();
     const {
       from,

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { getSessionFromRequest } from "@/lib/services/auth.service";
+import { requireApiSession } from "@/lib/services/api-key.service";
 
 async function ensureDraftsTable() {
   await query(`
@@ -28,8 +28,15 @@ async function ensureDraftsTable() {
 }
 
 export async function GET(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session || !isDatabaseConfigured()) {
+  const auth = await requireApiSession(req, "mail_drafts");
+  if (!auth.ok) {
+    if (!req.headers.get("x-api-key") && !req.headers.get("authorization")) {
+      return NextResponse.json({ ok: true, drafts: [] });
+    }
+    return auth.response;
+  }
+  const session = auth.session;
+  if (!isDatabaseConfigured()) {
     return NextResponse.json({ ok: true, drafts: [] });
   }
 
@@ -64,10 +71,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireApiSession(req, "mail_drafts");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ ok: true, stored: "memory" });
   }
@@ -114,10 +120,9 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireApiSession(req, "mail_drafts");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ ok: true });
   }
@@ -144,10 +149,9 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireApiSession(req, "mail_drafts");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ ok: true });
   }

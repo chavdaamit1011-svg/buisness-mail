@@ -179,6 +179,7 @@ export async function POST(req: NextRequest) {
 
       const response = NextResponse.json({
         ok: true,
+        token,
         user: {
           id: 0,
           email: cleanEmail,
@@ -350,6 +351,7 @@ export async function POST(req: NextRequest) {
 
     const response = NextResponse.json({
       ok: true,
+      token,
       user: {
         id: userId,
         email: cleanEmail,

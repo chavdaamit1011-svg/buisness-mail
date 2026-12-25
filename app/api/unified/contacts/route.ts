@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { requireApiSession } from "@/lib/services/api-key.service";
 import {
-  getSessionFromRequest,
   getUserPermissions,
   readAccountTokensCookie,
 } from "@/lib/services/auth.service";
@@ -31,13 +31,11 @@ async function ensureUnifiedContactsTable() {
   `).catch(() => null);
 }
 
-function getOwnerEmails(req: NextRequest): string[] {
-  const session = getSessionFromRequest(req);
-  if (!session?.email) return [];
+function getOwnerEmails(req: NextRequest, primaryEmail: string): string[] {
   const linked = readAccountTokensCookie(req);
   return Array.from(
     new Set([
-      session.email.toLowerCase(),
+      primaryEmail.toLowerCase(),
       ...Object.keys(linked).map((e) => e.trim().toLowerCase()),
     ])
   ).filter(Boolean);
@@ -70,10 +68,9 @@ async function detectOneBoxEmails(emails: string[]): Promise<string[]> {
 }
 
 export async function GET(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session?.email) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireApiSession(req, "unified");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   const perms = await getUserPermissions(session.email, session.role);
   if (!perms.allowUnified) {
     return NextResponse.json(
@@ -86,7 +83,7 @@ export async function GET(req: NextRequest) {
   }
 
   await ensureUnifiedContactsTable();
-  const owners = getOwnerEmails(req);
+  const owners = getOwnerEmails(req, session.email);
   const [res, domainsRes] = await Promise.all([
     query<{
       id: string;
@@ -151,10 +148,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session?.email) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireApiSession(req, "unified");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   const perms = await getUserPermissions(session.email, session.role);
   if (!perms.allowUnified) {
     return NextResponse.json(
@@ -290,17 +286,16 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session?.email) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireApiSession(req, "unified");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   const id = req.nextUrl.searchParams.get("id")?.trim() || "";
   if (!id) {
     return NextResponse.json({ ok: false, error: "Contact id is required" }, { status: 400 });
   }
   if (isDatabaseConfigured()) {
     await ensureUnifiedContactsTable();
-    const owners = getOwnerEmails(req);
+    const owners = getOwnerEmails(req, session.email);
     await query(
       `DELETE FROM unified_contacts WHERE id = $1 AND LOWER(owner_email) = ANY($2)`,
       [id, owners]

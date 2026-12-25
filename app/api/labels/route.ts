@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { getSessionFromRequest } from "@/lib/services/auth.service";
+import { requireApiSession } from "@/lib/services/api-key.service";
 
 async function ensureLabelsTables() {
   await query(`
@@ -56,8 +56,15 @@ function mapLabelRow(row: {
 }
 
 export async function GET(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session || !isDatabaseConfigured()) {
+  const auth = await requireApiSession(req, "labels");
+  if (!auth.ok) {
+    if (!req.headers.get("x-api-key") && !req.headers.get("authorization")) {
+      return NextResponse.json({ ok: true, labels: [], assignments: {} });
+    }
+    return auth.response;
+  }
+  const session = auth.session;
+  if (!isDatabaseConfigured()) {
     return NextResponse.json({ ok: true, labels: [], assignments: {} });
   }
 
@@ -126,13 +133,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, error: "Sign in required." },
-      { status: 401 }
-    );
-  }
+  const auth = await requireApiSession(req, "labels");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       { ok: false, error: "DATABASE_URL is not configured." },
@@ -220,13 +223,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, error: "Sign in required." },
-      { status: 401 }
-    );
-  }
+  const auth = await requireApiSession(req, "labels");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       { ok: false, error: "DATABASE_URL is not configured." },
@@ -316,13 +315,9 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, error: "Sign in required." },
-      { status: 401 }
-    );
-  }
+  const auth = await requireApiSession(req, "labels");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       { ok: false, error: "DATABASE_URL is not configured." },

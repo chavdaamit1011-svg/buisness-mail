@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireApiSession } from "@/lib/services/api-key.service";
 import {
-  getSessionFromRequest,
   getUserPermissions,
   readAccountTokensCookie,
 } from "@/lib/services/auth.service";
@@ -47,10 +47,9 @@ function resolveWhatsAppUserKey(
 }
 
 export async function GET(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session?.email) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireApiSession(req, "whatsapp");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   const perms = await getUserPermissions(session.email, session.role);
   if (!perms.allowWhatsapp) {
     return NextResponse.json(
@@ -116,10 +115,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session?.email) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireApiSession(req, "whatsapp");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   const perms = await getUserPermissions(session.email, session.role);
   if (!perms.allowWhatsapp) {
     return NextResponse.json(

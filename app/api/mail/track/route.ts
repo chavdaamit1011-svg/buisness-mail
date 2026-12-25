@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { requireApiSession } from "@/lib/services/api-key.service";
 import {
   getSessionFromRequest,
   readAccountTokensCookie,
@@ -22,10 +23,9 @@ export async function GET(req: NextRequest) {
 
   // 1. Detailed timeline events for a single tracked email
   if (action === "events" && id) {
-    const session = getSessionFromRequest(req);
-    if (!session?.email) {
-      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await requireApiSession(req, "mail_tracking");
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     if (!isDatabaseConfigured()) {
       return NextResponse.json({ ok: true, events: [], reports: [] });
     }
@@ -159,10 +159,9 @@ export async function GET(req: NextRequest) {
 
   // 3. Authenticated status list for OneBox Sent folder
   if (action === "list") {
-    const session = getSessionFromRequest(req);
-    if (!session?.email) {
-      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await requireApiSession(req, "mail_tracking");
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     if (!isDatabaseConfigured()) {
       return NextResponse.json({ ok: true, items: [] });
     }
@@ -269,10 +268,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session?.email) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireApiSession(req, "mail_tracking");
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   const body = await req.json().catch(() => ({}));
 
   if (body?.action === "mark_read") {

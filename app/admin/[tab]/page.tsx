@@ -2,7 +2,7 @@ import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
 import type { AdminTab } from "../../components/AdminWorkspace";
 
-const VALID_TABS: AdminTab[] = ["dashboard", "domains", "mailboxes", "reports"];
+const VALID_TABS: AdminTab[] = ["dashboard", "domains", "mailboxes", "reports", "api-keys"];
 
 export function generateStaticParams() {
   return VALID_TABS.map((tab) => ({ tab }));

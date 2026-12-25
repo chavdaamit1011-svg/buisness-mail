@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { requireApiSession } from "@/lib/services/api-key.service";
 import {
   decryptMailSecret,
-  getSessionFromRequest,
   readAccountTokensCookie,
   verifyAuthToken,
 } from "@/lib/services/auth.service";
@@ -81,7 +81,9 @@ async function attachSenderAvatars<T extends { from?: string }>(
 
 export async function GET(req: NextRequest) {
   try {
-    const session = getSessionFromRequest(req);
+    const auth = await requireApiSession(req, "mail_read");
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const folder = req.nextUrl.searchParams.get("folder") || "INBOX";
     const limit = Math.max(1, Number(req.nextUrl.searchParams.get("limit") || 50));
     const page = Math.max(1, Number(req.nextUrl.searchParams.get("page") || 1));
@@ -335,7 +337,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = getSessionFromRequest(req);
+    const auth = await requireApiSession(req, "mail_read");
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const body = await req.json();
     const { host, port, secure, user, pass, mailbox, limit } = body ?? {};
 

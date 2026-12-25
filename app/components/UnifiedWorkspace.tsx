@@ -339,6 +339,7 @@ export default function UnifiedWorkspace() {
   const [trackingMap, setTrackingMap] = useState<Record<string, MailTrackingRecord>>({});
   const [waChats, setWaChats] = useState<RealWaChat[]>([]);
   const [waProfileId, setWaProfileId] = useState("default");
+  const [waConnected, setWaConnected] = useState(false);
   const [waMessages, setWaMessages] = useState<RealWaMessage[]>([]);
   const [loadingTimeline, setLoadingTimeline] = useState(false);
 
@@ -413,6 +414,9 @@ export default function UnifiedWorkspace() {
         }
         if (Array.isArray(cData?.oneboxDomains)) {
           setOneboxDomains(cData.oneboxDomains);
+        }
+        if (typeof cData?.whatsappConnected === "boolean") {
+          setWaConnected(cData.whatsappConnected);
         }
       }
 
@@ -503,6 +507,7 @@ export default function UnifiedWorkspace() {
       if (waRes.ok) {
         const wData = await waRes.json().catch(() => null);
         if (wData?.profileId) setWaProfileId(wData.profileId);
+        if (wData?.status) setWaConnected(wData.status === "connected");
         if (Array.isArray(wData?.chats)) {
           setWaChats(wData.chats.filter((c: RealWaChat) => !c.isGroup));
         }
@@ -555,6 +560,11 @@ export default function UnifiedWorkspace() {
   );
 
   const loadWhatsAppForContact = useCallback(async (contact: UnifiedContact) => {
+    if (!contact.whatsappJid || contact.whatsappJid.startsWith("email:")) {
+      setWaMessages([]);
+      setLoadingTimeline(false);
+      return;
+    }
     const loadId = ++waLoadIdRef.current;
     setLoadingTimeline(true);
     try {
@@ -900,15 +910,16 @@ export default function UnifiedWorkspace() {
         ? [...linkedEmails, pendingEmail]
         : linkedEmails;
 
-    if (!verifiedWa) {
-      setLinkError("Step 1: Verify or select a contact number with an active WhatsApp account.");
+    if (waConnected && phoneInput.trim() && !verifiedWa) {
+      setLinkError("Verify or select the WhatsApp number first, or clear the phone field to save Multi-Email only.");
       return;
     }
     if (finalEmails.length === 0) {
-      setLinkError("Step 2: Add at least one email address for this contact.");
+      setLinkError("Add at least one email address for this contact.");
       return;
     }
 
+    const useWhatsApp = Boolean(waConnected && verifiedWa);
     setSavingLink(true);
     try {
       const res = await fetch("/api/unified/contacts", {
@@ -916,10 +927,12 @@ export default function UnifiedWorkspace() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           displayName:
-            linkDisplayName.trim() || verifiedWa.name || finalEmails[0].split("@")[0],
+            linkDisplayName.trim() ||
+            (useWhatsApp ? verifiedWa?.name : undefined) ||
+            finalEmails[0].split("@")[0],
           emails: finalEmails,
-          whatsappJid: verifiedWa.jid,
-          whatsappPhone: verifiedWa.phone,
+          whatsappJid: useWhatsApp ? verifiedWa!.jid : "",
+          whatsappPhone: useWhatsApp ? verifiedWa!.phone : null,
           whatsappProfileId: waProfileId,
         }),
       });
@@ -934,7 +947,11 @@ export default function UnifiedWorkspace() {
       });
       setActiveContactId(data.contact.id);
       setLinkModalOpen(false);
-      setNotice(`Saved ${data.contact.displayName} (${finalEmails.length} email + WhatsApp)`);
+      setNotice(
+        useWhatsApp
+          ? `Saved ${data.contact.displayName} (${finalEmails.length} email + WhatsApp)`
+          : `Saved ${data.contact.displayName} (${finalEmails.length} email)`
+      );
       setTimeout(() => setNotice(null), 3000);
     } finally {
       setSavingLink(false);
@@ -1184,7 +1201,13 @@ export default function UnifiedWorkspace() {
                     className={`flex items-center justify-between gap-2 px-3.5 py-3 cursor-pointer transition-colors ${
                       isActive ? "bg-[#2a7de1]/8" : "hover:bg-[#f8f8f6]"
                     }`}
-                    onClick={() => setActiveContactId(c.id)}
+                    onClick={() => {
+                      setActiveContactId(c.id);
+                      if (!c.whatsappJid || c.whatsappJid.startsWith("email:")) {
+                        setReplyChannel("email");
+                        setTimelineChannel("email");
+                      }
+                    }}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#2a7de1] to-[#128C7E] text-white flex items-center justify-center text-xs font-semibold shrink-0">
@@ -1206,7 +1229,9 @@ export default function UnifiedWorkspace() {
                           {emailsList.length > 1 ? ` +${emailsList.length - 1} more` : ""}
                         </p>
                         <p className="text-[10px] text-[#128C7E] truncate">
-                          WhatsApp: {formatPhoneLabel(c.whatsappPhone, c.whatsappJid)}
+                          {c.whatsappJid && !c.whatsappJid.startsWith("email:")
+                            ? `WhatsApp: ${formatPhoneLabel(c.whatsappPhone, c.whatsappJid)}`
+                            : "Multi-Email Only"}
                         </p>
                       </div>
                     </div>
@@ -1267,13 +1292,15 @@ export default function UnifiedWorkspace() {
                       <h3 className="text-sm font-semibold text-[#181c1a] truncate">
                         {activeContact.displayName}
                       </h3>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#25D366]/12 text-[#128C7E] text-[10px] font-medium">
-                        <Phone className="w-2.5 h-2.5" />
-                        {formatPhoneLabel(
-                          activeContact.whatsappPhone,
-                          activeContact.whatsappJid
-                        )}
-                      </span>
+                      {activeContact.whatsappJid && !activeContact.whatsappJid.startsWith("email:") && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#25D366]/12 text-[#128C7E] text-[10px] font-medium">
+                          <Phone className="w-2.5 h-2.5" />
+                          {formatPhoneLabel(
+                            activeContact.whatsappPhone,
+                            activeContact.whatsappJid
+                          )}
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1">
                       {(activeContact.emails?.length
@@ -1603,21 +1630,23 @@ export default function UnifiedWorkspace() {
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-medium text-[#5a655e]">Reply via:</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReplyChannel("whatsapp");
-                      setTimelineChannel("whatsapp");
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
-                      replyChannel === "whatsapp"
-                        ? "bg-[#128C7E] text-white"
-                        : "bg-[#f2f3ef] text-[#5a655e]"
-                    }`}
-                  >
-                    <MessageSquare className="w-3 h-3" />
-                    <span>WhatsApp</span>
-                  </button>
+                  {activeContact.whatsappJid && !activeContact.whatsappJid.startsWith("email:") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyChannel("whatsapp");
+                        setTimelineChannel("whatsapp");
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                        replyChannel === "whatsapp"
+                          ? "bg-[#128C7E] text-white"
+                          : "bg-[#f2f3ef] text-[#5a655e]"
+                      }`}
+                    >
+                      <MessageSquare className="w-3 h-3" />
+                      <span>WhatsApp</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1845,10 +1874,12 @@ export default function UnifiedWorkspace() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-semibold text-[#181c1a]">
-                  Link WhatsApp Number + Multi-Email
+                  {waConnected ? "Link WhatsApp Number + Multi-Email" : "Add Multi-Email Contact"}
                 </h3>
                 <p className="text-xs text-[#5a655e]">
-                  Add a number with an active WhatsApp account, then link one or more emails.
+                  {waConnected
+                    ? "Link a WhatsApp number with one or more emails, or add Multi-Email only."
+                    : "WhatsApp is not connected. Connect WhatsApp in the WhatsApp tab first to link a number + email."}
                 </p>
               </div>
               <button
@@ -1866,10 +1897,22 @@ export default function UnifiedWorkspace() {
               </div>
             )}
 
-            {/* Step 1: WhatsApp Number + Compact WhatsApp Contact Picker Icon */}
+            {!waConnected ? (
+              <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
+                <span>
+                  WhatsApp inbox me connect karne ke baad hi WhatsApp number + email link kar sakte ho. Abhi sirf Multi-Email add ho sakta hai.
+                </span>
+                <Link
+                  href="/whatsapp"
+                  className="px-2.5 py-1 rounded-lg bg-[#128C7E] text-white text-[11px] font-semibold shrink-0 hover:bg-[#0e7266]"
+                >
+                  Connect WhatsApp
+                </Link>
+              </div>
+            ) : (
             <div className="space-y-1.5 relative">
               <label className="text-xs font-semibold text-[#181c1a]">
-                1. WhatsApp Contact Number
+                1. WhatsApp Contact Number (optional for Multi-Email only)
               </label>
               <div className="flex gap-2">
                 <input
@@ -1916,6 +1959,7 @@ export default function UnifiedWorkspace() {
                 </div>
               )}
             </div>
+            )}
 
             {/* Step 2: Clean Multi-Email Input + Subtle Typeahead */}
             <div className="space-y-1.5">

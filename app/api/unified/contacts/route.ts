@@ -6,6 +6,54 @@ import {
   getUserPermissions,
   readAccountTokensCookie,
 } from "@/lib/services/auth.service";
+import {
+  getWhatsAppState,
+  hasSavedWhatsAppSession,
+} from "@/lib/services/whatsapp.service";
+
+function getUnifiedEnvScope(req: NextRequest): "local" | "live" {
+  const rawHost = (
+    req.headers.get("x-forwarded-host") ||
+    req.headers.get("host") ||
+    ""
+  )
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  const hostOnly = rawHost.split(":")[0];
+  if (
+    !hostOnly ||
+    hostOnly === "localhost" ||
+    hostOnly === "127.0.0.1" ||
+    hostOnly === "::1" ||
+    hostOnly.startsWith("192.168.") ||
+    hostOnly.startsWith("10.")
+  ) {
+    return "local";
+  }
+  return "live";
+}
+
+function resolveWhatsAppUserKey(
+  req: NextRequest,
+  primaryEmail: string,
+  profileId = "default"
+): string {
+  if (profileId !== "default") {
+    return `${primaryEmail}::${profileId}`;
+  }
+  if (hasSavedWhatsAppSession(primaryEmail)) return primaryEmail;
+  const linked = readAccountTokensCookie(req);
+  for (const linkedEmail of Object.keys(linked)) {
+    if (
+      linkedEmail.toLowerCase() !== primaryEmail.toLowerCase() &&
+      hasSavedWhatsAppSession(linkedEmail)
+    ) {
+      return linkedEmail;
+    }
+  }
+  return primaryEmail;
+}
 
 async function ensureUnifiedContactsTable() {
   if (!isDatabaseConfigured()) return;
@@ -19,15 +67,21 @@ async function ensureUnifiedContactsTable() {
       whatsapp_jid TEXT NOT NULL,
       whatsapp_phone TEXT,
       whatsapp_profile_id TEXT NOT NULL DEFAULT 'default',
+      env_scope TEXT NOT NULL DEFAULT 'live',
       verified BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (owner_email, whatsapp_jid)
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE unified_contacts
       ADD COLUMN IF NOT EXISTS emails JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE unified_contacts
+      ADD COLUMN IF NOT EXISTS env_scope TEXT NOT NULL DEFAULT 'live';
+    ALTER TABLE unified_contacts
+      DROP CONSTRAINT IF EXISTS unified_contacts_owner_email_whatsapp_jid_key;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_unified_contacts_scope_owner_jid
+      ON unified_contacts (env_scope, LOWER(owner_email), whatsapp_jid);
     CREATE INDEX IF NOT EXISTS idx_unified_contacts_owner
-      ON unified_contacts (LOWER(owner_email), updated_at DESC);
+      ON unified_contacts (env_scope, LOWER(owner_email), updated_at DESC);
   `).catch(() => null);
 }
 
@@ -83,6 +137,9 @@ export async function GET(req: NextRequest) {
   }
 
   await ensureUnifiedContactsTable();
+  const envScope = getUnifiedEnvScope(req);
+  const waUserKey = resolveWhatsAppUserKey(req, session.email);
+  const whatsappConnected = getWhatsAppState(waUserKey).status === "connected";
   const owners = getOwnerEmails(req, session.email);
   const [res, domainsRes] = await Promise.all([
     query<{
@@ -101,9 +158,9 @@ export async function GET(req: NextRequest) {
       `SELECT id, owner_email, display_name, email, emails, whatsapp_jid, whatsapp_phone,
               whatsapp_profile_id, verified, created_at, updated_at
        FROM unified_contacts
-       WHERE LOWER(owner_email) = ANY($1)
+       WHERE env_scope = $1 AND LOWER(owner_email) = ANY($2)
        ORDER BY updated_at DESC`,
-      [owners]
+      [envScope, owners]
     ).catch(() => null),
     query<{ name: string }>(`SELECT LOWER(name) AS name FROM virtual_domains`).catch(() => null),
   ]);
@@ -120,6 +177,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     ok: true,
+    whatsappConnected,
     oneboxDomains: (domainsRes?.rows || []).map((d) => d.name),
     contacts: rows.map((r) => {
       const emailsList = Array.from(
@@ -172,7 +230,7 @@ export async function POST(req: NextRequest) {
     new Set(rawEmails.filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))
   );
 
-  const whatsappJid = String(body?.whatsappJid || "").trim();
+  const rawWhatsappJid = String(body?.whatsappJid || "").trim();
   const whatsappPhone = body?.whatsappPhone
     ? String(body.whatsappPhone).replace(/\D/g, "")
     : null;
@@ -185,22 +243,41 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
-  if (!whatsappJid || !whatsappJid.includes("@")) {
+
+  const envScope = getUnifiedEnvScope(req);
+  const waUserKey = resolveWhatsAppUserKey(req, session.email, whatsappProfileId);
+  const whatsappConnected = getWhatsAppState(waUserKey).status === "connected";
+  const isRealWhatsAppJid =
+    Boolean(rawWhatsappJid) && rawWhatsappJid.includes("@") && !rawWhatsappJid.startsWith("email:");
+
+  if (isRealWhatsAppJid && !whatsappConnected) {
     return NextResponse.json(
-      { ok: false, error: "Valid WhatsApp contact JID is required." },
+      {
+        ok: false,
+        error:
+          "Connect WhatsApp in the WhatsApp tab first to link a WhatsApp number + email. Without WhatsApp connected, you can save Multi-Email contacts only.",
+      },
       { status: 400 }
     );
   }
 
+  const primaryEmail = emails[0];
+  const whatsappJid = isRealWhatsAppJid
+    ? rawWhatsappJid
+    : `email:${crypto
+        .createHash("sha1")
+        .update(emails.slice().sort().join(","))
+        .digest("hex")
+        .slice(0, 16)}`;
+
   await ensureUnifiedContactsTable();
   const id = crypto.randomUUID();
   const ownerEmail = session.email.toLowerCase();
-  const primaryEmail = emails[0];
   const finalName = displayName || primaryEmail.split("@")[0];
 
   const existingRes = await query<{ id: string }>(
-    `SELECT id FROM unified_contacts WHERE LOWER(owner_email) = $1 AND whatsapp_jid = $2 LIMIT 1`,
-    [ownerEmail, whatsappJid]
+    `SELECT id FROM unified_contacts WHERE env_scope = $1 AND LOWER(owner_email) = $2 AND whatsapp_jid = $3 LIMIT 1`,
+    [envScope, ownerEmail, whatsappJid]
   ).catch(() => null);
   const existingId = existingRes?.rows[0]?.id;
 
@@ -225,11 +302,20 @@ export async function POST(req: NextRequest) {
            emails = $4::jsonb,
            whatsapp_phone = COALESCE($5, whatsapp_phone),
            whatsapp_profile_id = $6,
+           verified = $7,
            updated_at = NOW()
        WHERE id = $1
        RETURNING id, owner_email, display_name, email, emails, whatsapp_jid, whatsapp_phone,
                  whatsapp_profile_id, verified, created_at, updated_at`,
-      [existingId, finalName, primaryEmail, JSON.stringify(emails), whatsappPhone, whatsappProfileId]
+      [
+        existingId,
+        finalName,
+        primaryEmail,
+        JSON.stringify(emails),
+        isRealWhatsAppJid ? whatsappPhone : null,
+        whatsappProfileId,
+        isRealWhatsAppJid,
+      ]
     );
     row = upd.rows[0];
   } else {
@@ -247,8 +333,8 @@ export async function POST(req: NextRequest) {
       updated_at: string;
     }>(
       `INSERT INTO unified_contacts
-         (id, owner_email, display_name, email, emails, whatsapp_jid, whatsapp_phone, whatsapp_profile_id, verified)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, TRUE)
+         (id, owner_email, display_name, email, emails, whatsapp_jid, whatsapp_phone, whatsapp_profile_id, env_scope, verified)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)
        RETURNING id, owner_email, display_name, email, emails, whatsapp_jid, whatsapp_phone,
                  whatsapp_profile_id, verified, created_at, updated_at`,
       [
@@ -258,8 +344,10 @@ export async function POST(req: NextRequest) {
         primaryEmail,
         JSON.stringify(emails),
         whatsappJid,
-        whatsappPhone,
+        isRealWhatsAppJid ? whatsappPhone : null,
         whatsappProfileId,
+        envScope,
+        isRealWhatsAppJid,
       ]
     );
     row = ins.rows[0];
@@ -295,10 +383,11 @@ export async function DELETE(req: NextRequest) {
   }
   if (isDatabaseConfigured()) {
     await ensureUnifiedContactsTable();
+    const envScope = getUnifiedEnvScope(req);
     const owners = getOwnerEmails(req, session.email);
     await query(
-      `DELETE FROM unified_contacts WHERE id = $1 AND LOWER(owner_email) = ANY($2)`,
-      [id, owners]
+      `DELETE FROM unified_contacts WHERE id = $1 AND env_scope = $2 AND LOWER(owner_email) = ANY($3)`,
+      [id, envScope, owners]
     );
   }
   return NextResponse.json({ ok: true });

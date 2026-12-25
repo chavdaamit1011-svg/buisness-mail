@@ -44,10 +44,13 @@ export interface WaMessageItem {
   mimeType?: string;
   hasMedia?: boolean;
   thumbnailDataUrl?: string;
+  originalUrl?: string;
   fileSize?: number;
   width?: number;
   height?: number;
   isMediaDownloaded?: boolean;
+  mediaStatus?: "pending" | "downloading" | "downloaded" | "failed";
+  mediaError?: string;
   quotedText?: string;
 }
 
@@ -695,15 +698,36 @@ function recordIncomingMessage(
     mimeType: parsed.mimeType,
     hasMedia: parsed.hasMedia,
     thumbnailDataUrl,
+    originalUrl: parsed.hasMedia
+      ? `/api/whatsapp?downloadJid=${encodeURIComponent(jid)}&messageId=${encodeURIComponent(id)}`
+      : undefined,
+    mediaStatus: parsed.hasMedia ? "pending" : undefined,
     quotedText: parsed.quotedText,
   };
 
   st.rawMessages.set(`${jid}::${id}`, msg);
   if (parsed.hasMedia && st.ownerEmail) {
     writeDiskMediaRef(st.ownerEmail, `${jid}::${id}`, msg);
-    if (incrementUnread && parsed.mediaType === "image") {
-      void downloadAndPersistOriginalMedia(st.ownerEmail, st, jid, id, msg);
-    }
+  }
+
+  if (parsed.mediaType === "image") {
+    const imgMsg = unwrapped?.imageMessage;
+    console.info("[WhatsApp Media] Incoming image message", {
+      messageId: id,
+      remoteJid: jid,
+      messageType: incrementUnread ? "notify" : "append/history",
+      hasImageMessage: Boolean(imgMsg),
+      hasJpegThumbnail: Boolean(imgMsg?.jpegThumbnail),
+      jpegThumbnailBytes: imgMsg?.jpegThumbnail
+        ? typeof imgMsg.jpegThumbnail === "string"
+          ? Buffer.from(imgMsg.jpegThumbnail, "base64").length
+          : Buffer.from(imgMsg.jpegThumbnail).length
+        : 0,
+      hasMediaKey: Boolean(imgMsg?.mediaKey && imgMsg.mediaKey.length > 0),
+      hasDirectPath: Boolean(imgMsg?.directPath),
+      hasCompleteWAMessage: Boolean(msg?.key && msg?.message),
+      mimeType: parsed.mimeType,
+    });
   }
 
   const list = st.messages.get(jid) || [];
@@ -729,6 +753,15 @@ function recordIncomingMessage(
           : prev.reactions,
     };
     st.messages.set(jid, updated);
+  }
+
+  if (
+    parsed.mediaType === "image" &&
+    st.ownerEmail &&
+    st.socket &&
+    st.status === "connected"
+  ) {
+    void downloadAndPersistOriginalMedia(st.ownerEmail, st, jid, id, msg);
   }
 
   const prevChat = st.chats.get(jid);
@@ -1221,6 +1254,11 @@ export async function connectWhatsApp(
       }
       void fetchAvatar(c.id);
     }
+    console.info("[WhatsApp Media] messaging-history.set received", {
+      userEmail,
+      chatsCount: chats.length,
+      messagesCount: messages.length,
+    });
     for (const m of messages) {
       recordIncomingMessage(st, m);
     }
@@ -1776,7 +1814,7 @@ function writeDiskMedia(
     width?: number;
     height?: number;
   }
-) {
+): boolean {
   try {
     const { dir, binPath, metaPath } = getMediaDiskPaths(userEmail, cacheKey);
     fs.mkdirSync(dir, { recursive: true });
@@ -1792,8 +1830,11 @@ function writeDiskMedia(
       }),
       "utf8"
     );
-  } catch {
-    // Disk media cache is best-effort
+    const stat = fs.existsSync(binPath) ? fs.statSync(binPath) : null;
+    return Boolean(stat && stat.size > 0);
+  } catch (err) {
+    console.error("[WhatsApp Media] writeDiskMedia failed:", err);
+    return false;
   }
 }
 
@@ -1849,7 +1890,15 @@ function updateStoredMediaMetadata(
   st: WaClientState,
   jid: string,
   messageId: string,
-  meta: { fileSize: number; width?: number; height?: number; mimeType?: string }
+  meta: {
+    fileSize?: number;
+    width?: number;
+    height?: number;
+    mimeType?: string;
+    isMediaDownloaded?: boolean;
+    mediaStatus: "pending" | "downloading" | "downloaded" | "failed";
+    mediaError?: string;
+  }
 ) {
   let changed = false;
   for (const candJid of resolveMappedJids(st, jid)) {
@@ -1860,11 +1909,16 @@ function updateStoredMediaMetadata(
     const updated = [...list];
     updated[idx] = {
       ...updated[idx],
-      fileSize: meta.fileSize,
+      fileSize: meta.fileSize ?? updated[idx].fileSize,
       width: meta.width ?? updated[idx].width,
       height: meta.height ?? updated[idx].height,
       mimeType: meta.mimeType || updated[idx].mimeType,
-      isMediaDownloaded: true,
+      isMediaDownloaded: meta.isMediaDownloaded ?? updated[idx].isMediaDownloaded,
+      mediaStatus: meta.mediaStatus,
+      mediaError: meta.mediaError,
+      originalUrl:
+        updated[idx].originalUrl ||
+        `/api/whatsapp?downloadJid=${encodeURIComponent(candJid)}&messageId=${encodeURIComponent(messageId)}`,
     };
     st.messages.set(candJid, updated);
     changed = true;
@@ -1896,6 +1950,9 @@ async function downloadAndPersistOriginalMedia(
       width: existingDisk.width,
       height: existingDisk.height,
       mimeType: existingDisk.mimeType,
+      isMediaDownloaded: true,
+      mediaStatus: "downloaded",
+      mediaError: undefined,
     });
     return existingDisk;
   }
@@ -1906,8 +1963,30 @@ async function downloadAndPersistOriginalMedia(
 
   const task = (async () => {
     const sock = socketOverride ?? (st.socket && st.status === "connected" ? st.socket : null);
-    if (!sock) return null;
+    if (!sock) {
+      console.warn("[WhatsApp Media] Cannot download original media: socket not connected", {
+        messageId,
+        jid,
+        status: st.status,
+      });
+      return null;
+    }
     const parsed = extractMessageContent(raw);
+    const unwrapped = unwrapInnerMessage(raw.message);
+    const imgMsg = unwrapped?.imageMessage;
+    updateStoredMediaMetadata(userEmail, st, jid, messageId, {
+      mediaStatus: "downloading",
+      mediaError: undefined,
+    });
+    console.info("[WhatsApp Media] Starting downloadMediaMessage", {
+      messageId,
+      jid,
+      hasCompleteWAMessage: Boolean(raw?.key && raw?.message),
+      hasImageMessage: Boolean(imgMsg),
+      hasMediaKey: Boolean(imgMsg?.mediaKey && imgMsg.mediaKey.length > 0),
+      hasDirectPath: Boolean(imgMsg?.directPath),
+      mimeType: parsed.mimeType,
+    });
     try {
       const buf = (await downloadMediaMessage(
         raw,
@@ -1920,7 +1999,9 @@ async function downloadAndPersistOriginalMedia(
           reuploadRequest: sock.updateMediaMessage,
         }
       )) as Buffer;
-      if (!Buffer.isBuffer(buf) || buf.length === 0) return null;
+      if (!Buffer.isBuffer(buf) || buf.length === 0) {
+        throw new Error("downloadMediaMessage returned an empty buffer.");
+      }
       const mimeType = parsed.mimeType || "application/octet-stream";
       const ext = mimeType.split("/")[1]?.split(";")[0]?.replace(/[^a-z0-9]/gi, "") || "bin";
       const fileName = parsed.fileName || `whatsapp-${messageId}.${ext}`;
@@ -1933,17 +2014,43 @@ async function downloadAndPersistOriginalMedia(
         width: dims.width,
         height: dims.height,
       };
+      const saved = writeDiskMedia(userEmail, cacheKey, result);
+      if (!saved) {
+        throw new Error("Failed to persist downloaded media buffer to disk.");
+      }
       st.mediaCache?.set(cacheKey, result);
-      writeDiskMedia(userEmail, cacheKey, result);
       updateStoredMediaMetadata(userEmail, st, jid, messageId, {
         fileSize: buf.length,
         width: dims.width,
         height: dims.height,
         mimeType,
+        isMediaDownloaded: true,
+        mediaStatus: "downloaded",
+        mediaError: undefined,
+      });
+      console.info("[WhatsApp Media] Original media downloaded and saved", {
+        messageId,
+        jid,
+        bufferBytes: buf.length,
+        mimeType,
+        width: dims.width,
+        height: dims.height,
+        storedUrl: `/api/whatsapp?downloadJid=${encodeURIComponent(jid)}&messageId=${encodeURIComponent(messageId)}`,
       });
       return result;
     } catch (err) {
-      console.warn("[WhatsApp Media] downloadMediaMessage failed:", err);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[WhatsApp Media] downloadMediaMessage failed:", {
+        messageId,
+        jid,
+        error: msg,
+        stack: err instanceof Error ? err.stack : undefined,
+      });
+      updateStoredMediaMetadata(userEmail, st, jid, messageId, {
+        isMediaDownloaded: false,
+        mediaStatus: "failed",
+        mediaError: msg,
+      });
       return null;
     }
   })().finally(() => {
@@ -2035,19 +2142,24 @@ export async function downloadWhatsAppMedia(
     }
     const target = targetIdx >= 0 ? targetList[targetIdx] : undefined;
     if (target) {
-      const newest = targetList[targetList.length - 1] || target;
-      const anchor = targetIdx + 1 < targetList.length ? newest : target;
+      const anchor = targetIdx + 1 < targetList.length ? targetList[targetIdx + 1] : target;
       const anchorTsMs =
         anchor.timestamp > 1_000_000_000_000
           ? anchor.timestamp
           : (anchor.timestamp || Math.floor(Date.now() / 1000)) * 1000;
-      const flightKey = `${userEmail.toLowerCase()}::${anchorJid}`;
+      const flightKey = `${userEmail.toLowerCase()}::${anchorJid}::${anchor.id}`;
       let inflight = historyFetchInFlight.get(flightKey);
       if (!inflight) {
         inflight = (async () => {
           try {
+            console.info("[WhatsApp Media] Requesting fetchMessageHistory", {
+              anchorJid,
+              messageId,
+              anchorId: anchor.id,
+              anchorTsMs,
+            });
             await mediaSocket!.fetchMessageHistory(
-              50,
+              25,
               { remoteJid: anchorJid, fromMe: anchor.fromMe, id: anchor.id },
               anchorTsMs + 1000
             );

@@ -364,7 +364,8 @@ export default function UnifiedWorkspace() {
   const [timelineChannel, setTimelineChannel] = useState<"all" | "whatsapp" | "email">("whatsapp");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewError, setPreviewError] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [retryingPreview, setRetryingPreview] = useState(false);
   const [emailRecipientOpen, setEmailRecipientOpen] = useState(false);
   const [replyTargetEmail, setReplyTargetEmail] = useState("");
   const [replySubject, setReplySubject] = useState("");
@@ -1541,7 +1542,7 @@ export default function UnifiedWorkspace() {
                                 onClick={() => {
                                   if (!mediaUrl) return;
                                   setPreviewLoading(true);
-                                  setPreviewError(false);
+                                  setPreviewError(null);
                                   setPreviewImage(mediaUrl);
                                 }}
                                 className="mb-2 block cursor-zoom-in rounded-xl focus:outline-none"
@@ -1728,7 +1729,7 @@ export default function UnifiedWorkspace() {
           onClick={() => {
             setPreviewImage(null);
             setPreviewLoading(false);
-            setPreviewError(false);
+            setPreviewError(null);
           }}
         >
           <button
@@ -1737,7 +1738,7 @@ export default function UnifiedWorkspace() {
             onClick={() => {
               setPreviewImage(null);
               setPreviewLoading(false);
-              setPreviewError(false);
+              setPreviewError(null);
             }}
             className="fixed right-5 top-5 z-10 p-1 text-white/90 hover:text-white cursor-pointer transition-opacity"
           >
@@ -1755,20 +1756,39 @@ export default function UnifiedWorkspace() {
               className="max-w-sm rounded-2xl bg-[#181c1a] border border-white/15 px-5 py-4 text-center text-white space-y-3 shadow-2xl"
             >
               <p className="text-sm font-medium">Original image unavailable</p>
-              <p className="text-xs text-white/70">
-                WhatsApp did not return the full-resolution media for this message. Only the chat preview thumbnail is available.
-              </p>
+              <p className="text-xs text-white/70">{previewError}</p>
               <button
                 type="button"
-                onClick={() => {
-                  setPreviewError(false);
+                disabled={retryingPreview}
+                onClick={async () => {
+                  if (retryingPreview || !previewImage) return;
+                  setRetryingPreview(true);
+                  setPreviewError(null);
                   setPreviewLoading(true);
-                  const base = previewImage.split("&_retry=")[0];
-                  setPreviewImage(`${base}&_retry=${Date.now()}`);
+                  try {
+                    const base = previewImage.split("&_retry=")[0];
+                    const nextUrl = `${base}&_retry=${Date.now()}`;
+                    const res = await fetch(nextUrl, { cache: "no-store" });
+                    if (res.ok) {
+                      setPreviewImage(nextUrl);
+                    } else {
+                      const data = await res.json().catch(() => null);
+                      setPreviewLoading(false);
+                      setPreviewError(
+                        data?.error ||
+                          "WhatsApp did not return the full-resolution media for this message. Only the chat preview thumbnail is available."
+                      );
+                    }
+                  } catch {
+                    setPreviewLoading(false);
+                    setPreviewError("Network error while retrying original image download.");
+                  } finally {
+                    setRetryingPreview(false);
+                  }
                 }}
-                className="px-3.5 py-1.5 rounded-lg bg-[#128C7E] hover:bg-[#0e7266] text-xs font-medium cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg bg-[#128C7E] hover:bg-[#0e7266] disabled:opacity-60 text-xs font-medium cursor-pointer"
               >
-                Retry
+                {retryingPreview ? "Retrying..." : "Retry"}
               </button>
             </div>
           ) : (
@@ -1779,11 +1799,13 @@ export default function UnifiedWorkspace() {
               onClick={(event) => event.stopPropagation()}
               onLoad={() => {
                 setPreviewLoading(false);
-                setPreviewError(false);
+                setPreviewError(null);
               }}
               onError={() => {
                 setPreviewLoading(false);
-                setPreviewError(true);
+                setPreviewError(
+                  "WhatsApp did not return the full-resolution media for this message. Only the chat preview thumbnail is available."
+                );
               }}
               className={`max-h-[88vh] max-w-[92vw] w-auto h-auto rounded-xl object-contain shadow-2xl ${
                 previewLoading ? "hidden" : "block"

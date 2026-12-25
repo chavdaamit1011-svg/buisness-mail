@@ -1787,40 +1787,73 @@ export async function downloadWhatsAppMedia(
   messageId: string
 ): Promise<{ buffer: Buffer; mimeType: string; fileName: string; isThumbnail?: boolean } | null> {
   const st = getOrCreateState(userEmail);
-  const cacheKey = `${jid}::${messageId}`;
-  const cached = st.mediaCache?.get(cacheKey);
-  if (cached) return cached;
+  const candidateJids = resolveMappedJids(st, jid);
+  const primaryCacheKey = `${jid}::${messageId}`;
 
-  const diskCached = readDiskMedia(userEmail, cacheKey);
-  if (diskCached) {
-    st.mediaCache?.set(cacheKey, diskCached);
-    return diskCached;
+  for (const candJid of candidateJids) {
+    const key = `${candJid}::${messageId}`;
+    const cached = st.mediaCache?.get(key);
+    if (cached) return cached;
   }
 
-  let raw = st.rawMessages.get(cacheKey) || readDiskMediaRef(userEmail, cacheKey) || undefined;
+  for (const candJid of candidateJids) {
+    const key = `${candJid}::${messageId}`;
+    const diskCached = readDiskMedia(userEmail, key);
+    if (diskCached) {
+      st.mediaCache?.set(primaryCacheKey, diskCached);
+      return diskCached;
+    }
+  }
+
+  let raw: WAMessage | undefined;
+  for (const candJid of candidateJids) {
+    const key = `${candJid}::${messageId}`;
+    raw = st.rawMessages.get(key) || readDiskMediaRef(userEmail, key) || undefined;
+    if (raw) break;
+  }
+
   if (!raw && st.socket && st.status === "connected") {
-    const list = st.messages.get(jid) || [];
-    const idx = list.findIndex((m) => m.id === messageId);
-    const target = idx >= 0 ? list[idx] : undefined;
+    let targetList: WaMessageItem[] = [];
+    let targetIdx = -1;
+    let anchorJid = jid;
+    for (const candJid of candidateJids) {
+      const list = st.messages.get(candJid) || [];
+      const idx = list.findIndex((m) => m.id === messageId);
+      if (idx >= 0) {
+        targetList = list;
+        targetIdx = idx;
+        anchorJid = candJid;
+        break;
+      }
+    }
+    const target = targetIdx >= 0 ? targetList[targetIdx] : undefined;
     if (target) {
-      const newer = idx + 1 < list.length ? list[idx + 1] : target;
+      const newer =
+        targetIdx + 1 < targetList.length ? targetList[targetIdx + 1] : target;
       await st.socket
         .fetchMessageHistory(
           15,
-          { remoteJid: jid, fromMe: newer.fromMe, id: newer.id },
+          { remoteJid: anchorJid, fromMe: newer.fromMe, id: newer.id },
           newer.timestamp + 1000
         )
         .catch(() => null);
       for (let w = 0; w < 6; w++) {
         await new Promise((r) => setTimeout(r, 350));
-        raw = st.rawMessages.get(cacheKey);
+        for (const candJid of candidateJids) {
+          raw = st.rawMessages.get(`${candJid}::${messageId}`);
+          if (raw) break;
+        }
         if (raw) break;
       }
     }
   }
   if (!raw) {
     // Fall back to persisted thumbnailDataUrl from store.json if available
-    const persisted = (st.messages.get(jid) || []).find((m) => m.id === messageId);
+    let persisted: WaMessageItem | undefined;
+    for (const candJid of candidateJids) {
+      persisted = (st.messages.get(candJid) || []).find((m) => m.id === messageId);
+      if (persisted?.thumbnailDataUrl) break;
+    }
     if (persisted?.thumbnailDataUrl?.startsWith("data:image/jpeg;base64,")) {
       const b64 = persisted.thumbnailDataUrl.slice("data:image/jpeg;base64,".length);
       return {
@@ -1832,8 +1865,8 @@ export async function downloadWhatsAppMedia(
     }
     return null;
   }
-  st.rawMessages.set(cacheKey, raw);
-  writeDiskMediaRef(userEmail, cacheKey, raw);
+  st.rawMessages.set(primaryCacheKey, raw);
+  writeDiskMediaRef(userEmail, primaryCacheKey, raw);
   const parsed = extractMessageContent(raw);
   const unwrapped = unwrapInnerMessage(raw.message);
 
@@ -1854,11 +1887,12 @@ export async function downloadWhatsAppMedia(
           mimeType: parsed.mimeType || "application/octet-stream",
           fileName: parsed.fileName || `whatsapp-${messageId}`,
         };
-        st.mediaCache?.set(cacheKey, result);
-        writeDiskMedia(userEmail, cacheKey, result);
+        st.mediaCache?.set(primaryCacheKey, result);
+        writeDiskMedia(userEmail, primaryCacheKey, result);
         return result;
       }
-    } catch {
+    } catch (err) {
+      console.warn("[WhatsApp Media] downloadMediaMessage failed:", err);
       // Fall back to embedded jpegThumbnail if CDN media key expired
     }
   }
@@ -1871,13 +1905,12 @@ export async function downloadWhatsAppMedia(
     const thumbBuf =
       typeof thumb === "string" ? Buffer.from(thumb, "base64") : Buffer.from(thumb);
     if (thumbBuf.length > 0) {
-      const result = {
+      return {
         buffer: thumbBuf,
         mimeType: "image/jpeg",
         fileName: parsed.fileName || `whatsapp-${messageId}.jpg`,
+        isThumbnail: true,
       };
-      st.mediaCache?.set(cacheKey, result);
-      return result;
     }
   }
 

@@ -20,6 +20,33 @@ function extractSenderEmail(raw?: string): string {
   return (m ? m[1] : s).trim().toLowerCase();
 }
 
+const GENERIC_MAIL_DOMAINS = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "yahoo.com",
+  "yahoo.in",
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "icloud.com",
+  "me.com",
+  "aol.com",
+  "proton.me",
+  "protonmail.com",
+  "localhost",
+  "onebox.local",
+]);
+
+function getBrandRootDomain(domain: string): string {
+  const parts = domain.toLowerCase().split(".").filter(Boolean);
+  if (parts.length <= 2) return domain.toLowerCase();
+  const lastTwo = parts.slice(-2).join(".");
+  if (["co.in", "co.uk", "com.au", "org.in", "net.in"].includes(lastTwo) && parts.length >= 3) {
+    return parts.slice(-3).join(".");
+  }
+  return lastTwo;
+}
+
 async function attachSenderAvatars<T extends { from?: string; fromName?: string }>(
   messages: T[]
 ): Promise<Array<T & { senderAvatarUrl?: string }>> {
@@ -80,12 +107,18 @@ async function attachSenderAvatars<T extends { from?: string; fromName?: string 
     if (row.avatar_url) avatarMap.set(row.email, row.avatar_url);
     if (row.display_name) nameMap.set(row.email, row.display_name);
   }
-  if (avatarMap.size === 0 && domainLogoMap.size === 0 && nameMap.size === 0) return messages;
-
   return messages.map((m) => {
     const key = extractSenderEmail(m.from);
     const dom = key.split("@")[1] || "";
-    const avatar = (key ? avatarMap.get(key) : undefined) || (dom ? domainLogoMap.get(dom) : undefined);
+    const rootDom = dom ? getBrandRootDomain(dom) : "";
+    const brandFallback =
+      rootDom && rootDom.includes(".") && !GENERIC_MAIL_DOMAINS.has(rootDom)
+        ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(rootDom)}&sz=64`
+        : undefined;
+    const avatar =
+      (key ? avatarMap.get(key) : undefined) ||
+      (dom ? domainLogoMap.get(dom) : undefined) ||
+      brandFallback;
     const profileName = key ? nameMap.get(key) : undefined;
     if (!avatar && !profileName) return m;
     return {

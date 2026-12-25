@@ -110,6 +110,57 @@ const CATEGORY_TABS: {
   { id: "updates", label: "Updates", icon: Bell },
 ];
 
+const AVATAR_BG_COLORS = [
+  "bg-[#2a7de1]",
+  "bg-[#0f9d58]",
+  "bg-[#db4437]",
+  "bg-[#f4b400]",
+  "bg-[#ab47bc]",
+  "bg-[#00acc1]",
+  "bg-[#ff7043]",
+  "bg-[#5c6bc0]",
+];
+
+function SenderRowAvatar({
+  name,
+  email,
+  avatarUrl,
+}: {
+  name: string;
+  email: string;
+  avatarUrl?: string;
+}) {
+  const [imgFailed, setImgFailed] = React.useState(false);
+  const label = (name || email || "?").trim();
+  const initial = (label[0] || "?").toUpperCase();
+  let hash = 0;
+  for (let i = 0; i < label.length; i++) {
+    hash = (hash * 31 + label.charCodeAt(i)) | 0;
+  }
+  const colorClass = AVATAR_BG_COLORS[Math.abs(hash) % AVATAR_BG_COLORS.length];
+
+  if (avatarUrl && !imgFailed) {
+    return (
+      /* eslint-disable-next-line @next/next/no-img-element */
+      <img
+        src={avatarUrl}
+        alt=""
+        loading="lazy"
+        onError={() => setImgFailed(true)}
+        className="w-7 h-7 rounded-full object-cover bg-white border border-[#e5e7e2] shrink-0"
+      />
+    );
+  }
+  return (
+    <span
+      className={`w-7 h-7 rounded-full ${colorClass} text-white text-[11px] font-semibold flex items-center justify-center shrink-0`}
+      aria-hidden="true"
+    >
+      {initial}
+    </span>
+  );
+}
+
 export default function EmailList({
   emails,
   allInboxEmails,
@@ -664,8 +715,13 @@ export default function EmailList({
                       )}
                     </div>
 
-                    {/* Sender + Company */}
-                    <div className="min-w-0 flex-1 sm:flex-initial sm:w-48 sm:shrink-0 truncate">
+                    {/* Sender Avatar / Brand Logo + Name */}
+                    <SenderRowAvatar
+                      name={email.senderName}
+                      email={email.senderEmail}
+                      avatarUrl={email.senderAvatarUrl}
+                    />
+                    <div className="min-w-0 flex-1 sm:flex-initial sm:w-44 sm:shrink-0 truncate">
                       <div className="flex items-center gap-1.5 min-w-0">
                         {email.folder === "drafts" ? (
                           <span className="text-[13px] truncate">

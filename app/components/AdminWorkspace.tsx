@@ -232,6 +232,18 @@ export default function AdminWorkspace({
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!statusMsg) return;
+    const t = setTimeout(() => setStatusMsg(null), 3500);
+    return () => clearTimeout(t);
+  }, [statusMsg]);
+
+  useEffect(() => {
+    if (!errorMsg) return;
+    const t = setTimeout(() => setErrorMsg(null), 4500);
+    return () => clearTimeout(t);
+  }, [errorMsg]);
   const [authState, setAuthState] = useState<
     "checking" | "unauthenticated" | "forbidden" | "authorized"
   >("checking");
@@ -739,16 +751,44 @@ export default function AdminWorkspace({
 
         {/* Right Tab Content Workspace */}
         <main className="flex-1 min-w-0 overflow-y-auto pr-1 space-y-4">
-          {statusMsg && (
-            <div className="px-4 py-3 rounded-2xl bg-[#046638]/10 border border-[#046638]/25 text-xs font-medium text-[#046638]">
-              {statusMsg}
-            </div>
-          )}
-          {errorMsg && (
-            <div className="px-4 py-3 rounded-2xl bg-[#4a007e]/10 border border-[#4a007e]/25 text-xs font-medium text-[#4a007e]">
-              {errorMsg}
-            </div>
-          )}
+          <AnimatePresence>
+            {(statusMsg || errorMsg) && (
+              <motion.div
+                initial={{ opacity: 0, y: -10, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -10, scale: 0.96 }}
+                transition={{ duration: 0.18 }}
+                className="fixed top-20 right-5 z-[90] flex flex-col gap-2 max-w-sm"
+              >
+                {statusMsg && (
+                  <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#181c1a] text-white shadow-xl border border-white/10 text-xs font-medium">
+                    <CheckCircle2 className="w-4 h-4 text-[#25D366] shrink-0" />
+                    <span className="flex-1">{statusMsg}</span>
+                    <button
+                      type="button"
+                      onClick={() => setStatusMsg(null)}
+                      className="p-0.5 rounded-full hover:bg-white/10 text-white/70 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+                {errorMsg && (
+                  <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-rose-700 text-white shadow-xl border border-rose-500/40 text-xs font-medium">
+                    <XCircle className="w-4 h-4 text-white shrink-0" />
+                    <span className="flex-1">{errorMsg}</span>
+                    <button
+                      type="button"
+                      onClick={() => setErrorMsg(null)}
+                      className="p-0.5 rounded-full hover:bg-white/15 text-white/80 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <AnimatePresence mode="wait">
             {/* TAB 1: DASHBOARD */}

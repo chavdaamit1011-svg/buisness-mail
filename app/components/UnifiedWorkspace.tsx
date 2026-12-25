@@ -74,6 +74,7 @@ interface RealEmailItem {
   date: string;
   dateMs: number;
   folder: "inbox" | "sent" | "spam";
+  seen?: boolean;
   accountEmail?: string;
   trackingId?: string;
   messageId?: string;
@@ -91,6 +92,7 @@ interface RealWaChat {
   phone?: string;
   avatarUrl?: string | null;
   isGroup: boolean;
+  unreadCount?: number;
   lastMessageText: string;
   lastMessageAt: number;
 }
@@ -436,6 +438,7 @@ export default function UnifiedWorkspace() {
             date: m.date || "",
             dateMs: m.date ? new Date(m.date).getTime() : 0,
             folder: "inbox",
+            seen: typeof m.seen === "boolean" ? m.seen : true,
             accountEmail: m.accountEmail || "",
           });
         }
@@ -498,6 +501,7 @@ export default function UnifiedWorkspace() {
             date: m.date || "",
             dateMs: m.date ? new Date(m.date).getTime() : 0,
             folder: "spam",
+            seen: typeof m.seen === "boolean" ? m.seen : true,
             accountEmail: m.accountEmail || "",
           });
         }
@@ -554,10 +558,66 @@ export default function UnifiedWorkspace() {
     };
   }, []);
 
+    const unreadStatsByContact = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        waUnread: number;
+        totalEmailUnread: number;
+        emailUnreadMap: Record<string, number>;
+      }
+    >();
+    for (const c of contacts) {
+      let waUnread = 0;
+      if (c.whatsappJid && !c.whatsappJid.startsWith("email:")) {
+        const cleanPhone = (c.whatsappPhone || c.whatsappJid.split("@")[0] || "").replace(/\D/g, "");
+        const matchedChat = waChats.find((wc) => {
+          if (wc.jid === c.whatsappJid) return true;
+          const wcDigits = (wc.phone || wc.jid.split("@")[0] || "").replace(/\D/g, "");
+          return Boolean(cleanPhone && wcDigits && (wcDigits === cleanPhone || wcDigits.endsWith(cleanPhone) || cleanPhone.endsWith(wcDigits)));
+        });
+        waUnread = matchedChat?.unreadCount || 0;
+      }
+
+      const emailList = (c.emails?.length ? c.emails : [c.email])
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean);
+      const emailUnreadMap: Record<string, number> = {};
+      for (const em of emailList) emailUnreadMap[em] = 0;
+
+      for (const m of allEmails) {
+        if ((m.folder !== "inbox" && m.folder !== "spam") || m.seen !== false) continue;
+        const fromAddr = extractCleanEmail(m.from);
+        const toAddr = extractCleanEmail(m.to);
+        for (const em of emailList) {
+          if (fromAddr === em || toAddr === em) {
+            emailUnreadMap[em] = (emailUnreadMap[em] || 0) + 1;
+          }
+        }
+      }
+
+      const totalEmailUnread = Object.values(emailUnreadMap).reduce((sum, n) => sum + n, 0);
+      map.set(c.id, { waUnread, totalEmailUnread, emailUnreadMap });
+    }
+    return map;
+  }, [contacts, waChats, allEmails]);
+
   const activeContact = useMemo(
     () => contacts.find((c) => c.id === activeContactId) || null,
     [contacts, activeContactId]
   );
+
+  const activeContactUnread = activeContact
+    ? unreadStatsByContact.get(activeContact.id) || {
+        waUnread: 0,
+        totalEmailUnread: 0,
+        emailUnreadMap: {} as Record<string, number>,
+      }
+    : {
+        waUnread: 0,
+        totalEmailUnread: 0,
+        emailUnreadMap: {} as Record<string, number>,
+      };
 
   const loadWhatsAppForContact = useCallback(async (contact: UnifiedContact) => {
     if (!contact.whatsappJid || contact.whatsappJid.startsWith("email:")) {
@@ -612,6 +672,7 @@ export default function UnifiedWorkspace() {
                 date: m.date || "",
                 dateMs: m.date ? new Date(m.date).getTime() : 0,
                 folder: "inbox",
+                seen: typeof m.seen === "boolean" ? m.seen : true,
                 accountEmail: m.accountEmail || "",
               });
             }
@@ -1195,6 +1256,11 @@ export default function UnifiedWorkspace() {
                 const isActive = c.id === activeContactId;
                 const emailsList = c.emails?.length ? c.emails : [c.email];
                 const hasOneBox = (c.oneboxEmails?.length || 0) > 0;
+                const stats = unreadStatsByContact.get(c.id) || {
+                  waUnread: 0,
+                  totalEmailUnread: 0,
+                  emailUnreadMap: {} as Record<string, number>,
+                };
                 return (
                   <div
                     key={c.id}
@@ -1224,15 +1290,29 @@ export default function UnifiedWorkspace() {
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-[#2a7de1] truncate">
-                          {emailsList[0]}
-                          {emailsList.length > 1 ? ` +${emailsList.length - 1} more` : ""}
-                        </p>
-                        <p className="text-[10px] text-[#128C7E] truncate">
-                          {c.whatsappJid && !c.whatsappJid.startsWith("email:")
-                            ? `WhatsApp: ${formatPhoneLabel(c.whatsappPhone, c.whatsappJid)}`
-                            : "Multi-Email Only"}
-                        </p>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="text-[11px] text-[#2a7de1] truncate">
+                            {emailsList[0]}
+                            {emailsList.length > 1 ? ` +${emailsList.length - 1} more` : ""}
+                          </p>
+                          {stats.totalEmailUnread > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#2a7de1] text-white text-[9px] font-semibold leading-none shrink-0">
+                              {stats.totalEmailUnread}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="text-[10px] text-[#128C7E] truncate">
+                            {c.whatsappJid && !c.whatsappJid.startsWith("email:")
+                              ? `WhatsApp: ${formatPhoneLabel(c.whatsappPhone, c.whatsappJid)}`
+                              : "Multi-Email Only"}
+                          </p>
+                          {stats.waUnread > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#25D366] text-white text-[9px] font-semibold leading-none shrink-0">
+                              {stats.waUnread}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                     <button
@@ -1312,6 +1392,8 @@ export default function UnifiedWorkspace() {
                           oneboxDomains,
                           activeContact.oneboxEmails
                         );
+                        const cleanEm = em.trim().toLowerCase();
+                        const emUnread = activeContactUnread.emailUnreadMap[cleanEm] || 0;
                         return (
                           <span
                             key={em}
@@ -1324,6 +1406,11 @@ export default function UnifiedWorkspace() {
                             <Mail className="w-2.5 h-2.5" />
                             <span>{em}</span>
                             <span className="opacity-70">({badge.label})</span>
+                            {emUnread > 0 && (
+                              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#2a7de1] text-white text-[9px] font-semibold leading-none">
+                                {emUnread}
+                              </span>
+                            )}
                           </span>
                         );
                       })}
@@ -1351,13 +1438,23 @@ export default function UnifiedWorkspace() {
                             setReplyChannel(tab.id);
                           }
                         }}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
                           timelineChannel === tab.id
                             ? "bg-white text-[#181c1a] shadow-xs"
                             : "text-[#5a655e] hover:text-[#181c1a]"
                         }`}
                       >
-                        {tab.label}
+                        <span>{tab.label}</span>
+                        {tab.id === "whatsapp" && activeContactUnread.waUnread > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#25D366] text-white text-[9px] font-semibold leading-none">
+                            {activeContactUnread.waUnread}
+                          </span>
+                        )}
+                        {tab.id === "email" && activeContactUnread.totalEmailUnread > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#2a7de1] text-white text-[9px] font-semibold leading-none">
+                            {activeContactUnread.totalEmailUnread}
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>

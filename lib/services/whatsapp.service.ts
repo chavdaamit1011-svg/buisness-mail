@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import pino from "pino";
 import QRCode from "qrcode";
 import makeWASocket, {
@@ -1664,7 +1664,71 @@ export async function sendWhatsAppMedia(
   );
   if (sent) {
     recordIncomingMessage(st, sent);
+    const msgId = sent.key?.id;
+    const targetJid = sent.key?.remoteJid || jid;
+    if (msgId && buf.length > 0) {
+      const cacheKey = `${targetJid}::${msgId}`;
+      const mediaEntry = {
+        buffer: buf,
+        mimeType: input.mimeType || "application/octet-stream",
+        fileName: input.fileName || `whatsapp-${msgId}`,
+      };
+      st.mediaCache?.set(cacheKey, mediaEntry);
+      writeDiskMedia(userEmail, cacheKey, mediaEntry);
+    }
     scheduleSaveStore(userEmail, st);
+  }
+}
+
+function getMediaDiskPaths(userEmail: string, cacheKey: string) {
+  const dir = path.join(getAuthDir(userEmail), "media");
+  const hash = createHash("sha1").update(cacheKey).digest("hex");
+  return {
+    dir,
+    binPath: path.join(dir, `${hash}.bin`),
+    metaPath: path.join(dir, `${hash}.json`),
+  };
+}
+
+function readDiskMedia(
+  userEmail: string,
+  cacheKey: string
+): { buffer: Buffer; mimeType: string; fileName: string } | null {
+  try {
+    const { binPath, metaPath } = getMediaDiskPaths(userEmail, cacheKey);
+    if (!fs.existsSync(binPath) || !fs.existsSync(metaPath)) return null;
+    const buffer = fs.readFileSync(binPath);
+    const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as {
+      mimeType?: string;
+      fileName?: string;
+    };
+    if (!buffer || buffer.length === 0) return null;
+    return {
+      buffer,
+      mimeType: meta.mimeType || "application/octet-stream",
+      fileName: meta.fileName || "whatsapp-media",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDiskMedia(
+  userEmail: string,
+  cacheKey: string,
+  entry: { buffer: Buffer; mimeType: string; fileName: string }
+) {
+  try {
+    const { dir, binPath, metaPath } = getMediaDiskPaths(userEmail, cacheKey);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(binPath, entry.buffer);
+    fs.writeFileSync(
+      metaPath,
+      JSON.stringify({ mimeType: entry.mimeType, fileName: entry.fileName }),
+      "utf8"
+    );
+  } catch {
+    // Disk media cache is best-effort
   }
 }
 
@@ -1695,6 +1759,12 @@ export async function downloadWhatsAppMedia(
   const cacheKey = `${jid}::${messageId}`;
   const cached = st.mediaCache?.get(cacheKey);
   if (cached) return cached;
+
+  const diskCached = readDiskMedia(userEmail, cacheKey);
+  if (diskCached) {
+    st.mediaCache?.set(cacheKey, diskCached);
+    return diskCached;
+  }
 
   const raw = st.rawMessages.get(cacheKey);
   if (!raw) {
@@ -1731,6 +1801,7 @@ export async function downloadWhatsAppMedia(
           fileName: parsed.fileName || `whatsapp-${messageId}`,
         };
         st.mediaCache?.set(cacheKey, result);
+        writeDiskMedia(userEmail, cacheKey, result);
         return result;
       }
     } catch {

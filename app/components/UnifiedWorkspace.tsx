@@ -1727,7 +1727,7 @@ export default function UnifiedWorkspace() {
             src={previewImage}
             alt="WhatsApp media preview"
             onClick={(event) => event.stopPropagation()}
-            className="min-w-[min(560px,88vw)] max-h-[88vh] max-w-[92vw] w-auto h-auto rounded-xl object-contain shadow-2xl"
+            className="max-h-[88vh] max-w-[92vw] w-auto h-auto rounded-xl object-contain shadow-2xl"
           />
         </div>
       )}

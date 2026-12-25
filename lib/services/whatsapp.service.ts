@@ -51,6 +51,8 @@ export interface WaMessageItem {
   isMediaDownloaded?: boolean;
   mediaStatus?: "pending" | "downloading" | "downloaded" | "failed";
   mediaError?: string;
+  mediaRetryCount?: number;
+  mediaRecoveryExhausted?: boolean;
   quotedText?: string;
 }
 
@@ -1125,6 +1127,14 @@ export async function connectWhatsApp(
       // Fetch avatars for top 20 chats
       const topJids = Array.from(st.chats.keys()).slice(0, 20);
       topJids.forEach((j) => void fetchAvatar(j));
+      // Gentle rate-limited backfill of recoverable historical images
+      setTimeout(() => {
+        if (st.socket === sock && st.status === "connected") {
+          void runHistoricalMediaRecovery(userEmail, { batchSize: 5, delayMs: 800 }).catch(
+            () => null
+          );
+        }
+      }, 5000);
     } else if (connection === "close") {
       const code = (
         lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
@@ -2360,4 +2370,237 @@ export async function checkWhatsAppAccount(
       error: "Could not verify WhatsApp number right now.",
     };
   }
+}
+
+export interface WaMediaAuditSummary {
+  totalHistoricalImages: number;
+  alreadyStored: number; // Category A
+  memoryOrUrlAccessible: number; // Category B
+  recoverableFromPayload: number; // Category C
+  thumbnailOnly: number; // Category D
+  downloadFailed: number; // Category E
+  noMetadata: number; // Category F
+  remainingRecoverable: number;
+}
+
+export interface WaRecoveryProgress {
+  running: boolean;
+  startedAt: number | null;
+  finishedAt: number | null;
+  totalImages: number;
+  processed: number;
+  alreadyStored: number;
+  recovered: number;
+  thumbnailOnly: number;
+  missingMetadata: number;
+  failed: number;
+  remainingRecoverable: number;
+  lastError?: string;
+}
+
+const recoveryJobs = new Map<string, WaRecoveryProgress>();
+
+export function getHistoricalMediaRecoveryProgress(userEmail: string): WaRecoveryProgress | null {
+  return recoveryJobs.get(userEmail.toLowerCase()) || null;
+}
+
+export function auditHistoricalWhatsAppImages(userEmail: string): {
+  audit: WaMediaAuditSummary;
+  candidates: Array<{
+    jid: string;
+    item: WaMessageItem;
+    category: "A" | "B" | "C" | "D" | "E" | "F";
+    raw?: WAMessage;
+  }>;
+} {
+  const st = getOrCreateState(userEmail);
+  const audit: WaMediaAuditSummary = {
+    totalHistoricalImages: 0,
+    alreadyStored: 0,
+    memoryOrUrlAccessible: 0,
+    recoverableFromPayload: 0,
+    thumbnailOnly: 0,
+    downloadFailed: 0,
+    noMetadata: 0,
+    remainingRecoverable: 0,
+  };
+  const candidates: Array<{
+    jid: string;
+    item: WaMessageItem;
+    category: "A" | "B" | "C" | "D" | "E" | "F";
+    raw?: WAMessage;
+  }> = [];
+
+  for (const [jid, list] of st.messages.entries()) {
+    for (const item of list) {
+      if (item.mediaType !== "image") continue;
+      audit.totalHistoricalImages++;
+      const candidateJids = resolveMappedJids(st, jid);
+      let diskFound = false;
+      for (const candJid of candidateJids) {
+        if (readDiskMedia(userEmail, `${candJid}::${item.id}`)) {
+          diskFound = true;
+          break;
+        }
+      }
+      if (diskFound) {
+        audit.alreadyStored++;
+        candidates.push({ jid, item, category: "A" });
+        continue;
+      }
+
+      let memFound = false;
+      for (const candJid of candidateJids) {
+        if (st.mediaCache?.get(`${candJid}::${item.id}`)) {
+          memFound = true;
+          break;
+        }
+      }
+      const raw = findRawMessage(st, userEmail, candidateJids, item.id);
+      const imgMsg = raw?.message ? unwrapInnerMessage(raw.message)?.imageMessage : undefined;
+      const hasKeys = Boolean(imgMsg?.mediaKey && imgMsg.mediaKey.length > 0 && imgMsg?.directPath);
+
+      if (memFound || (raw && hasKeys && item.mediaStatus !== "failed")) {
+        if (memFound) {
+          audit.memoryOrUrlAccessible++;
+          candidates.push({ jid, item, category: "B", raw });
+        } else {
+          audit.recoverableFromPayload++;
+          candidates.push({ jid, item, category: "C", raw });
+        }
+        if (!item.mediaRecoveryExhausted) audit.remainingRecoverable++;
+        continue;
+      }
+
+      if (item.mediaStatus === "failed") {
+        audit.downloadFailed++;
+        candidates.push({ jid, item, category: "E", raw });
+        if (!item.mediaRecoveryExhausted && raw && hasKeys) {
+          audit.remainingRecoverable++;
+        }
+        continue;
+      }
+
+      if (item.thumbnailDataUrl) {
+        audit.thumbnailOnly++;
+        candidates.push({ jid, item, category: "D", raw });
+        continue;
+      }
+
+      audit.noMetadata++;
+      candidates.push({ jid, item, category: "F" });
+    }
+  }
+
+  return { audit, candidates };
+}
+
+export async function runHistoricalMediaRecovery(
+  userEmail: string,
+  options?: { batchSize?: number; delayMs?: number; maxPerRun?: number }
+): Promise<WaRecoveryProgress> {
+  const key = userEmail.toLowerCase();
+  const existingJob = recoveryJobs.get(key);
+  if (existingJob?.running) {
+    return existingJob;
+  }
+
+  const st = getOrCreateState(userEmail);
+  const { audit, candidates } = auditHistoricalWhatsAppImages(userEmail);
+  const batchSize = Math.max(1, Math.min(options?.batchSize ?? 5, 10));
+  const delayMs = Math.max(250, options?.delayMs ?? 800);
+  const maxPerRun = Math.max(1, options?.maxPerRun ?? 50);
+
+  const progress: WaRecoveryProgress = {
+    running: true,
+    startedAt: Date.now(),
+    finishedAt: null,
+    totalImages: audit.totalHistoricalImages,
+    processed: 0,
+    alreadyStored: audit.alreadyStored,
+    recovered: 0,
+    thumbnailOnly: audit.thumbnailOnly,
+    missingMetadata: audit.noMetadata,
+    failed: audit.downloadFailed,
+    remainingRecoverable: audit.remainingRecoverable,
+  };
+  recoveryJobs.set(key, progress);
+
+  try {
+    // Reconcile Category A metadata if store.json missed isMediaDownloaded
+    for (const c of candidates) {
+      if (c.category === "A" && !c.item.isMediaDownloaded) {
+        const disk = readDiskMedia(userEmail, `${c.jid}::${c.item.id}`);
+        if (disk) {
+          updateStoredMediaMetadata(userEmail, st, c.jid, c.item.id, {
+            fileSize: disk.fileSize ?? disk.buffer.length,
+            width: disk.width,
+            height: disk.height,
+            mimeType: disk.mimeType,
+            isMediaDownloaded: true,
+            mediaStatus: "downloaded",
+          });
+        }
+      }
+    }
+
+    const recoverable = candidates
+      .filter(
+        (c) =>
+          (c.category === "B" || c.category === "C" || c.category === "E") &&
+          !c.item.mediaRecoveryExhausted &&
+          c.raw
+      )
+      .slice(0, maxPerRun);
+
+    for (let i = 0; i < recoverable.length; i += batchSize) {
+      const batch = recoverable.slice(i, i + batchSize);
+      for (const entry of batch) {
+        if (!st.socket || st.status !== "connected") {
+          progress.lastError = "WhatsApp socket disconnected during recovery; can resume on reconnect.";
+          break;
+        }
+        progress.processed++;
+        const res = await downloadAndPersistOriginalMedia(
+          userEmail,
+          st,
+          entry.jid,
+          entry.item.id,
+          entry.raw!,
+          st.socket
+        );
+        if (res) {
+          progress.recovered++;
+          progress.remainingRecoverable = Math.max(0, progress.remainingRecoverable - 1);
+        } else {
+          progress.failed++;
+          const list = st.messages.get(entry.jid);
+          if (list) {
+            const idx = list.findIndex((m) => m.id === entry.item.id);
+            if (idx >= 0) {
+              const retries = (list[idx].mediaRetryCount || 0) + 1;
+              const updated = [...list];
+              updated[idx] = {
+                ...updated[idx],
+                mediaRetryCount: retries,
+                mediaRecoveryExhausted: retries >= 3,
+                mediaStatus: "failed",
+              };
+              st.messages.set(entry.jid, updated);
+              scheduleSaveStore(userEmail, st);
+            }
+          }
+        }
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+  } finally {
+    progress.running = false;
+    progress.finishedAt = Date.now();
+    const postAudit = auditHistoricalWhatsAppImages(userEmail).audit;
+    progress.alreadyStored = postAudit.alreadyStored;
+    progress.remainingRecoverable = postAudit.remainingRecoverable;
+  }
+
+  return progress;
 }

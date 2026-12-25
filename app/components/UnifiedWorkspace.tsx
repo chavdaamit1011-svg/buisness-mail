@@ -363,6 +363,7 @@ export default function UnifiedWorkspace() {
   const [replyChannel, setReplyChannel] = useState<"whatsapp" | "email">("whatsapp");
   const [timelineChannel, setTimelineChannel] = useState<"all" | "whatsapp" | "email">("whatsapp");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [previewThumbUrl, setPreviewThumbUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [retryingPreview, setRetryingPreview] = useState(false);
@@ -1543,6 +1544,7 @@ export default function UnifiedWorkspace() {
                                   if (!mediaUrl) return;
                                   setPreviewLoading(true);
                                   setPreviewError(null);
+                                  setPreviewThumbUrl(item.thumbnailDataUrl || null);
                                   setPreviewImage(mediaUrl);
                                 }}
                                 className="mb-2 block cursor-zoom-in rounded-xl focus:outline-none"
@@ -1728,6 +1730,7 @@ export default function UnifiedWorkspace() {
           aria-modal="true"
           onClick={() => {
             setPreviewImage(null);
+            setPreviewThumbUrl(null);
             setPreviewLoading(false);
             setPreviewError(null);
           }}
@@ -1737,6 +1740,7 @@ export default function UnifiedWorkspace() {
             aria-label="Close image preview"
             onClick={() => {
               setPreviewImage(null);
+              setPreviewThumbUrl(null);
               setPreviewLoading(false);
               setPreviewError(null);
             }}
@@ -1753,8 +1757,21 @@ export default function UnifiedWorkspace() {
           {previewError ? (
             <div
               onClick={(event) => event.stopPropagation()}
-              className="max-w-sm rounded-2xl bg-[#181c1a] border border-white/15 px-5 py-4 text-center text-white space-y-3 shadow-2xl"
+              className="max-w-md rounded-2xl bg-[#181c1a] border border-white/15 px-5 py-4 text-center text-white space-y-3 shadow-2xl"
             >
+              {previewThumbUrl && (
+                <div className="flex flex-col items-center gap-2">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/20 text-amber-300 border border-amber-400/30">
+                    Preview Thumbnail Only (Low Resolution)
+                  </span>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={previewThumbUrl}
+                    alt="Low-resolution chat preview thumbnail"
+                    className="max-h-[45vh] max-w-full w-auto h-auto rounded-lg object-contain border border-white/10"
+                  />
+                </div>
+              )}
               <p className="text-sm font-medium">Original image unavailable</p>
               <p className="text-xs text-white/70">{previewError}</p>
               <button

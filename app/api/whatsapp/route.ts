@@ -5,17 +5,20 @@ import {
   readAccountTokensCookie,
 } from "@/lib/services/auth.service";
 import {
+  auditHistoricalWhatsAppImages,
   checkWhatsAppAccount,
   connectWhatsApp,
   createWhatsAppProfile,
   disconnectWhatsApp,
   downloadWhatsAppMedia,
   forwardWhatsAppMessage,
+  getHistoricalMediaRecoveryProgress,
   getWhatsAppState,
   getWhatsAppUnreadSummary,
   hasSavedWhatsAppSession,
   listWhatsAppProfiles,
   markWhatsAppChatRead,
+  runHistoricalMediaRecovery,
   syncWhatsAppReadState,
   sendWhatsAppMedia,
   sendWhatsAppReaction,
@@ -102,6 +105,13 @@ export async function GET(req: NextRequest) {
     }
 
     const profiles = listWhatsAppProfiles(session.email, waUserKey);
+
+    const action = req.nextUrl.searchParams.get("action");
+    if (action === "media-audit") {
+      const { audit } = auditHistoricalWhatsAppImages(waUserKey);
+      const progress = getHistoricalMediaRecoveryProgress(waUserKey);
+      return NextResponse.json({ ok: true, audit, progress });
+    }
 
     const jid = req.nextUrl.searchParams.get("jid");
     await syncWhatsAppGroupParticipants(waUserKey, jid);
@@ -285,6 +295,16 @@ export async function POST(req: NextRequest) {
       }
       await toggleArchiveWhatsAppChat(waUserKey, jid, archive);
       return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey) });
+    }
+
+    if (action === "recover-media") {
+      const progress = await runHistoricalMediaRecovery(waUserKey, {
+        batchSize: Number(body?.batchSize) || 5,
+        delayMs: Number(body?.delayMs) || 800,
+        maxPerRun: Number(body?.maxPerRun) || 50,
+      });
+      const { audit } = auditHistoricalWhatsAppImages(waUserKey);
+      return NextResponse.json({ ok: true, progress, audit });
     }
 
     if (action === "forward") {

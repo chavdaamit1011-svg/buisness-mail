@@ -14,14 +14,20 @@ import {
   type ImapCategoryCounts,
 } from "@/lib/services/imap.service";
 
-async function attachSenderAvatars<T extends { from?: string }>(
+function extractSenderEmail(raw?: string): string {
+  const s = (raw || "").trim();
+  const m = s.match(/<([^>]+)>/);
+  return (m ? m[1] : s).trim().toLowerCase();
+}
+
+async function attachSenderAvatars<T extends { from?: string; fromName?: string }>(
   messages: T[]
 ): Promise<Array<T & { senderAvatarUrl?: string }>> {
   if (!isDatabaseConfigured() || messages.length === 0) return messages;
   const senderEmails = Array.from(
     new Set(
       messages
-        .map((m) => (m.from || "").trim().toLowerCase())
+        .map((m) => extractSenderEmail(m.from))
         .filter((e) => e.includes("@"))
     )
   );
@@ -36,12 +42,15 @@ async function attachSenderAvatars<T extends { from?: string }>(
   );
 
   const [localRes, oauthRes, domainRes] = await Promise.all([
-    query<{ email: string; avatar_url: string }>(
-      `SELECT LOWER(email) AS email, avatar_url
+    query<{ email: string; avatar_url: string | null; display_name: string | null }>(
+      `SELECT LOWER(email) AS email, avatar_url, display_name
        FROM virtual_users
-       WHERE LOWER(email) = ANY($1) AND avatar_url IS NOT NULL AND avatar_url <> ''`,
+       WHERE LOWER(email) = ANY($1)
+         AND ((avatar_url IS NOT NULL AND avatar_url <> '') OR (display_name IS NOT NULL AND display_name <> ''))`,
       [senderEmails]
-    ).catch(() => ({ rows: [] as { email: string; avatar_url: string }[] })),
+    ).catch(() => ({
+      rows: [] as { email: string; avatar_url: string | null; display_name: string | null }[],
+    })),
     query<{ email: string; avatar_url: string }>(
       `SELECT LOWER(email) AS email, avatar_url
        FROM oauth_mail_accounts
@@ -59,6 +68,7 @@ async function attachSenderAvatars<T extends { from?: string }>(
   ]);
 
   const avatarMap = new Map<string, string>();
+  const nameMap = new Map<string, string>();
   const domainLogoMap = new Map<string, string>();
   for (const row of domainRes.rows) {
     if (row.logo_url) domainLogoMap.set(row.domain, row.logo_url);
@@ -68,14 +78,21 @@ async function attachSenderAvatars<T extends { from?: string }>(
   }
   for (const row of localRes.rows) {
     if (row.avatar_url) avatarMap.set(row.email, row.avatar_url);
+    if (row.display_name) nameMap.set(row.email, row.display_name);
   }
-  if (avatarMap.size === 0 && domainLogoMap.size === 0) return messages;
+  if (avatarMap.size === 0 && domainLogoMap.size === 0 && nameMap.size === 0) return messages;
 
   return messages.map((m) => {
-    const key = (m.from || "").trim().toLowerCase();
+    const key = extractSenderEmail(m.from);
     const dom = key.split("@")[1] || "";
     const avatar = (key ? avatarMap.get(key) : undefined) || (dom ? domainLogoMap.get(dom) : undefined);
-    return avatar ? { ...m, senderAvatarUrl: avatar } : m;
+    const profileName = key ? nameMap.get(key) : undefined;
+    if (!avatar && !profileName) return m;
+    return {
+      ...m,
+      ...(avatar ? { senderAvatarUrl: avatar } : {}),
+      ...(profileName ? { fromName: profileName } : {}),
+    };
   });
 }
 

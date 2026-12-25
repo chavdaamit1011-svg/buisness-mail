@@ -71,16 +71,6 @@ interface ApiKeyItem {
   devices: ApiKeyDevice[];
 }
 
-const API_FEATURE_OPTIONS = [
-  { id: "mail_read", label: "Read Mail" },
-  { id: "mail_send", label: "Send & Actions" },
-  { id: "mail_drafts", label: "Drafts" },
-  { id: "mail_tracking", label: "Mail Tracking" },
-  { id: "labels", label: "Labels" },
-  { id: "whatsapp", label: "WhatsApp" },
-  { id: "unified", label: "Unified Messenger" },
-];
-
 interface DomainRow {
   id: number;
   name: string;
@@ -202,13 +192,6 @@ export default function AdminWorkspace({
   const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
   const [newKeyName, setNewKeyName] = useState("");
   const [newKeyMaxDevices, setNewKeyMaxDevices] = useState(3);
-  const [newKeyFeatures, setNewKeyFeatures] = useState<string[]>([
-    "mail_read",
-    "mail_send",
-    "mail_drafts",
-    "mail_tracking",
-    "labels",
-  ]);
   const [creatingApiKey, setCreatingApiKey] = useState(false);
   const [revealedRawKey, setRevealedRawKey] = useState<string | null>(null);
   const [copiedApiKey, setCopiedApiKey] = useState(false);
@@ -1857,7 +1840,6 @@ Value: ${bimiValue}`}
                           name: newKeyName.trim(),
                           boundEmail: "*",
                           maxDevices: newKeyMaxDevices,
-                          allowedFeatures: newKeyFeatures,
                         }),
                       });
                       const data = await res.json();
@@ -1911,39 +1893,6 @@ Value: ${bimiValue}`}
                         onChange={(e) => setNewKeyMaxDevices(Math.max(1, Number(e.target.value || 1)))}
                         className="w-full px-3.5 py-2 rounded-xl border border-[#e5e7e2] bg-white focus:border-[#2a7de1] focus:outline-none"
                       />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-semibold text-[#181c1a]">Allowed Features</p>
-                    <div className="flex flex-wrap gap-2">
-                      {API_FEATURE_OPTIONS.map((feat) => {
-                        const checked = newKeyFeatures.includes(feat.id);
-                        return (
-                          <label
-                            key={feat.id}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border cursor-pointer transition-colors ${
-                              checked
-                                ? "bg-[#2a7de1]/10 border-[#2a7de1]/40 text-[#2a7de1] font-medium"
-                                : "bg-[#f8f8f6] border-[#e5e7e2] text-[#5a655e]"
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) =>
-                                setNewKeyFeatures((prev) =>
-                                  e.target.checked
-                                    ? [...prev, feat.id]
-                                    : prev.filter((x) => x !== feat.id)
-                                )
-                              }
-                              className="sr-only"
-                            />
-                            <span>{feat.label}</span>
-                          </label>
-                        );
-                      })}
                     </div>
                   </div>
 
@@ -2086,40 +2035,6 @@ Value: ${bimiValue}`}
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                        </div>
-
-                        {/* Feature toggles */}
-                        <div className="flex flex-wrap gap-1.5">
-                          {API_FEATURE_OPTIONS.map((feat) => {
-                            const enabled = k.allowedFeatures.includes(feat.id);
-                            return (
-                              <button
-                                key={feat.id}
-                                type="button"
-                                onClick={async () => {
-                                  const nextFeatures = enabled
-                                    ? k.allowedFeatures.filter((x) => x !== feat.id)
-                                    : [...k.allowedFeatures, feat.id];
-                                  await fetch("/api/admin/api-keys", {
-                                    method: "PATCH",
-                                    headers: { "Content-Type": "application/json" },
-                                    body: JSON.stringify({
-                                      id: k.id,
-                                      allowedFeatures: nextFeatures,
-                                    }),
-                                  });
-                                  await loadAll();
-                                }}
-                                className={`px-2.5 py-1 rounded-full text-[11px] border cursor-pointer transition-colors ${
-                                  enabled
-                                    ? "bg-[#2a7de1]/10 border-[#2a7de1]/35 text-[#2a7de1] font-medium"
-                                    : "bg-[#f8f8f6] border-[#e5e7e2] text-[#5a655e] line-through opacity-65"
-                                }`}
-                              >
-                                {feat.label}
-                              </button>
-                            );
-                          })}
                         </div>
 
                         {/* Connected Devices */}

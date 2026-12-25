@@ -67,8 +67,9 @@ function hashApiKey(rawKey: string): string {
 }
 
 function normalizeFeatures(raw: unknown): ApiKeyFeature[] {
-  const valid = new Set<string>(API_KEY_FEATURES.map((f) => f.id));
-  if (!Array.isArray(raw)) return ["mail_read", "mail_send", "mail_drafts", "mail_tracking", "labels"];
+  const all = API_KEY_FEATURES.map((f) => f.id);
+  const valid = new Set<string>(all);
+  if (!Array.isArray(raw)) return [...all];
   return Array.from(
     new Set(raw.map((v) => String(v)).filter((v): v is ApiKeyFeature => valid.has(v)))
   );

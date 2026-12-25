@@ -161,12 +161,8 @@ export async function GET(req: NextRequest) {
   }
 
   const embedFeatures = embed.allowedFeatures;
-  const allowWhatsapp =
-    perms.allowWhatsapp &&
-    (!embed.isEmbedded || !embedFeatures || embedFeatures.includes("whatsapp"));
-  const allowUnified =
-    perms.allowUnified &&
-    (!embed.isEmbedded || !embedFeatures || embedFeatures.includes("unified"));
+  const allowWhatsapp = perms.allowWhatsapp;
+  const allowUnified = perms.allowUnified;
 
   return NextResponse.json({
     ok: true,

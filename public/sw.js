@@ -1,4 +1,4 @@
-const CACHE_NAME = "onebox-pwa-v2";
+const CACHE_NAME = "onebox-pwa-v3";
 const SHELL_ASSETS = ["/manifest.webmanifest", "/onebox-logo.svg"];
 
 self.addEventListener("install", (event) => {
@@ -24,10 +24,10 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  // Never intercept API routes or Next.js dev/HMR endpoints
+  // Never intercept API routes or Next.js internal/dev/HMR endpoints
   if (
     url.pathname.startsWith("/api/") ||
-    url.pathname.startsWith("/_next/hmr") ||
+    url.pathname.startsWith("/_next/") ||
     url.pathname.startsWith("/__nextjs")
   ) {
     return;

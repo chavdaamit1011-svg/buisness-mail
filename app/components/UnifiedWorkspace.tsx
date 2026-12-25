@@ -1500,7 +1500,7 @@ export default function UnifiedWorkspace() {
                               : "bg-white border-[#e5e7e2] text-[#181c1a]"
                           }`}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-1 select-none">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#25D366]/15 text-[#128C7E]">
                               <MessageSquare className="w-2.5 h-2.5" />
                               <span>{item.meta}</span>
@@ -1707,7 +1707,7 @@ export default function UnifiedWorkspace() {
 
       {previewImage && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/85 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
           onClick={() => setPreviewImage(null)}
@@ -1716,9 +1716,9 @@ export default function UnifiedWorkspace() {
             type="button"
             aria-label="Close image preview"
             onClick={() => setPreviewImage(null)}
-            className="absolute right-4 top-4 rounded-full bg-white/15 px-3 py-2 text-xl text-white hover:bg-white/25"
+            className="fixed right-5 top-5 z-10 w-10 h-10 rounded-full bg-white text-[#181c1a] hover:bg-[#f2f3ef] shadow-xl flex items-center justify-center cursor-pointer transition-colors"
           >
-            ×
+            <X className="w-5 h-5" />
           </button>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img

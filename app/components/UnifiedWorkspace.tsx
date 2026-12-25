@@ -1542,7 +1542,7 @@ export default function UnifiedWorkspace() {
                                 <img
                                   src={mediaUrl || item.thumbnailDataUrl}
                                   alt={item.fileName || "WhatsApp image"}
-                                  className="max-h-80 max-w-full rounded-xl object-contain"
+                                  className="min-w-[200px] sm:min-w-[260px] max-h-80 max-w-full rounded-xl object-contain bg-black/5"
                                   onError={(event) => {
                                     if (item.thumbnailDataUrl && event.currentTarget.src !== item.thumbnailDataUrl) {
                                       event.currentTarget.src = item.thumbnailDataUrl;
@@ -1567,9 +1567,11 @@ export default function UnifiedWorkspace() {
                               Download {item.fileName || "WhatsApp document"}
                             </a>
                           )}
-                          <p className="text-xs sm:text-[13px] whitespace-pre-wrap break-words leading-relaxed">
-                            {item.text ? <UnifiedLinkifiedText text={item.text} /> : "(No text)"}
-                          </p>
+                          {!(item.mediaType === "image" && (mediaUrl || item.thumbnailDataUrl) && /^\[image/i.test(item.text || "")) && (
+                            <p className="text-xs sm:text-[13px] whitespace-pre-wrap break-words leading-relaxed">
+                              {item.text ? <UnifiedLinkifiedText text={item.text} /> : "(No text)"}
+                            </p>
+                          )}
                         </div>
                       </div>
                     );
@@ -1716,16 +1718,16 @@ export default function UnifiedWorkspace() {
             type="button"
             aria-label="Close image preview"
             onClick={() => setPreviewImage(null)}
-            className="fixed right-5 top-5 z-10 w-10 h-10 rounded-full bg-white text-[#181c1a] hover:bg-[#f2f3ef] shadow-xl flex items-center justify-center cursor-pointer transition-colors"
+            className="fixed right-5 top-5 z-10 p-1 text-white/90 hover:text-white cursor-pointer transition-opacity"
           >
-            <X className="w-5 h-5" />
+            <X className="w-7 h-7 drop-shadow" />
           </button>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={previewImage}
             alt="WhatsApp media preview"
             onClick={(event) => event.stopPropagation()}
-            className="max-h-[90vh] max-w-[95vw] rounded-xl object-contain shadow-2xl"
+            className="min-w-[min(560px,88vw)] max-h-[88vh] max-w-[92vw] w-auto h-auto rounded-xl object-contain shadow-2xl"
           />
         </div>
       )}

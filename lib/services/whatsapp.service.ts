@@ -695,7 +695,43 @@ function recordIncomingMessage(
 
   st.rawMessages.set(`${jid}::${id}`, msg);
   if (parsed.hasMedia && st.ownerEmail) {
-    writeDiskMediaRef(st.ownerEmail, `${jid}::${id}`, msg);
+    const cacheKey = `${jid}::${id}`;
+    writeDiskMediaRef(st.ownerEmail, cacheKey, msg);
+    if (
+      parsed.mediaType === "image" &&
+      st.socket &&
+      st.status === "connected" &&
+      !readDiskMedia(st.ownerEmail, cacheKey)
+    ) {
+      const owner = st.ownerEmail;
+      const sock = st.socket;
+      void (async () => {
+        try {
+          const buf = (await downloadMediaMessage(
+            msg,
+            "buffer",
+            {},
+            {
+              logger: pino({ level: "silent" }) as unknown as NonNullable<
+                Parameters<typeof makeWASocket>[0]["logger"]
+              >,
+              reuploadRequest: sock.updateMediaMessage,
+            }
+          )) as Buffer;
+          if (buf && buf.length > 0) {
+            const entry = {
+              buffer: buf,
+              mimeType: parsed.mimeType || "image/jpeg",
+              fileName: parsed.fileName || `whatsapp-${id}.jpg`,
+            };
+            st.mediaCache?.set(cacheKey, entry);
+            writeDiskMedia(owner, cacheKey, entry);
+          }
+        } catch {
+          // Will retry on demand via downloadWhatsAppMedia
+        }
+      })();
+    }
   }
 
   const list = st.messages.get(jid) || [];
@@ -983,7 +1019,7 @@ export async function connectWhatsApp(
       logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
       printQRInTerminal: false,
       browser: Browsers.ubuntu("Chrome"),
-      syncFullHistory: false,
+      syncFullHistory: true,
       markOnlineOnConnect: true,
       keepAliveIntervalMs: 25_000,
       connectTimeoutMs: 60_000,
@@ -1809,6 +1845,18 @@ export async function downloadWhatsAppMedia(
   const st = getOrCreateState(userEmail);
   const candidateJids = resolveMappedJids(st, jid);
   const primaryCacheKey = `${jid}::${messageId}`;
+  let mediaSocket = st.socket && st.status === "connected" ? st.socket : null;
+
+  // Old messages may only have their protobuf reference persisted. Reconnect
+  // before trying to resolve/download the original CDN media instead of
+  // immediately failing and leaving the UI with a broken image.
+  if (!mediaSocket) {
+    try {
+      mediaSocket = (await ensureConnectedSocket(userEmail)).sock;
+    } catch (err) {
+      console.warn("[WhatsApp Media] socket unavailable for original media:", err);
+    }
+  }
 
   for (const candJid of candidateJids) {
     const key = `${candJid}::${messageId}`;
@@ -1827,7 +1875,7 @@ export async function downloadWhatsAppMedia(
 
   let raw = findRawMessage(st, userEmail, candidateJids, messageId);
 
-  if (!raw && st.socket && st.status === "connected") {
+  if (!raw && mediaSocket) {
     let targetList: WaMessageItem[] = [];
     let targetIdx = -1;
     let anchorJid = jid;
@@ -1854,7 +1902,7 @@ export async function downloadWhatsAppMedia(
       if (!inflight) {
         inflight = (async () => {
           try {
-            await st.socket!.fetchMessageHistory(
+            await mediaSocket!.fetchMessageHistory(
               50,
               { remoteJid: anchorJid, fromMe: anchor.fromMe, id: anchor.id },
               anchorTsMs + 1000
@@ -1873,6 +1921,26 @@ export async function downloadWhatsAppMedia(
       }
       await inflight;
       raw = findRawMessage(st, userEmail, candidateJids, messageId);
+      if (!raw) {
+        for (const altJid of candidateJids) {
+          if (altJid === anchorJid) continue;
+          try {
+            await st.socket?.fetchMessageHistory(
+              50,
+              { remoteJid: altJid, fromMe: anchor.fromMe, id: anchor.id },
+              anchorTsMs + 1000
+            );
+            for (let w = 0; w < 10; w++) {
+              await new Promise((r) => setTimeout(r, 300));
+              raw = findRawMessage(st, userEmail, candidateJids, messageId);
+              if (raw) break;
+            }
+            if (raw) break;
+          } catch {
+            // ignore alternate JID history failure
+          }
+        }
+      }
       if (!raw) {
         console.warn("[WhatsApp Media] raw message still missing after fetchMessageHistory", {
           jid,
@@ -1896,29 +1964,26 @@ export async function downloadWhatsAppMedia(
     });
   }
   if (!raw) {
-    // Fall back to persisted thumbnailDataUrl from store.json if available
-    let persisted: WaMessageItem | undefined;
+    // Keep the chat usable when WhatsApp has expired the original CDN media.
+    // The normal path above still always returns the original buffer first.
     for (const candJid of candidateJids) {
-      persisted = (st.messages.get(candJid) || []).find((m) => m.id === messageId);
-      if (persisted?.thumbnailDataUrl) break;
-    }
-    if (persisted?.thumbnailDataUrl?.startsWith("data:image/jpeg;base64,")) {
-      const b64 = persisted.thumbnailDataUrl.slice("data:image/jpeg;base64,".length);
-      return {
-        buffer: Buffer.from(b64, "base64"),
-        mimeType: "image/jpeg",
-        fileName: persisted.fileName || `whatsapp-${messageId}.jpg`,
-        isThumbnail: true,
-      };
+      const persisted = (st.messages.get(candJid) || []).find((m) => m.id === messageId);
+      if (persisted?.thumbnailDataUrl?.startsWith("data:image/jpeg;base64,")) {
+        const b64 = persisted.thumbnailDataUrl.slice("data:image/jpeg;base64,".length);
+        return {
+          buffer: Buffer.from(b64, "base64"),
+          mimeType: "image/jpeg",
+          fileName: persisted.fileName || `whatsapp-${messageId}.jpg`,
+          isThumbnail: true,
+        };
+      }
     }
     return null;
   }
   st.rawMessages.set(primaryCacheKey, raw);
   writeDiskMediaRef(userEmail, primaryCacheKey, raw);
   const parsed = extractMessageContent(raw);
-  const unwrapped = unwrapInnerMessage(raw.message);
-
-  if (st.socket) {
+  if (mediaSocket) {
     try {
       const buf = (await downloadMediaMessage(
         raw,
@@ -1926,7 +1991,7 @@ export async function downloadWhatsAppMedia(
         {},
         {
           logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
-          reuploadRequest: st.socket.updateMediaMessage,
+          reuploadRequest: mediaSocket.updateMediaMessage,
         }
       )) as Buffer;
       if (buf && buf.length > 0) {
@@ -1945,13 +2010,16 @@ export async function downloadWhatsAppMedia(
     }
   }
 
+  // The embedded jpegThumbnail is only for chat previews. It must not be
+  // preferred over the original, but it is a useful last-resort response when
+  // WhatsApp has revoked the CDN media key.
   const thumb =
-    unwrapped?.imageMessage?.jpegThumbnail ||
-    unwrapped?.videoMessage?.jpegThumbnail ||
-    unwrapped?.documentMessage?.jpegThumbnail;
+    raw.message &&
+    (unwrapInnerMessage(raw.message)?.imageMessage?.jpegThumbnail ||
+      unwrapInnerMessage(raw.message)?.videoMessage?.jpegThumbnail ||
+      unwrapInnerMessage(raw.message)?.documentMessage?.jpegThumbnail);
   if (thumb) {
-    const thumbBuf =
-      typeof thumb === "string" ? Buffer.from(thumb, "base64") : Buffer.from(thumb);
+    const thumbBuf = typeof thumb === "string" ? Buffer.from(thumb, "base64") : Buffer.from(thumb);
     if (thumbBuf.length > 0) {
       return {
         buffer: thumbBuf,
@@ -1961,7 +2029,6 @@ export async function downloadWhatsAppMedia(
       };
     }
   }
-
   return null;
 }
 

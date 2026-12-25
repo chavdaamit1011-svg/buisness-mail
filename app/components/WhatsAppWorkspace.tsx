@@ -122,6 +122,10 @@ export default function WhatsAppWorkspace() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [confirmLogoutProfile, setConfirmLogoutProfile] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
@@ -582,7 +586,11 @@ export default function WhatsAppWorkspace() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            void logoutWhatsAppProfile(profile.id);
+                            setProfileMenuOpen(false);
+                            setConfirmLogoutProfile({
+                              id: profile.id,
+                              label: profile.pushName || profile.label,
+                            });
                           }}
                           title={`Log out ${profile.label}`}
                           aria-label={`Log out ${profile.label}`}
@@ -1429,6 +1437,52 @@ export default function WhatsAppWorkspace() {
                   <Forward className="w-3.5 h-3.5 text-[#128C7E] shrink-0" />
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmLogoutProfile && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          onClick={() => setConfirmLogoutProfile(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#fee4e2] text-[#b42318] flex items-center justify-center shrink-0">
+                <LogOut className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h4 className="text-sm font-semibold text-[#181c1a]">
+                  Log out WhatsApp ({confirmLogoutProfile.label})?
+                </h4>
+                <p className="text-xs text-[#5a655e] leading-relaxed">
+                  This will unlink this WhatsApp profile from OneBox. You can link it again anytime with QR or pairing code.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmLogoutProfile(null)}
+                className="px-4 py-2 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = confirmLogoutProfile.id;
+                  setConfirmLogoutProfile(null);
+                  void logoutWhatsAppProfile(targetId);
+                }}
+                className="px-5 py-2 rounded-full bg-[#b42318] hover:bg-[#912018] text-white text-xs font-semibold cursor-pointer"
+              >
+                Log Out
+              </button>
             </div>
           </div>
         </div>

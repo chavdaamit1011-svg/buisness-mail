@@ -180,6 +180,8 @@ export default function AdminWorkspace({
   const [confirmDelete, setConfirmDelete] = useState<
     | { type: "domain"; id: number; name: string; mailboxCount: number }
     | { type: "user"; user: UserRow }
+    | { type: "api-key"; id: number; name: string }
+    | { type: "api-device"; keyId: number; keyName: string; deviceId: string; deviceName: string }
     | null
   >(null);
   const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
@@ -2069,12 +2071,13 @@ Value: ${bimiValue}`}
                             </button>
                             <button
                               type="button"
-                              onClick={async () => {
-                                await fetch(`/api/admin/api-keys?id=${k.id}`, {
-                                  method: "DELETE",
-                                });
-                                await loadAll();
-                              }}
+                              onClick={() =>
+                                setConfirmDelete({
+                                  type: "api-key",
+                                  id: k.id,
+                                  name: k.name,
+                                })
+                              }
                               className="p-1.5 rounded-full hover:bg-rose-50 text-rose-600 cursor-pointer"
                               title="Delete API Key"
                             >
@@ -2146,18 +2149,15 @@ Value: ${bimiValue}`}
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={async () => {
-                                        await fetch("/api/admin/api-keys", {
-                                          method: "PATCH",
-                                          headers: { "Content-Type": "application/json" },
-                                          body: JSON.stringify({
-                                            id: k.id,
-                                            action: "remove_device",
-                                            deviceId: dev.deviceId,
-                                          }),
-                                        });
-                                        await loadAll();
-                                      }}
+                                      onClick={() =>
+                                        setConfirmDelete({
+                                          type: "api-device",
+                                          keyId: k.id,
+                                          keyName: k.name,
+                                          deviceId: dev.deviceId,
+                                          deviceName: dev.deviceName || dev.deviceId,
+                                        })
+                                      }
                                       className="p-1 rounded-full hover:bg-rose-100 text-rose-600 cursor-pointer"
                                       title="Remove device slot"
                                     >
@@ -2323,12 +2323,20 @@ Value: ${bimiValue}`}
                 <h3 className="text-sm font-semibold text-[#181c1a]">
                   {confirmDelete.type === "domain"
                     ? `Delete domain "${confirmDelete.name}"?`
-                    : `Delete mailbox "${confirmDelete.user.email}"?`}
+                    : confirmDelete.type === "user"
+                    ? `Delete mailbox "${confirmDelete.user.email}"?`
+                    : confirmDelete.type === "api-key"
+                    ? `Delete API key "${confirmDelete.name}"?`
+                    : `Remove device "${confirmDelete.deviceName}"?`}
                 </h3>
                 <p className="text-xs text-[#5a655e] leading-relaxed">
                   {confirmDelete.type === "domain"
                     ? `This will permanently delete "${confirmDelete.name}", all ${confirmDelete.mailboxCount} mailbox(es), and all associated data.`
-                    : `This will permanently remove "${confirmDelete.user.email}" from OneBox and Stalwart.`}
+                    : confirmDelete.type === "user"
+                    ? `This will permanently remove "${confirmDelete.user.email}" from OneBox and Stalwart.`
+                    : confirmDelete.type === "api-key"
+                    ? `Any external tool using "${confirmDelete.name}" will immediately lose access.`
+                    : `This will remove "${confirmDelete.deviceName}" from "${confirmDelete.keyName}" and free up 1 device slot.`}
                 </p>
               </div>
             </div>
@@ -2348,6 +2356,50 @@ Value: ${bimiValue}`}
                   setConfirmDelete(null);
                   if (target.type === "user") {
                     await handleDeleteUser(target.user);
+                    return;
+                  }
+                  if (target.type === "api-key") {
+                    setApiKeys((prev) => prev.filter((item) => item.id !== target.id));
+                    const res = await fetch(`/api/admin/api-keys?id=${target.id}`, {
+                      method: "DELETE",
+                    });
+                    if (!res.ok) {
+                      setErrorMsg("Failed to delete API key.");
+                      await loadAll();
+                      return;
+                    }
+                    setStatusMsg(`API Key '${target.name}' deleted.`);
+                    return;
+                  }
+                  if (target.type === "api-device") {
+                    setApiKeys((prev) =>
+                      prev.map((item) =>
+                        item.id === target.keyId
+                          ? {
+                              ...item,
+                              devices: item.devices.filter((d) => d.deviceId !== target.deviceId),
+                              activeDeviceCount: item.devices.filter(
+                                (d) => d.deviceId !== target.deviceId && !d.isRevoked
+                              ).length,
+                            }
+                          : item
+                      )
+                    );
+                    const res = await fetch("/api/admin/api-keys", {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        id: target.keyId,
+                        action: "remove_device",
+                        deviceId: target.deviceId,
+                      }),
+                    });
+                    if (!res.ok) {
+                      setErrorMsg("Failed to remove device.");
+                      await loadAll();
+                      return;
+                    }
+                    setStatusMsg(`Device '${target.deviceName}' removed.`);
                     return;
                   }
                   setDeletingDomainId(target.id);

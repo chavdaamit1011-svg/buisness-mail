@@ -100,6 +100,12 @@ export default function TopBar({
 }: TopBarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountsExpanded, setAccountsExpanded] = useState(true);
+  const [confirmLogout, setConfirmLogout] = useState<
+    | { mode: "all" }
+    | { mode: "current"; email: string }
+    | { mode: "remove"; email: string }
+    | null
+  >(null);
   const [storageInfo, setStorageInfo] = useState<{
     email: string;
     usedMb: number;
@@ -643,7 +649,10 @@ export default function TopBar({
                         {onRemoveAccount && (
                           <button
                             type="button"
-                            onClick={() => onRemoveAccount(acc.email)}
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              setConfirmLogout({ mode: "remove", email: acc.email });
+                            }}
                             title={`Remove ${acc.email}`}
                             aria-label={`Remove ${acc.email}`}
                             className="p-1.5 rounded-full hover:bg-[#fee4e2] text-[#5a655e] hover:text-[#b42318] cursor-pointer transition-colors shrink-0"
@@ -669,7 +678,11 @@ export default function TopBar({
                       type="button"
                       onClick={() => {
                         setAccountMenuOpen(false);
-                        onLogout(otherAccounts.length > 0);
+                        setConfirmLogout(
+                          otherAccounts.length > 0
+                            ? { mode: "all" }
+                            : { mode: "current", email: loggedInEmail || "this account" }
+                        );
                       }}
                       className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#f2f3ef] text-xs font-medium text-[#4a007e] text-left cursor-pointer transition-colors"
                     >
@@ -688,7 +701,10 @@ export default function TopBar({
                         type="button"
                         onClick={() => {
                           setAccountMenuOpen(false);
-                          onLogout(false);
+                          setConfirmLogout({
+                            mode: "current",
+                            email: loggedInEmail || "this account",
+                          });
                         }}
                         className="w-full px-3.5 py-2 flex items-center gap-3 hover:bg-[#f2f3ef] text-[11px] text-[#5a655e] text-left cursor-pointer transition-colors"
                       >
@@ -888,6 +904,79 @@ export default function TopBar({
                     ))
                   )}
                 </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+
+      {/* Logout Confirmation Modal */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {confirmLogout && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                onClick={() => setConfirmLogout(null)}
+                className="fixed inset-0 z-[120] bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  transition={{ duration: 0.15 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-sm bg-white rounded-3xl border border-[#e5e7e2] shadow-2xl p-6 space-y-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-[#4a007e]/10 text-[#4a007e] flex items-center justify-center shrink-0">
+                      <LogOut className="w-5 h-5" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-semibold text-[#181c1a]">
+                        {confirmLogout.mode === "all"
+                          ? "Sign out of all accounts?"
+                          : confirmLogout.mode === "remove"
+                          ? `Sign out ${confirmLogout.email}?`
+                          : "Sign out of OneBox?"}
+                      </h3>
+                      <p className="text-xs text-[#5a655e] leading-relaxed">
+                        {confirmLogout.mode === "all"
+                          ? "You will be signed out of all connected email accounts on this browser."
+                          : `You will be signed out of ${confirmLogout.email}. You can sign back in anytime.`}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmLogout(null)}
+                      className="px-4 py-2 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = confirmLogout;
+                        setConfirmLogout(null);
+                        if (target.mode === "all") {
+                          onLogout(true);
+                        } else if (target.mode === "remove" && onRemoveAccount) {
+                          onRemoveAccount(target.email);
+                        } else {
+                          onLogout(false);
+                        }
+                      }}
+                      className="px-5 py-2 rounded-full bg-[#b42318] hover:bg-[#912018] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Sign Out
+                    </button>
+                  </div>
+                </motion.div>
               </motion.div>
             )}
           </AnimatePresence>,

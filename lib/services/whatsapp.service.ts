@@ -9,6 +9,7 @@ import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
+  proto,
   useMultiFileAuthState,
   type WAMessage,
   type WASocket,
@@ -55,6 +56,7 @@ interface WaClientState {
   lastError: string | null;
   everConnected?: boolean;
   isConnecting?: boolean;
+  ownerEmail?: string;
   socket: WASocket | null;
   chats: Map<string, WaChatItem>;
   contacts: Map<string, string>;
@@ -284,6 +286,7 @@ function getOrCreateState(userEmail: string): WaClientState {
       pushName: null,
       myAvatarUrl: null,
       lastError: null,
+      ownerEmail: userEmail,
       socket: null,
       chats: new Map(),
       contacts: new Map(),
@@ -296,6 +299,7 @@ function getOrCreateState(userEmail: string): WaClientState {
     loadStoreFromDisk(userEmail, st);
     clientsMap.set(key, st);
   } else {
+    if (!st.ownerEmail) st.ownerEmail = userEmail;
     if (!st.chats) st.chats = new Map();
     if (!st.contacts) st.contacts = new Map();
     if (!st.lidToPn) st.lidToPn = new Map();
@@ -690,6 +694,9 @@ function recordIncomingMessage(
   };
 
   st.rawMessages.set(`${jid}::${id}`, msg);
+  if (parsed.hasMedia && st.ownerEmail) {
+    writeDiskMediaRef(st.ownerEmail, `${jid}::${id}`, msg);
+  }
 
   const list = st.messages.get(jid) || [];
   const existingIdx = list.findIndex((x) => x.id === id);
@@ -1687,7 +1694,31 @@ function getMediaDiskPaths(userEmail: string, cacheKey: string) {
     dir,
     binPath: path.join(dir, `${hash}.bin`),
     metaPath: path.join(dir, `${hash}.json`),
+    refPath: path.join(dir, `${hash}.pb`),
   };
+}
+
+function writeDiskMediaRef(userEmail: string, cacheKey: string, msg: WAMessage) {
+  try {
+    const { dir, refPath } = getMediaDiskPaths(userEmail, cacheKey);
+    if (fs.existsSync(refPath)) return;
+    fs.mkdirSync(dir, { recursive: true });
+    const bytes = proto.WebMessageInfo.encode(msg as proto.IWebMessageInfo).finish();
+    fs.writeFileSync(refPath, bytes);
+  } catch {
+    // Media ref persistence is best-effort
+  }
+}
+
+function readDiskMediaRef(userEmail: string, cacheKey: string): WAMessage | null {
+  try {
+    const { refPath } = getMediaDiskPaths(userEmail, cacheKey);
+    if (!fs.existsSync(refPath)) return null;
+    const bytes = fs.readFileSync(refPath);
+    return proto.WebMessageInfo.decode(bytes) as unknown as WAMessage;
+  } catch {
+    return null;
+  }
 }
 
 function readDiskMedia(
@@ -1754,7 +1785,7 @@ export async function downloadWhatsAppMedia(
   userEmail: string,
   jid: string,
   messageId: string
-): Promise<{ buffer: Buffer; mimeType: string; fileName: string } | null> {
+): Promise<{ buffer: Buffer; mimeType: string; fileName: string; isThumbnail?: boolean } | null> {
   const st = getOrCreateState(userEmail);
   const cacheKey = `${jid}::${messageId}`;
   const cached = st.mediaCache?.get(cacheKey);
@@ -1766,7 +1797,27 @@ export async function downloadWhatsAppMedia(
     return diskCached;
   }
 
-  const raw = st.rawMessages.get(cacheKey);
+  let raw = st.rawMessages.get(cacheKey) || readDiskMediaRef(userEmail, cacheKey) || undefined;
+  if (!raw && st.socket && st.status === "connected") {
+    const list = st.messages.get(jid) || [];
+    const idx = list.findIndex((m) => m.id === messageId);
+    const target = idx >= 0 ? list[idx] : undefined;
+    if (target) {
+      const newer = idx + 1 < list.length ? list[idx + 1] : target;
+      await st.socket
+        .fetchMessageHistory(
+          15,
+          { remoteJid: jid, fromMe: newer.fromMe, id: newer.id },
+          newer.timestamp + 1000
+        )
+        .catch(() => null);
+      for (let w = 0; w < 6; w++) {
+        await new Promise((r) => setTimeout(r, 350));
+        raw = st.rawMessages.get(cacheKey);
+        if (raw) break;
+      }
+    }
+  }
   if (!raw) {
     // Fall back to persisted thumbnailDataUrl from store.json if available
     const persisted = (st.messages.get(jid) || []).find((m) => m.id === messageId);
@@ -1776,10 +1827,13 @@ export async function downloadWhatsAppMedia(
         buffer: Buffer.from(b64, "base64"),
         mimeType: "image/jpeg",
         fileName: persisted.fileName || `whatsapp-${messageId}.jpg`,
+        isThumbnail: true,
       };
     }
     return null;
   }
+  st.rawMessages.set(cacheKey, raw);
+  writeDiskMediaRef(userEmail, cacheKey, raw);
   const parsed = extractMessageContent(raw);
   const unwrapped = unwrapInnerMessage(raw.message);
 

@@ -140,15 +140,22 @@ function SenderRowAvatar({
   const colorClass = AVATAR_BG_COLORS[Math.abs(hash) % AVATAR_BG_COLORS.length];
 
   if (avatarUrl && !imgFailed) {
+    const isBrandFavicon = avatarUrl.includes("google.com/s2/favicons");
     return (
-      /* eslint-disable-next-line @next/next/no-img-element */
-      <img
-        src={avatarUrl}
-        alt=""
-        loading="lazy"
-        onError={() => setImgFailed(true)}
-        className="w-7 h-7 rounded-full object-cover bg-white border border-[#e5e7e2] shrink-0"
-      />
+      <span className="w-7 h-7 rounded-full bg-white border border-[#e5e7e2] overflow-hidden flex items-center justify-center shrink-0">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={avatarUrl}
+          alt=""
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+          className={
+            isBrandFavicon
+              ? "w-full h-full object-contain p-1"
+              : "w-full h-full object-cover"
+          }
+        />
+      </span>
     );
   }
   return (

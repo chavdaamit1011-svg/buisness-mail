@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Link2,
+  Loader2,
   Mail,
   MessageSquare,
   Pencil,
@@ -362,6 +363,8 @@ export default function UnifiedWorkspace() {
   const [replyChannel, setReplyChannel] = useState<"whatsapp" | "email">("whatsapp");
   const [timelineChannel, setTimelineChannel] = useState<"all" | "whatsapp" | "email">("whatsapp");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState(false);
   const [emailRecipientOpen, setEmailRecipientOpen] = useState(false);
   const [replyTargetEmail, setReplyTargetEmail] = useState("");
   const [replySubject, setReplySubject] = useState("");
@@ -373,7 +376,6 @@ export default function UnifiedWorkspace() {
   const emailRecipientRef = useRef<HTMLDivElement | null>(null);
   const replyTargetEmailRef = useRef("");
   const waLoadIdRef = useRef(0);
-  const previewFallbackRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!emailRecipientOpen) return;
@@ -1533,20 +1535,22 @@ export default function UnifiedWorkspace() {
                             </span>
                           </div>
                           {item.mediaType === "image" &&
-                            mediaUrl && (
+                            (item.thumbnailDataUrl || mediaUrl) && (
                               <button
                                 type="button"
                                 onClick={() => {
-                                  previewFallbackRef.current = item.thumbnailDataUrl || null;
+                                  if (!mediaUrl) return;
+                                  setPreviewLoading(true);
+                                  setPreviewError(false);
                                   setPreviewImage(mediaUrl);
                                 }}
                                 className="mb-2 block cursor-zoom-in rounded-xl focus:outline-none"
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
-                                  src={mediaUrl}
+                                  src={item.thumbnailDataUrl || mediaUrl || ""}
                                   alt={item.fileName || "WhatsApp image"}
-                                  className="min-w-[200px] sm:min-w-[260px] max-h-80 max-w-full rounded-xl object-contain bg-black/5"
+                                  className="max-w-[260px] max-h-[260px] w-auto h-auto rounded-xl object-contain bg-black/5"
                                   loading="lazy"
                                   decoding="async"
                                   onError={(event) => {
@@ -1721,28 +1725,71 @@ export default function UnifiedWorkspace() {
           className="fixed inset-0 z-[120] flex items-center justify-center bg-black/85 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
-          onClick={() => setPreviewImage(null)}
+          onClick={() => {
+            setPreviewImage(null);
+            setPreviewLoading(false);
+            setPreviewError(false);
+          }}
         >
           <button
             type="button"
             aria-label="Close image preview"
-            onClick={() => setPreviewImage(null)}
+            onClick={() => {
+              setPreviewImage(null);
+              setPreviewLoading(false);
+              setPreviewError(false);
+            }}
             className="fixed right-5 top-5 z-10 p-1 text-white/90 hover:text-white cursor-pointer transition-opacity"
           >
             <X className="w-7 h-7 drop-shadow" />
           </button>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={previewImage}
-            alt="WhatsApp media preview"
-            onClick={(event) => event.stopPropagation()}
-            onError={(event) => {
-              if (previewFallbackRef.current && event.currentTarget.src !== previewFallbackRef.current) {
-                event.currentTarget.src = previewFallbackRef.current;
-              }
-            }}
-            className="max-h-[88vh] max-w-[92vw] min-h-[50vh] w-auto rounded-xl object-contain shadow-2xl"
-          />
+          {previewLoading && !previewError && (
+            <div className="flex flex-col items-center gap-2 text-white/90 text-xs">
+              <Loader2 className="w-7 h-7 animate-spin" />
+              <span>Loading original image...</span>
+            </div>
+          )}
+          {previewError ? (
+            <div
+              onClick={(event) => event.stopPropagation()}
+              className="max-w-sm rounded-2xl bg-[#181c1a] border border-white/15 px-5 py-4 text-center text-white space-y-3 shadow-2xl"
+            >
+              <p className="text-sm font-medium">Original image unavailable</p>
+              <p className="text-xs text-white/70">
+                WhatsApp did not return the full-resolution media for this message. Only the chat preview thumbnail is available.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewError(false);
+                  setPreviewLoading(true);
+                  const base = previewImage.split("&_retry=")[0];
+                  setPreviewImage(`${base}&_retry=${Date.now()}`);
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-[#128C7E] hover:bg-[#0e7266] text-xs font-medium cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src={previewImage}
+              alt="WhatsApp original media preview"
+              onClick={(event) => event.stopPropagation()}
+              onLoad={() => {
+                setPreviewLoading(false);
+                setPreviewError(false);
+              }}
+              onError={() => {
+                setPreviewLoading(false);
+                setPreviewError(true);
+              }}
+              className={`max-h-[88vh] max-w-[92vw] w-auto h-auto rounded-xl object-contain shadow-2xl ${
+                previewLoading ? "hidden" : "block"
+              }`}
+            />
+          )}
         </div>
       )}
 

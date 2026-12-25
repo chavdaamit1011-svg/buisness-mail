@@ -4,6 +4,7 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import pino from "pino";
 import QRCode from "qrcode";
+import sharp from "sharp";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
@@ -43,6 +44,10 @@ export interface WaMessageItem {
   mimeType?: string;
   hasMedia?: boolean;
   thumbnailDataUrl?: string;
+  fileSize?: number;
+  width?: number;
+  height?: number;
+  isMediaDownloaded?: boolean;
   quotedText?: string;
 }
 
@@ -696,6 +701,9 @@ function recordIncomingMessage(
   st.rawMessages.set(`${jid}::${id}`, msg);
   if (parsed.hasMedia && st.ownerEmail) {
     writeDiskMediaRef(st.ownerEmail, `${jid}::${id}`, msg);
+    if (incrementUnread && parsed.mediaType === "image") {
+      void downloadAndPersistOriginalMedia(st.ownerEmail, st, jid, id, msg);
+    }
   }
 
   const list = st.messages.get(jid) || [];
@@ -1724,7 +1732,14 @@ function readDiskMediaRef(userEmail: string, cacheKey: string): WAMessage | null
 function readDiskMedia(
   userEmail: string,
   cacheKey: string
-): { buffer: Buffer; mimeType: string; fileName: string } | null {
+): {
+  buffer: Buffer;
+  mimeType: string;
+  fileName: string;
+  fileSize?: number;
+  width?: number;
+  height?: number;
+} | null {
   try {
     const { binPath, metaPath } = getMediaDiskPaths(userEmail, cacheKey);
     if (!fs.existsSync(binPath) || !fs.existsSync(metaPath)) return null;
@@ -1732,12 +1747,18 @@ function readDiskMedia(
     const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as {
       mimeType?: string;
       fileName?: string;
+      fileSize?: number;
+      width?: number;
+      height?: number;
     };
     if (!buffer || buffer.length === 0) return null;
     return {
       buffer,
       mimeType: meta.mimeType || "application/octet-stream",
       fileName: meta.fileName || "whatsapp-media",
+      fileSize: meta.fileSize || buffer.length,
+      width: meta.width,
+      height: meta.height,
     };
   } catch {
     return null;
@@ -1747,7 +1768,14 @@ function readDiskMedia(
 function writeDiskMedia(
   userEmail: string,
   cacheKey: string,
-  entry: { buffer: Buffer; mimeType: string; fileName: string }
+  entry: {
+    buffer: Buffer;
+    mimeType: string;
+    fileName: string;
+    fileSize?: number;
+    width?: number;
+    height?: number;
+  }
 ) {
   try {
     const { dir, binPath, metaPath } = getMediaDiskPaths(userEmail, cacheKey);
@@ -1755,7 +1783,13 @@ function writeDiskMedia(
     fs.writeFileSync(binPath, entry.buffer);
     fs.writeFileSync(
       metaPath,
-      JSON.stringify({ mimeType: entry.mimeType, fileName: entry.fileName }),
+      JSON.stringify({
+        mimeType: entry.mimeType,
+        fileName: entry.fileName,
+        fileSize: entry.fileSize ?? entry.buffer.length,
+        width: entry.width,
+        height: entry.height,
+      }),
       "utf8"
     );
   } catch {
@@ -1782,6 +1816,143 @@ export async function forwardWhatsAppMessage(
 }
 
 const historyFetchInFlight = new Map<string, Promise<void>>();
+const mediaDownloadInFlight = new Map<
+  string,
+  Promise<{
+    buffer: Buffer;
+    mimeType: string;
+    fileName: string;
+    fileSize?: number;
+    width?: number;
+    height?: number;
+  } | null>
+>();
+
+async function extractImageDimensions(
+  buffer: Buffer,
+  mimeType: string
+): Promise<{ width?: number; height?: number }> {
+  if (!mimeType.startsWith("image/")) return {};
+  try {
+    const meta = await sharp(buffer).metadata();
+    return {
+      width: typeof meta.width === "number" ? meta.width : undefined,
+      height: typeof meta.height === "number" ? meta.height : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function updateStoredMediaMetadata(
+  userEmail: string,
+  st: WaClientState,
+  jid: string,
+  messageId: string,
+  meta: { fileSize: number; width?: number; height?: number; mimeType?: string }
+) {
+  let changed = false;
+  for (const candJid of resolveMappedJids(st, jid)) {
+    const list = st.messages.get(candJid);
+    if (!list) continue;
+    const idx = list.findIndex((m) => m.id === messageId);
+    if (idx === -1) continue;
+    const updated = [...list];
+    updated[idx] = {
+      ...updated[idx],
+      fileSize: meta.fileSize,
+      width: meta.width ?? updated[idx].width,
+      height: meta.height ?? updated[idx].height,
+      mimeType: meta.mimeType || updated[idx].mimeType,
+      isMediaDownloaded: true,
+    };
+    st.messages.set(candJid, updated);
+    changed = true;
+  }
+  if (changed) scheduleSaveStore(userEmail, st);
+}
+
+async function downloadAndPersistOriginalMedia(
+  userEmail: string,
+  st: WaClientState,
+  jid: string,
+  messageId: string,
+  raw: WAMessage,
+  socketOverride?: WASocket | null
+): Promise<{
+  buffer: Buffer;
+  mimeType: string;
+  fileName: string;
+  fileSize?: number;
+  width?: number;
+  height?: number;
+} | null> {
+  const cacheKey = `${jid}::${messageId}`;
+  const existingDisk = readDiskMedia(userEmail, cacheKey);
+  if (existingDisk) {
+    st.mediaCache?.set(cacheKey, existingDisk);
+    updateStoredMediaMetadata(userEmail, st, jid, messageId, {
+      fileSize: existingDisk.fileSize ?? existingDisk.buffer.length,
+      width: existingDisk.width,
+      height: existingDisk.height,
+      mimeType: existingDisk.mimeType,
+    });
+    return existingDisk;
+  }
+
+  const flightKey = `${userEmail.toLowerCase()}::${cacheKey}`;
+  const existingFlight = mediaDownloadInFlight.get(flightKey);
+  if (existingFlight) return existingFlight;
+
+  const task = (async () => {
+    const sock = socketOverride ?? (st.socket && st.status === "connected" ? st.socket : null);
+    if (!sock) return null;
+    const parsed = extractMessageContent(raw);
+    try {
+      const buf = (await downloadMediaMessage(
+        raw,
+        "buffer",
+        {},
+        {
+          logger: pino({ level: "silent" }) as unknown as NonNullable<
+            Parameters<typeof makeWASocket>[0]["logger"]
+          >,
+          reuploadRequest: sock.updateMediaMessage,
+        }
+      )) as Buffer;
+      if (!Buffer.isBuffer(buf) || buf.length === 0) return null;
+      const mimeType = parsed.mimeType || "application/octet-stream";
+      const ext = mimeType.split("/")[1]?.split(";")[0]?.replace(/[^a-z0-9]/gi, "") || "bin";
+      const fileName = parsed.fileName || `whatsapp-${messageId}.${ext}`;
+      const dims = await extractImageDimensions(buf, mimeType);
+      const result = {
+        buffer: buf,
+        mimeType,
+        fileName,
+        fileSize: buf.length,
+        width: dims.width,
+        height: dims.height,
+      };
+      st.mediaCache?.set(cacheKey, result);
+      writeDiskMedia(userEmail, cacheKey, result);
+      updateStoredMediaMetadata(userEmail, st, jid, messageId, {
+        fileSize: buf.length,
+        width: dims.width,
+        height: dims.height,
+        mimeType,
+      });
+      return result;
+    } catch (err) {
+      console.warn("[WhatsApp Media] downloadMediaMessage failed:", err);
+      return null;
+    }
+  })().finally(() => {
+    mediaDownloadInFlight.delete(flightKey);
+  });
+
+  mediaDownloadInFlight.set(flightKey, task);
+  return task;
+}
 
 function findRawMessage(
   st: WaClientState,
@@ -1804,8 +1975,17 @@ function findRawMessage(
 export async function downloadWhatsAppMedia(
   userEmail: string,
   jid: string,
-  messageId: string
-): Promise<{ buffer: Buffer; mimeType: string; fileName: string; isThumbnail?: boolean } | null> {
+  messageId: string,
+  options?: { allowThumbnailFallback?: boolean }
+): Promise<{
+  buffer: Buffer;
+  mimeType: string;
+  fileName: string;
+  fileSize?: number;
+  width?: number;
+  height?: number;
+  isThumbnail?: boolean;
+} | null> {
   const st = getOrCreateState(userEmail);
   const candidateJids = resolveMappedJids(st, jid);
   const primaryCacheKey = `${jid}::${messageId}`;
@@ -1908,69 +2088,51 @@ export async function downloadWhatsAppMedia(
     });
   }
   if (!raw) {
-    // Keep the chat usable when WhatsApp has expired the original CDN media.
-    // The normal path above still always returns the original buffer first.
-    for (const candJid of candidateJids) {
-      const persisted = (st.messages.get(candJid) || []).find((m) => m.id === messageId);
-      if (persisted?.thumbnailDataUrl?.startsWith("data:image/jpeg;base64,")) {
-        const b64 = persisted.thumbnailDataUrl.slice("data:image/jpeg;base64,".length);
-        return {
-          buffer: Buffer.from(b64, "base64"),
-          mimeType: "image/jpeg",
-          fileName: persisted.fileName || `whatsapp-${messageId}.jpg`,
-          isThumbnail: true,
-        };
+    if (options?.allowThumbnailFallback) {
+      for (const candJid of candidateJids) {
+        const persisted = (st.messages.get(candJid) || []).find((m) => m.id === messageId);
+        if (persisted?.thumbnailDataUrl?.startsWith("data:image/jpeg;base64,")) {
+          const b64 = persisted.thumbnailDataUrl.slice("data:image/jpeg;base64,".length);
+          return {
+            buffer: Buffer.from(b64, "base64"),
+            mimeType: "image/jpeg",
+            fileName: persisted.fileName || `whatsapp-${messageId}.jpg`,
+            isThumbnail: true,
+          };
+        }
       }
     }
     return null;
   }
   st.rawMessages.set(primaryCacheKey, raw);
   writeDiskMediaRef(userEmail, primaryCacheKey, raw);
-  const parsed = extractMessageContent(raw);
-  if (mediaSocket) {
-    try {
-      const buf = (await downloadMediaMessage(
-        raw,
-        "buffer",
-        {},
-        {
-          logger: pino({ level: "silent" }) as unknown as NonNullable<Parameters<typeof makeWASocket>[0]["logger"]>,
-          reuploadRequest: mediaSocket.updateMediaMessage,
-        }
-      )) as Buffer;
-      if (buf && buf.length > 0) {
-        const result = {
-          buffer: buf,
-          mimeType: parsed.mimeType || "application/octet-stream",
-          fileName: parsed.fileName || `whatsapp-${messageId}`,
-        };
-        st.mediaCache?.set(primaryCacheKey, result);
-        writeDiskMedia(userEmail, primaryCacheKey, result);
-        return result;
-      }
-    } catch (err) {
-      console.warn("[WhatsApp Media] downloadMediaMessage failed:", err);
-      // Fall back to embedded jpegThumbnail if CDN media key expired
-    }
-  }
+  const downloaded = await downloadAndPersistOriginalMedia(
+    userEmail,
+    st,
+    jid,
+    messageId,
+    raw,
+    mediaSocket
+  );
+  if (downloaded) return downloaded;
 
-  // The embedded jpegThumbnail is only for chat previews. It must not be
-  // preferred over the original, but it is a useful last-resort response when
-  // WhatsApp has revoked the CDN media key.
-  const thumb =
-    raw.message &&
-    (unwrapInnerMessage(raw.message)?.imageMessage?.jpegThumbnail ||
-      unwrapInnerMessage(raw.message)?.videoMessage?.jpegThumbnail ||
-      unwrapInnerMessage(raw.message)?.documentMessage?.jpegThumbnail);
-  if (thumb) {
-    const thumbBuf = typeof thumb === "string" ? Buffer.from(thumb, "base64") : Buffer.from(thumb);
-    if (thumbBuf.length > 0) {
-      return {
-        buffer: thumbBuf,
-        mimeType: "image/jpeg",
-        fileName: parsed.fileName || `whatsapp-${messageId}.jpg`,
-        isThumbnail: true,
-      };
+  if (options?.allowThumbnailFallback) {
+    const parsed = extractMessageContent(raw);
+    const thumb =
+      raw.message &&
+      (unwrapInnerMessage(raw.message)?.imageMessage?.jpegThumbnail ||
+        unwrapInnerMessage(raw.message)?.videoMessage?.jpegThumbnail ||
+        unwrapInnerMessage(raw.message)?.documentMessage?.jpegThumbnail);
+    if (thumb) {
+      const thumbBuf = typeof thumb === "string" ? Buffer.from(thumb, "base64") : Buffer.from(thumb);
+      if (thumbBuf.length > 0) {
+        return {
+          buffer: thumbBuf,
+          mimeType: "image/jpeg",
+          fileName: parsed.fileName || `whatsapp-${messageId}.jpg`,
+          isThumbnail: true,
+        };
+      }
     }
   }
   return null;

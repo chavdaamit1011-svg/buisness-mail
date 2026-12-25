@@ -63,16 +63,25 @@ export async function GET(req: NextRequest) {
   try {
     const downloadJid = req.nextUrl.searchParams.get("downloadJid");
     const messageId = req.nextUrl.searchParams.get("messageId");
+    const allowThumb = req.nextUrl.searchParams.get("thumb") === "1";
     if (downloadJid && messageId) {
-      const media = await downloadWhatsAppMedia(waUserKey, downloadJid, messageId).catch(
-        () => null
-      );
+      const media = await downloadWhatsAppMedia(waUserKey, downloadJid, messageId, {
+        allowThumbnailFallback: allowThumb,
+      }).catch(() => null);
       if (!media) {
-        return NextResponse.json({ ok: false, error: "Media not found" }, { status: 404 });
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Original media is unavailable for this message.",
+            code: "ORIGINAL_UNAVAILABLE",
+          },
+          { status: 404, headers: { "Cache-Control": "no-store" } }
+        );
       }
       return new NextResponse(new Uint8Array(media.buffer), {
         headers: {
           "Content-Type": media.mimeType,
+          "Content-Length": String(media.buffer.length),
           "Content-Disposition": `inline; filename="${encodeURIComponent(media.fileName)}"`,
           "Cache-Control": media.isThumbnail ? "no-store" : "private, max-age=86400",
           ...(media.isThumbnail ? { "X-Wa-Is-Thumbnail": "1" } : {}),

@@ -11,6 +11,7 @@ import {
   FileText,
   Forward,
   Image as ImageIcon,
+  Loader2,
   LogOut,
   Paperclip,
   Pin,
@@ -113,6 +114,8 @@ export default function WhatsAppWorkspace() {
   const [replyingTo, setReplyingTo] = useState<WaMessageItem | null>(null);
   const [forwardingMsg, setForwardingMsg] = useState<WaMessageItem | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState(false);
   const [msgContextMenu, setMsgContextMenu] = useState<{
     msg: WaMessageItem;
     x: number;
@@ -1112,18 +1115,23 @@ export default function WhatsAppWorkspace() {
                             </div>
                           )}
 
-                          {msg.mediaType === "image" && (mediaUrl || msg.thumbnailDataUrl) && (
+                          {msg.mediaType === "image" && (msg.thumbnailDataUrl || mediaUrl) && (
                             <button
                               type="button"
-                              onClick={() =>
-                                setPreviewImageUrl(mediaUrl || msg.thumbnailDataUrl || null)
-                              }
+                              onClick={() => {
+                                if (!mediaUrl) return;
+                                setPreviewLoading(true);
+                                setPreviewError(false);
+                                setPreviewImageUrl(mediaUrl);
+                              }}
                               className="block rounded-xl overflow-hidden mb-1.5 cursor-zoom-in focus:outline-none"
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
-                                src={mediaUrl || msg.thumbnailDataUrl}
+                                src={msg.thumbnailDataUrl || mediaUrl || ""}
                                 alt="WhatsApp image"
+                                loading="lazy"
+                                decoding="async"
                                 onError={(e) => {
                                   if (
                                     msg.thumbnailDataUrl &&
@@ -1134,7 +1142,7 @@ export default function WhatsAppWorkspace() {
                                     e.currentTarget.style.display = "none";
                                   }
                                 }}
-                                className="max-w-[260px] max-h-[260px] rounded-xl object-cover"
+                                className="max-w-[260px] max-h-[260px] w-auto h-auto rounded-xl object-contain"
                               />
                             </button>
                           )}
@@ -1301,36 +1309,83 @@ export default function WhatsAppWorkspace() {
       {/* Fullscreen Image Lightbox Preview */}
       {previewImageUrl && (
         <div
-          onClick={() => setPreviewImageUrl(null)}
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onClick={() => {
+            setPreviewImageUrl(null);
+            setPreviewLoading(false);
+            setPreviewError(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className="relative max-w-4xl max-h-[90vh] flex flex-col items-center gap-3"
           >
             <div className="flex items-center gap-2 self-end">
-              <a
-                href={previewImageUrl}
-                download="whatsapp-image.jpg"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-medium"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download</span>
-              </a>
+              {!previewError && (
+                <a
+                  href={previewImageUrl}
+                  download="whatsapp-image.jpg"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-medium"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </a>
+              )}
               <button
                 type="button"
-                onClick={() => setPreviewImageUrl(null)}
+                onClick={() => {
+                  setPreviewImageUrl(null);
+                  setPreviewLoading(false);
+                  setPreviewError(false);
+                }}
                 className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={previewImageUrl}
-              alt="WhatsApp full preview"
-              className="max-w-full max-h-[82vh] rounded-2xl object-contain shadow-2xl"
-            />
+            {previewLoading && !previewError && (
+              <div className="flex flex-col items-center gap-2 text-white/90 text-xs py-12">
+                <Loader2 className="w-7 h-7 animate-spin" />
+                <span>Loading original image...</span>
+              </div>
+            )}
+            {previewError ? (
+              <div className="max-w-sm rounded-2xl bg-[#181c1a] border border-white/15 px-5 py-4 text-center text-white space-y-3 shadow-2xl">
+                <p className="text-sm font-medium">Original image unavailable</p>
+                <p className="text-xs text-white/70">
+                  WhatsApp did not return the full-resolution media for this message. Only the chat preview thumbnail is available.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewError(false);
+                    setPreviewLoading(true);
+                    const base = previewImageUrl.split("&_retry=")[0];
+                    setPreviewImageUrl(`${base}&_retry=${Date.now()}`);
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#128C7E] hover:bg-[#0e7266] text-xs font-medium cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={previewImageUrl}
+                alt="WhatsApp full preview"
+                onLoad={() => {
+                  setPreviewLoading(false);
+                  setPreviewError(false);
+                }}
+                onError={() => {
+                  setPreviewLoading(false);
+                  setPreviewError(true);
+                }}
+                className={`max-w-full max-h-[82vh] w-auto h-auto rounded-2xl object-contain shadow-2xl ${
+                  previewLoading ? "hidden" : "block"
+                }`}
+              />
+            )}
           </div>
         </div>
       )}

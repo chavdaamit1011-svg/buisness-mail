@@ -1120,10 +1120,10 @@ export default function UnifiedWorkspace() {
       <div className="h-[100dvh] w-full bg-[#f8f8f6] flex items-center justify-center p-6">
         <div className="max-w-sm w-full bg-white rounded-3xl border border-[#e5e7e2] p-6 text-center space-y-3 shadow-sm">
           <p className="text-base font-semibold text-[#181c1a]">
-            Unified Messenger Access Disabled
+            Mail & WhatsApp Access Disabled
           </p>
           <p className="text-xs text-[#5a655e]">
-            Your administrator has not enabled Unified Messenger access for this account.
+            Your administrator has not enabled Mail & WhatsApp access for this account.
           </p>
           <Link
             href="/inbox"
@@ -1140,7 +1140,7 @@ export default function UnifiedWorkspace() {
   if (loading) {
     return (
       <div className="h-[100dvh] w-full bg-[#f8f8f6] flex items-center justify-center">
-        <OneBoxLoader label="Loading Unified Messenger..." />
+        <OneBoxLoader label="Loading Mail & WhatsApp..." />
       </div>
     );
   }
@@ -1152,8 +1152,8 @@ export default function UnifiedWorkspace() {
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <BrandLogo size="sm" />
           <div className="hidden md:flex items-center gap-2 pl-3 border-l border-[#e5e7e2]">
-            <span className="px-2.5 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-xs font-semibold">
-              Unified Messenger
+            <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#2a7de1]/12 to-[#25D366]/15 text-[#181c1a] text-xs font-semibold">
+              Mail & WhatsApp
             </span>
             <span className="text-xs text-[#5a655e]">
               WhatsApp + Multi-Email Timeline

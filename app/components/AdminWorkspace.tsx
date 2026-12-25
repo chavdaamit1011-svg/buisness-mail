@@ -2249,7 +2249,7 @@ Value: ${bimiValue}`}
                   ["canAccessAdmin", "Admin Portal Access (/admin)"],
                   ["canAccessOwner", "Owner Panel Access (/owner)"],
                   ["allowWhatsapp", "WhatsApp Access (/whatsapp)"],
-                  ["allowUnified", "Unified Messenger Access (/unified)"],
+                  ["allowUnified", "Mail & WhatsApp Access (/unified)"],
                 ] as const
               ).map(([key, label]) => (
                 <label

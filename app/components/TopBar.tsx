@@ -413,10 +413,10 @@ export default function TopBar({
         )}
 
         {allowUnified && (
-          <Tooltip content="Unified Messenger (Email + WhatsApp)" side="bottom">
+          <Tooltip content="Mail & WhatsApp — Merged Inbox" side="bottom">
             <Link
               href="/unified"
-              aria-label="Unified Messenger"
+              aria-label="Mail & WhatsApp"
               className={`relative p-2.5 rounded-full transition-colors cursor-pointer inline-flex items-center justify-center ${
                 hasWallpaper
                   ? lightText

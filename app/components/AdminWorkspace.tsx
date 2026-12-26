@@ -249,7 +249,6 @@ export default function AdminWorkspace({
   const [authState, setAuthState] = useState<
     "checking" | "unauthenticated" | "forbidden" | "authorized"
   >("checking");
-  const [sessionRole, setSessionRole] = useState<"admin" | "owner">("admin");
 
   useEffect(() => {
     const id = setTimeout(() => setMounted(true), 0);
@@ -269,7 +268,6 @@ export default function AdminWorkspace({
         setAuthState("forbidden");
         return;
       }
-      setSessionRole(s.user.role === "owner" ? "owner" : "admin");
       setAuthState("authorized");
 
       const [hRes, dRes, uRes, rRes, kRes] = await Promise.all([
@@ -1015,31 +1013,22 @@ export default function AdminWorkspace({
                   </h2>
                 </div>
 
-                {sessionRole === "owner" ? (
-                  <form onSubmit={handleAddDomain} className="flex gap-2 max-w-xl">
-                    <input
-                      type="text"
-                      required
-                      value={newDomain}
-                      onChange={(e) => setNewDomain(e.target.value)}
-                      placeholder="kalpitevolution.in"
-                      className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
-                    >
-                      Add Domain
-                    </button>
-                  </form>
-                ) : (
-                  <p className="text-xs text-[#5a655e] bg-[#f8f8f6] border border-[#e5e7e2] rounded-2xl px-4 py-3">
-                    Domain registration is managed by the{" "}
-                    <strong className="text-[#181c1a]">OneBox Owner</strong>. You
-                    can view DNS records and verify DNS for your assigned domain
-                    below.
-                  </p>
-                )}
+                <form onSubmit={handleAddDomain} className="flex gap-2 max-w-xl">
+                  <input
+                    type="text"
+                    required
+                    value={newDomain}
+                    onChange={(e) => setNewDomain(e.target.value)}
+                    placeholder="kalpitevolution.in"
+                    className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
+                  >
+                    Add Domain
+                  </button>
+                </form>
 
                 <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl">
                   {initialLoading ? (

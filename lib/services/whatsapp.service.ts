@@ -757,15 +757,6 @@ function recordIncomingMessage(
     st.messages.set(jid, updated);
   }
 
-  if (
-    parsed.mediaType === "image" &&
-    st.ownerEmail &&
-    st.socket &&
-    st.status === "connected"
-  ) {
-    void downloadAndPersistOriginalMedia(st.ownerEmail, st, jid, id, msg);
-  }
-
   const prevChat = st.chats.get(jid);
   const shouldIncrementUnread =
     incrementUnread && !msg.key?.fromMe && existingIdx === -1;
@@ -1127,14 +1118,6 @@ export async function connectWhatsApp(
       // Fetch avatars for top 20 chats
       const topJids = Array.from(st.chats.keys()).slice(0, 20);
       topJids.forEach((j) => void fetchAvatar(j));
-      // Gentle rate-limited backfill of recoverable historical images
-      setTimeout(() => {
-        if (st.socket === sock && st.status === "connected") {
-          void runHistoricalMediaRecovery(userEmail, { batchSize: 5, delayMs: 800 }).catch(
-            () => null
-          );
-        }
-      }, 5000);
     } else if (connection === "close") {
       const code = (
         lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
@@ -1737,7 +1720,10 @@ export async function sendWhatsAppMedia(
         fileName: input.fileName || `whatsapp-${msgId}`,
       };
       st.mediaCache?.set(cacheKey, mediaEntry);
-      writeDiskMedia(userEmail, cacheKey, mediaEntry);
+      if (st.mediaCache && st.mediaCache.size > 40) {
+        const oldestKey = st.mediaCache.keys().next().value;
+        if (oldestKey) st.mediaCache.delete(oldestKey);
+      }
     }
     scheduleSaveStore(userEmail, st);
   }
@@ -1810,41 +1796,6 @@ function readDiskMedia(
     };
   } catch {
     return null;
-  }
-}
-
-function writeDiskMedia(
-  userEmail: string,
-  cacheKey: string,
-  entry: {
-    buffer: Buffer;
-    mimeType: string;
-    fileName: string;
-    fileSize?: number;
-    width?: number;
-    height?: number;
-  }
-): boolean {
-  try {
-    const { dir, binPath, metaPath } = getMediaDiskPaths(userEmail, cacheKey);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(binPath, entry.buffer);
-    fs.writeFileSync(
-      metaPath,
-      JSON.stringify({
-        mimeType: entry.mimeType,
-        fileName: entry.fileName,
-        fileSize: entry.fileSize ?? entry.buffer.length,
-        width: entry.width,
-        height: entry.height,
-      }),
-      "utf8"
-    );
-    const stat = fs.existsSync(binPath) ? fs.statSync(binPath) : null;
-    return Boolean(stat && stat.size > 0);
-  } catch (err) {
-    console.error("[WhatsApp Media] writeDiskMedia failed:", err);
-    return false;
   }
 }
 
@@ -2024,11 +1975,11 @@ async function downloadAndPersistOriginalMedia(
         width: dims.width,
         height: dims.height,
       };
-      const saved = writeDiskMedia(userEmail, cacheKey, result);
-      if (!saved) {
-        throw new Error("Failed to persist downloaded media buffer to disk.");
-      }
       st.mediaCache?.set(cacheKey, result);
+      if (st.mediaCache && st.mediaCache.size > 40) {
+        const oldestKey = st.mediaCache.keys().next().value;
+        if (oldestKey) st.mediaCache.delete(oldestKey);
+      }
       updateStoredMediaMetadata(userEmail, st, jid, messageId, {
         fileSize: buf.length,
         width: dims.width,
@@ -2038,7 +1989,7 @@ async function downloadAndPersistOriginalMedia(
         mediaStatus: "downloaded",
         mediaError: undefined,
       });
-      console.info("[WhatsApp Media] Original media downloaded and saved", {
+      console.info("[WhatsApp Media] Original media streamed on-demand (zero disk .bin)", {
         messageId,
         jid,
         bufferBytes: buf.length,

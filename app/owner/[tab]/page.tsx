@@ -2,7 +2,7 @@ import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
 import type { OwnerTab } from "../../components/OwnerWorkspace";
 
-const VALID_TABS: OwnerTab[] = ["dashboard", "users", "dns", "reports"];
+const VALID_TABS: OwnerTab[] = ["dashboard", "users", "reports"];
 
 export function generateStaticParams() {
   return VALID_TABS.map((tab) => ({ tab }));

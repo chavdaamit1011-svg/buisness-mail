@@ -1,11 +1,10 @@
-"use client";
+﻿"use client";
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Globe,
   UserPlus,
   CheckCircle2,
   XCircle,
@@ -19,8 +18,6 @@ import {
   LayoutDashboard,
   Users,
   KeyRound,
-  Copy,
-  Check,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import CustomSelect from "./ui/CustomSelect";
@@ -32,7 +29,7 @@ import {
   springTransition,
 } from "../../lib/motion";
 
-export type OwnerTab = "dashboard" | "users" | "dns" | "reports";
+export type OwnerTab = "dashboard" | "users" | "reports";
 
 interface OwnerDomain {
   id: number;
@@ -65,14 +62,6 @@ interface OwnerReportRow {
   created_at: string;
 }
 
-interface DnsResult {
-  domain: string;
-  mx: { valid: boolean; records: string[] };
-  spf: { valid: boolean; record: string | null };
-  dmarc: { valid: boolean; record: string | null };
-  dkim: { valid: boolean; selector: string; record: string | null };
-}
-
 const OWNER_TABS: {
   id: OwnerTab;
   label: string;
@@ -80,7 +69,6 @@ const OWNER_TABS: {
 }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "users", label: "Team Mailboxes", icon: Users },
-  { id: "dns", label: "Domain & DNS", icon: Globe },
   { id: "reports", label: "Domain Reports", icon: AlertOctagon },
 ];
 
@@ -96,17 +84,6 @@ export default function OwnerWorkspace() {
   const [isSuperOwner, setIsSuperOwner] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState("");
   const [domains, setDomains] = useState<OwnerDomain[]>([]);
-  const [newDomain, setNewDomain] = useState("");
-  const [newDomainStorageGb, setNewDomainStorageGb] = useState("10");
-  const [newDomainMaxUsers, setNewDomainMaxUsers] = useState("10");
-  const [editingStorage, setEditingStorage] = useState<{
-    id: number;
-    name: string;
-    gb: string;
-    maxUsers: string;
-  } | null>(null);
-  const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
-  const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
   const [expandedEmailsDomain, setExpandedEmailsDomain] = useState<string | null>(null);
   const [hoveredPie, setHoveredPie] = useState<{
     id: number;
@@ -119,11 +96,8 @@ export default function OwnerWorkspace() {
     x: number;
     y: number;
   } | null>(null);
-  const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
-  const [smtpHost, setSmtpHost] = useState("mail.kalpitevolution.in");
   const [users, setUsers] = useState<OwnerUserRow[]>([]);
   const [reports, setReports] = useState<OwnerReportRow[]>([]);
-  const [dnsResult, setDnsResult] = useState<DnsResult | null>(null);
 
   const [newEmail, setNewEmail] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
@@ -168,19 +142,12 @@ export default function OwnerWorkspace() {
       setOwnerEmail(sessionData.user.email || "");
       setAuthChecking(false);
 
-      const [hRes, dRes, uRes, rRes] = await Promise.all([
-        fetch("/api/health"),
+      const [dRes, uRes, rRes] = await Promise.all([
         fetch("/api/domains"),
         fetch("/api/users"),
         fetch("/api/admin/reports"),
       ]);
 
-      if (hRes.ok) {
-        const h = await hRes.json();
-        if (h?.services?.smtpHost && h.services.smtpHost !== "localhost") {
-          setSmtpHost(h.services.smtpHost);
-        }
-      }
       if (dRes.ok) {
         const dData = await dRes.json();
         setDomains(Array.isArray(dData.domains) ? dData.domains : []);
@@ -228,109 +195,6 @@ export default function OwnerWorkspace() {
     }, 0);
     return () => clearTimeout(t);
   }, [loadOwnerData]);
-
-  const handleAddDomain = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newDomain.trim()) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const storageLimitMb = Math.max(1, Number(newDomainStorageGb || 10)) * 1024;
-      const maxUsers = Math.max(1, Math.round(Number(newDomainMaxUsers || 10)));
-      const res = await fetch("/api/domains", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newDomain.trim(), storageLimitMb, maxUsers }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        setNotice({ type: "err", text: data?.error || "Failed to add domain." });
-      } else {
-        setNewDomain("");
-        setNewDomainStorageGb("10");
-        setNewDomainMaxUsers("10");
-        setNotice({
-          type: "ok",
-          text: data.stalwartSynced
-            ? `Domain '${data.domain.name}' added (${Math.round(storageLimitMb / 1024)} GB, max ${maxUsers} emails) & synced to Stalwart.`
-            : `Domain '${data.domain.name}' added (${Math.round(storageLimitMb / 1024)} GB, max ${maxUsers} emails) to PostgreSQL.`,
-        });
-        await loadOwnerData();
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSaveDomainStorage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingStorage) return;
-    const gb = Math.max(1, Number(editingStorage.gb || 10));
-    const storageLimitMb = gb * 1024;
-    const maxUsers = Math.max(1, Math.round(Number(editingStorage.maxUsers || 10)));
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/domains", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domainId: editingStorage.id, storageLimitMb, maxUsers }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        setNotice({
-          type: "err",
-          text: data?.error || "Failed to update domain limits.",
-        });
-      } else {
-        setDomains((prev) =>
-          prev.map((d) =>
-            d.id === editingStorage.id
-              ? { ...d, storage_limit_mb: storageLimitMb, max_users: maxUsers }
-              : d
-          )
-        );
-        setNotice({
-          type: "ok",
-          text: `Limits for ${editingStorage.name} updated (${gb} GB, max ${maxUsers} emails).`,
-        });
-        setEditingStorage(null);
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleVerifyDns = async (targetDomain: string) => {
-    setVerifyingDomain(targetDomain);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/domains/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain: targetDomain }),
-      });
-      const data = await res.json();
-      if (res.ok && data?.ok) {
-        setDnsResult(data.dns);
-        setDomains((prev) =>
-          prev.map((d) =>
-            d.name === targetDomain ? { ...d, is_verified: Boolean(data.verified) } : d
-          )
-        );
-        setNotice({
-          type: data.verified ? "ok" : "err",
-          text: data.verified
-            ? `DNS verified for ${targetDomain}!`
-            : `Some DNS records for ${targetDomain} are still propagating.`,
-        });
-      } else {
-        setNotice({ type: "err", text: data?.error || "DNS check failed." });
-      }
-    } finally {
-      setVerifyingDomain(null);
-    }
-  };
 
   const handleCreateMailbox = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -646,7 +510,7 @@ export default function OwnerWorkspace() {
                       onClick={() => router.push("/owner/users")}
                       className="text-[11px] text-[#2a7de1] font-medium mt-1 hover:underline cursor-pointer"
                     >
-                      Manage mailboxes →
+                      Manage mailboxes â†’
                     </button>
                   </div>
 
@@ -673,7 +537,7 @@ export default function OwnerWorkspace() {
                       onClick={() => router.push("/owner/dns")}
                       className="text-[11px] text-[#046638] font-medium mt-1 hover:underline cursor-pointer"
                     >
-                      Manage storage →
+                      Manage storage â†’
                     </button>
                   </div>
 
@@ -687,7 +551,7 @@ export default function OwnerWorkspace() {
                       onClick={() => router.push("/owner/reports")}
                       className="text-[11px] text-[#4a007e] font-medium mt-1 hover:underline cursor-pointer"
                     >
-                      View domain reports →
+                      View domain reports â†’
                     </button>
                   </div>
                 </div>
@@ -796,7 +660,7 @@ export default function OwnerWorkspace() {
                                   %)
                                 </p>
                                 <p className="text-[#2a7de1] font-medium">
-                                  Used: {((hoveredPieDomain.allocated_quota_mb || 0) / 1024).toFixed(1)} GB ·{" "}
+                                  Used: {((hoveredPieDomain.allocated_quota_mb || 0) / 1024).toFixed(1)} GB Â·{" "}
                                   {hoveredPieDomain.mailbox_count ?? 0}/{hoveredPieDomain.max_users ?? 10} emails
                                 </p>
                               </div>
@@ -1035,7 +899,7 @@ export default function OwnerWorkspace() {
                       onClick={() => router.push("/owner/dns")}
                       className="text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
                     >
-                      Manage Domains &amp; Storage →
+                      Manage Domains &amp; Storage â†’
                     </button>
                   </div>
                   {domains.length === 0 ? (
@@ -1074,7 +938,7 @@ export default function OwnerWorkspace() {
                                   }
                                   className="px-2.5 py-1 rounded-full bg-[#2a7de1]/10 hover:bg-[#2a7de1]/20 text-[#2a7de1] font-medium cursor-pointer transition-colors"
                                 >
-                                  {domainUsers.length} / {d.max_users ?? 10} emails · {isOpen ? "Hide" : "View"}
+                                  {domainUsers.length} / {d.max_users ?? 10} emails Â· {isOpen ? "Hide" : "View"}
                                 </button>
                                 <span className="px-2.5 py-1 rounded-full bg-[#046638]/10 text-[#046638] font-medium">
                                   {usedGb} / {limitGb} GB
@@ -1316,7 +1180,7 @@ export default function OwnerWorkspace() {
                               </span>
                             </div>
                             <p className="text-[11px] text-[#5a655e]">
-                              {u.display_name || "No display name"} · Quota:{" "}
+                              {u.display_name || "No display name"} Â· Quota:{" "}
                               {u.quota_mb} MB
                             </p>
                           </div>
@@ -1333,7 +1197,7 @@ export default function OwnerWorkspace() {
                               }
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] text-[11px] font-medium text-[#046638] hover:bg-[#f2f3ef] cursor-pointer"
                             >
-                              {(u.quota_mb / 1024).toFixed(1)} GB · Edit
+                              {(u.quota_mb / 1024).toFixed(1)} GB Â· Edit
                             </button>
                             <button
                               type="button"
@@ -1410,347 +1274,6 @@ export default function OwnerWorkspace() {
               </motion.div>
             )}
 
-            {activeTab === "dns" && (
-              <motion.div
-                key="dns"
-                variants={paneVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className="bg-white rounded-3xl border border-[#e5e7e2] p-5 sm:p-6 space-y-4"
-              >
-                <div className="flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-[#2a7de1]" />
-                  <h2 className="text-sm font-semibold text-[#181c1a]">
-                    Virtual Domains &amp; Live DNS Verification
-                  </h2>
-                </div>
-
-                {isSuperOwner && (
-                  <>
-                <form onSubmit={handleAddDomain} className="flex flex-wrap gap-2 max-w-3xl">
-                  <input
-                    type="text"
-                    required
-                    value={newDomain}
-                    onChange={(e) => setNewDomain(e.target.value)}
-                    placeholder="kalpitevolution.in"
-                    className="flex-1 min-w-[200px] px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
-                  />
-                  <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] px-3 focus-within:border-[#2a7de1] focus-within:bg-white">
-                    <input
-                      type="number"
-                      min={1}
-                      max={10000}
-                      required
-                      value={newDomainMaxUsers}
-                      onChange={(e) => setNewDomainMaxUsers(e.target.value)}
-                      className="w-14 py-2 text-sm bg-transparent focus:outline-none text-[#181c1a]"
-                    />
-                    <span className="text-xs font-medium text-[#5a655e] pl-1">
-                      Max Emails
-                    </span>
-                  </div>
-                  <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-[#f8f8f6] px-3 focus-within:border-[#2a7de1] focus-within:bg-white">
-                    <input
-                      type="number"
-                      min={1}
-                      max={10000}
-                      required
-                      value={newDomainStorageGb}
-                      onChange={(e) => setNewDomainStorageGb(e.target.value)}
-                      className="w-16 py-2 text-sm bg-transparent focus:outline-none text-[#181c1a]"
-                    />
-                    <span className="text-xs font-medium text-[#5a655e] pl-1">
-                      GB Storage
-                    </span>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-medium cursor-pointer transition-colors"
-                  >
-                    Add Domain
-                  </button>
-                </form>
-                  </>
-                )}
-
-                <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl">
-                  {domains.length === 0 ? (
-                    <p className="p-5 text-xs text-[#5a655e]">
-                      No domains registered yet. Add a domain above.
-                    </p>
-                  ) : (
-                    domains.map((d) => {
-                      const usedGb = ((d.allocated_quota_mb || 0) / 1024).toFixed(1);
-                      const limitGb = ((d.storage_limit_mb || 10240) / 1024).toFixed(1);
-                      return (
-                      <div
-                        key={d.id}
-                        className="px-4 py-3 flex flex-wrap items-center justify-between gap-2"
-                      >
-                        <div className="flex items-center gap-2.5 flex-wrap">
-                          {d.is_verified ? (
-                            <CheckCircle2 className="w-4 h-4 text-[#046638]" />
-                          ) : (
-                            <XCircle className="w-4 h-4 text-[#4a007e]" />
-                          )}
-                          <span className="text-sm font-medium text-[#181c1a]">
-                            {d.name}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-[11px] font-medium">
-                            {d.mailbox_count ?? 0} / {d.max_users ?? 10} emails
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] text-[11px] font-medium">
-                            {usedGb} / {limitGb} GB
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingStorage({
-                                id: d.id,
-                                name: d.name,
-                                gb: String(Math.round((d.storage_limit_mb || 10240) / 1024)),
-                                maxUsers: String(d.max_users ?? 10),
-                              })
-                            }
-                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#046638]/40 bg-white text-xs font-medium text-[#046638] cursor-pointer"
-                          >
-                            Edit Limits
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDnsGuideDomain((prev) =>
-                                prev === d.name ? null : d.name
-                              )
-                            }
-                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 bg-white text-xs font-medium text-[#2a7de1] cursor-pointer"
-                          >
-                            {dnsGuideDomain === d.name
-                              ? "Hide Records"
-                              : "DNS Records"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleVerifyDns(d.name)}
-                            disabled={verifyingDomain === d.name}
-                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 bg-[#f8f8f6] text-xs font-medium text-[#181c1a] cursor-pointer"
-                          >
-                            {verifyingDomain === d.name
-                              ? "Checking..."
-                              : "Verify DNS"}
-                          </button>
-                        </div>
-                      </div>
-                      );
-                    })
-                  )}
-                </div>
-
-                {editingStorage && (
-                  <form
-                    onSubmit={handleSaveDomainStorage}
-                    className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <p className="text-xs font-medium text-[#181c1a]">
-                      Update limits for{" "}
-                      <strong>{editingStorage.name}</strong>:
-                    </p>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-white px-3">
-                        <input
-                          type="number"
-                          min={1}
-                          max={10000}
-                          required
-                          value={editingStorage.maxUsers}
-                          onChange={(e) =>
-                            setEditingStorage((prev) =>
-                              prev ? { ...prev, maxUsers: e.target.value } : null
-                            )
-                          }
-                          className="w-14 py-1.5 text-xs text-[#181c1a] bg-transparent focus:outline-none"
-                        />
-                        <span className="text-[11px] text-[#5a655e]">Max Emails</span>
-                      </div>
-                      <div className="flex items-center rounded-xl border border-[#e5e7e2] bg-white px-3">
-                        <input
-                          type="number"
-                          min={1}
-                          max={10000}
-                          required
-                          value={editingStorage.gb}
-                          onChange={(e) =>
-                            setEditingStorage((prev) =>
-                              prev ? { ...prev, gb: e.target.value } : null
-                            )
-                          }
-                          className="w-16 py-1.5 text-xs text-[#181c1a] bg-transparent focus:outline-none"
-                        />
-                        <span className="text-[11px] text-[#5a655e]">GB</span>
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="px-4 py-1.5 rounded-full bg-[#046638] text-white text-xs font-medium cursor-pointer"
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingStorage(null)}
-                        className="px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white text-xs font-medium text-[#5a655e] cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {dnsGuideDomain && (
-                  <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-semibold text-[#181c1a]">
-                          Client DNS Records for {dnsGuideDomain}
-                        </p>
-                        <p className="text-[11px] text-[#5a655e]">
-                          Copy and share with the domain owner (add DKIM from Stalwart).
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const txt = [
-                            `DNS Records for ${dnsGuideDomain}`,
-                            ``,
-                            `1. MX Record`,
-                            `Type: MX`,
-                            `Host / Name: @`,
-                            `Value: ${smtpHost}`,
-                            `Priority: 10`,
-                            ``,
-                            `2. SPF Record`,
-                            `Type: TXT`,
-                            `Host / Name: @`,
-                            `Value: v=spf1 mx a:${smtpHost} ip4:13.126.59.24 -all`,
-                            ``,
-                            `3. DMARC Record`,
-                            `Type: TXT`,
-                            `Host / Name: _dmarc`,
-                            `Value: v=DMARC1; p=quarantine; rua=mailto:postmaster@${dnsGuideDomain}`,
-                            ``,
-                            `4. DKIM Record`,
-                            `Type: TXT`,
-                            `Host / Name: <selector>._domainkey`,
-                            `Value: <Paste v=DKIM1; ... from Stalwart>`,
-                          ].join("\n");
-                          void navigator.clipboard.writeText(txt);
-                          setCopiedDnsDomain(dnsGuideDomain);
-                          setTimeout(() => setCopiedDnsDomain(null), 2500);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
-                      >
-                        {copiedDnsDomain === dnsGuideDomain ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" /> Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" /> Copy Records
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    <pre className="p-3 rounded-xl bg-white border border-[#e5e7e2] text-[11px] text-[#181c1a] overflow-x-auto leading-relaxed">
-{`1. MX    | Host: @       | Value: ${smtpHost} (Priority: 10)
-2. SPF   | Host: @       | Value: v=spf1 mx a:${smtpHost} ip4:13.126.59.24 -all
-3. DMARC | Host: _dmarc  | Value: v=DMARC1; p=quarantine; rua=mailto:postmaster@${dnsGuideDomain}
-4. DKIM  | Host: <selector>._domainkey | Value: <Paste from Stalwart>`}
-                    </pre>
-                  </div>
-                )}
-
-                {dnsResult && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
-                    <div className="p-3.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
-                      <p className="font-semibold text-[#181c1a]">
-                        MX Record:{" "}
-                        <span
-                          className={
-                            dnsResult.mx.valid
-                              ? "text-[#046638]"
-                              : "text-[#4a007e]"
-                          }
-                        >
-                          {dnsResult.mx.valid ? "Valid" : "Missing"}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-[#5a655e] mt-1 break-all">
-                        {dnsResult.mx.records.join(", ") || "None"}
-                      </p>
-                    </div>
-                    <div className="p-3.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
-                      <p className="font-semibold text-[#181c1a]">
-                        SPF Record:{" "}
-                        <span
-                          className={
-                            dnsResult.spf.valid
-                              ? "text-[#046638]"
-                              : "text-[#4a007e]"
-                          }
-                        >
-                          {dnsResult.spf.valid ? "Valid" : "Missing"}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-[#5a655e] mt-1 break-all">
-                        {dnsResult.spf.record || "None"}
-                      </p>
-                    </div>
-                    <div className="p-3.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
-                      <p className="font-semibold text-[#181c1a]">
-                        DMARC Record:{" "}
-                        <span
-                          className={
-                            dnsResult.dmarc.valid
-                              ? "text-[#046638]"
-                              : "text-[#4a007e]"
-                          }
-                        >
-                          {dnsResult.dmarc.valid ? "Valid" : "Missing"}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-[#5a655e] mt-1 break-all">
-                        {dnsResult.dmarc.record || "None"}
-                      </p>
-                    </div>
-                    <div className="p-3.5 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2]">
-                      <p className="font-semibold text-[#181c1a]">
-                        DKIM Record:{" "}
-                        <span
-                          className={
-                            dnsResult.dkim.valid
-                              ? "text-[#046638]"
-                              : "text-[#5a655e]"
-                          }
-                        >
-                          {dnsResult.dkim.valid ? "Valid" : "Custom selector"}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-[#5a655e] mt-1 break-all">
-                        {dnsResult.dkim.record || "Configured via Stalwart selector"}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </motion.div>
-            )}
-
             {activeTab === "reports" && (
               <motion.div
                 key="reports"
@@ -1767,7 +1290,7 @@ export default function OwnerWorkspace() {
                       Domain Mailboxes &amp; Storage Report
                     </h2>
                     <span className="text-xs text-[#5a655e]">
-                      {domains.length} domains · {users.length} total emails
+                      {domains.length} domains Â· {users.length} total emails
                     </span>
                   </div>
                   <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl">
@@ -1841,7 +1364,7 @@ export default function OwnerWorkspace() {
                             </span>
                           </div>
                           <p className="text-[11px] text-[#5a655e]">
-                            Sender: {r.reported_sender} · Reported by:{" "}
+                            Sender: {r.reported_sender} Â· Reported by:{" "}
                             {r.reported_by}
                           </p>
                         </div>

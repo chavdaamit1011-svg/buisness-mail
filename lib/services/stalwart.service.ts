@@ -118,3 +118,118 @@ export async function deleteStalwartPrincipal(
     "DELETE"
   );
 }
+
+export interface StalwartDkimRecord {
+  host: string;
+  fqdn: string;
+  algorithm: string;
+  value: string;
+}
+
+export interface StalwartDnsRecordsResult {
+  ok: boolean;
+  dkimRecords: StalwartDkimRecord[];
+  error?: string;
+}
+
+function normalizeStalwartTxtContent(content: unknown): string {
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => String(part ?? "").replace(/^"|"$/g, ""))
+      .join("")
+      .trim();
+  }
+  const raw = String(content ?? "").trim();
+  // Join BIND-style multi-quoted strings if present
+  if (raw.includes('"')) {
+    return raw.replace(/"\s*"/g, "").replace(/^"|"$/g, "").trim();
+  }
+  return raw;
+}
+
+export async function fetchStalwartDnsRecords(
+  domainName: string
+): Promise<StalwartDnsRecordsResult> {
+  const { url, user, pass } = getStalwartConfig();
+  if (!url || !user || !pass) {
+    return {
+      ok: false,
+      dkimRecords: [],
+      error: "Stalwart API is not configured (STALWART_API_URL / credentials missing).",
+    };
+  }
+
+  const cleanDomain = domainName.trim().toLowerCase().replace(/\.$/, "");
+  const authHeader =
+    "Basic " + Buffer.from(`${user}:${pass}`).toString("base64");
+
+  try {
+    const res = await fetch(
+      `${url}/api/dns/records/${encodeURIComponent(cleanDomain)}`,
+      {
+        method: "GET",
+        headers: { Authorization: authHeader, Accept: "application/json" },
+        cache: "no-store",
+      }
+    );
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      return {
+        ok: false,
+        dkimRecords: [],
+        error: `Stalwart API ${res.status}: ${text.slice(0, 140)}`,
+      };
+    }
+
+    const json = (await res.json().catch(() => null)) as
+      | { data?: Array<{ type?: string; name?: string; content?: unknown }> }
+      | Array<{ type?: string; name?: string; content?: unknown }>
+      | null;
+
+    const rows = Array.isArray(json)
+      ? json
+      : Array.isArray(json?.data)
+      ? json.data
+      : [];
+
+    const dkimRecords: StalwartDkimRecord[] = [];
+    for (const row of rows) {
+      const recType = String(row?.type || "").toUpperCase();
+      const rawName = String(row?.name || "").trim().replace(/\.$/, "");
+      if (recType !== "TXT" || !rawName.includes("._domainkey")) continue;
+
+      const value = normalizeStalwartTxtContent(row?.content);
+      if (!value.toLowerCase().includes("v=dkim1")) continue;
+
+      const suffix = `.${cleanDomain}`;
+      const host = rawName.toLowerCase().endsWith(suffix)
+        ? rawName.slice(0, rawName.length - suffix.length)
+        : rawName;
+      const algoMatch = value.match(/k=([a-z0-9_-]+)/i);
+      const algorithm = algoMatch ? algoMatch[1].toUpperCase() : "RSA";
+
+      dkimRecords.push({
+        host,
+        fqdn: rawName.includes(".") ? rawName : `${rawName}.${cleanDomain}`,
+        algorithm,
+        value,
+      });
+    }
+
+    // Sort RSA first, then Ed25519
+    dkimRecords.sort((a, b) => {
+      if (a.algorithm === "RSA" && b.algorithm !== "RSA") return -1;
+      if (a.algorithm !== "RSA" && b.algorithm === "RSA") return 1;
+      return a.host.localeCompare(b.host);
+    });
+
+    return { ok: true, dkimRecords };
+  } catch (err) {
+    return {
+      ok: false,
+      dkimRecords: [],
+      error: err instanceof Error ? err.message : "Stalwart API unreachable",
+    };
+  }
+}

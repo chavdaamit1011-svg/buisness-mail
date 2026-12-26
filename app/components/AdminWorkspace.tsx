@@ -185,6 +185,18 @@ export default function AdminWorkspace({
     | null
   >(null);
   const [dnsGuideDomain, setDnsGuideDomain] = useState<string | null>(null);
+  const [dnsGuideLoading, setDnsGuideLoading] = useState(false);
+  const [dnsGuideData, setDnsGuideData] = useState<{
+    domain: string;
+    source: string;
+    dkimRecords: Array<{
+      host: string;
+      fqdn: string;
+      algorithm: string;
+      value: string;
+    }>;
+    warning?: string;
+  } | null>(null);
   const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
   const [brandingDomain, setBrandingDomain] = useState<string | null>(null);
   const [logoUrlInput, setLogoUrlInput] = useState("");
@@ -1095,11 +1107,34 @@ export default function AdminWorkspace({
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              setDnsGuideDomain((prev) =>
-                                prev === d.name ? null : d.name
-                              )
-                            }
+                            onClick={async () => {
+                              if (dnsGuideDomain === d.name) {
+                                setDnsGuideDomain(null);
+                                return;
+                              }
+                              setDnsGuideDomain(d.name);
+                              setDnsGuideData(null);
+                              setDnsGuideLoading(true);
+                              try {
+                                const res = await fetch(
+                                  `/api/domains/records?domain=${encodeURIComponent(d.name)}`,
+                                  { cache: "no-store" }
+                                );
+                                const data = await res.json().catch(() => null);
+                                if (res.ok && data?.ok) {
+                                  setDnsGuideData({
+                                    domain: d.name,
+                                    source: data.source || "fallback",
+                                    dkimRecords: Array.isArray(data.dkimRecords)
+                                      ? data.dkimRecords
+                                      : [],
+                                    warning: data.warning,
+                                  });
+                                }
+                              } finally {
+                                setDnsGuideLoading(false);
+                              }
+                            }}
                             className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 bg-white text-xs font-medium text-[#2a7de1] cursor-pointer"
                           >
                             {dnsGuideDomain === d.name
@@ -1317,83 +1352,132 @@ Value: ${bimiValue}`}
                   );
                 })()}
 
-                {dnsGuideDomain && (
-                  <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-semibold text-[#181c1a]">
-                          Client DNS Records for {dnsGuideDomain}
-                        </p>
-                        <p className="text-[11px] text-[#5a655e]">
-                          Copy and share with the domain owner (add DKIM from Stalwart).
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const mailHost =
-                            health?.services?.smtpHost &&
-                            health.services.smtpHost !== "localhost"
-                              ? health.services.smtpHost
-                              : "mail.kalpitevolution.in";
-                          const txt = [
-                            `DNS Records for ${dnsGuideDomain}`,
-                            `----------------------------------------`,
-                            `1. MX Record`,
-                            `Type: MX`,
-                            `Host / Name: @`,
-                            `Value / Points to: ${mailHost}`,
-                            `Priority: 10`,
-                            ``,
-                            `2. SPF Record`,
-                            `Type: TXT`,
-                            `Host / Name: @`,
-                            `Value: v=spf1 mx a:${mailHost} ip4:13.126.59.24 -all`,
-                            ``,
-                            `3. DMARC Record`,
-                            `Type: TXT`,
-                            `Host / Name: _dmarc`,
-                            `Value: v=DMARC1; p=quarantine; rua=mailto:postmaster@${dnsGuideDomain}`,
-                            ``,
-                            `4. DKIM Record`,
-                            `Type: TXT`,
-                            `Host / Name: <selector>._domainkey`,
-                            `Value: <Paste v=DKIM1; ... from Stalwart>`,
-                          ].join("\n");
-                          void navigator.clipboard.writeText(txt);
-                          setCopiedDnsDomain(dnsGuideDomain);
-                          setTimeout(() => setCopiedDnsDomain(null), 2500);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
-                      >
-                        {copiedDnsDomain === dnsGuideDomain ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" /> Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" /> Copy Records
-                          </>
-                        )}
-                      </button>
-                    </div>
+                {dnsGuideDomain && (() => {
+                  const mailHost =
+                    health?.services?.smtpHost &&
+                    health.services.smtpHost !== "localhost"
+                      ? health.services.smtpHost
+                      : "mail.kalpitevolution.in";
+                  const dkimList =
+                    dnsGuideData?.domain === dnsGuideDomain
+                      ? dnsGuideData.dkimRecords
+                      : [];
+                  const copyLines = [
+                    `DNS Records for ${dnsGuideDomain}`,
+                    `----------------------------------------`,
+                    ``,
+                    `1. MX Record`,
+                    `Type: MX`,
+                    `Host / Name: @`,
+                    `Value / Points to: ${mailHost}`,
+                    `Priority: 10`,
+                    ``,
+                    `2. SPF Record`,
+                    `Type: TXT`,
+                    `Host / Name: @`,
+                    `Value: v=spf1 mx a:${mailHost} ip4:13.126.59.24 -all`,
+                    ``,
+                    `3. DMARC Record`,
+                    `Type: TXT`,
+                    `Host / Name: _dmarc`,
+                    `Value: v=DMARC1; p=quarantine; rua=mailto:postmaster@${dnsGuideDomain}`,
+                    ...(dkimList.length > 0
+                      ? dkimList.flatMap((dk, idx) => [
+                          ``,
+                          `${4 + idx}. DKIM Record (${dk.algorithm})`,
+                          `Type: TXT`,
+                          `Host / Name: ${dk.host}`,
+                          `Value: ${dk.value}`,
+                        ])
+                      : [
+                          ``,
+                          `4. DKIM Record`,
+                          `Type: TXT`,
+                          `Host / Name: <selector>._domainkey`,
+                          `Value: <Paste v=DKIM1; ... from Stalwart>`,
+                        ]),
+                  ].join("\n");
 
-                    <pre className="p-3 rounded-xl bg-white border border-[#e5e7e2] text-[11px] text-[#181c1a] overflow-x-auto leading-relaxed">
-{`1. MX    | Host: @       | Value: ${
-  health?.services?.smtpHost && health.services.smtpHost !== "localhost"
-    ? health.services.smtpHost
-    : "mail.kalpitevolution.in"
-} (Priority: 10)
-2. SPF   | Host: @       | Value: v=spf1 mx a:${
-  health?.services?.smtpHost && health.services.smtpHost !== "localhost"
-    ? health.services.smtpHost
-    : "mail.kalpitevolution.in"
-} ip4:13.126.59.24 -all
-3. DMARC | Host: _dmarc  | Value: v=DMARC1; p=quarantine; rua=mailto:postmaster@${dnsGuideDomain}
-4. DKIM  | Host: <selector>._domainkey | Value: <Paste from Stalwart>`}
-                    </pre>
-                  </div>
-                )}
+                  return (
+                    <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-semibold text-[#181c1a]">
+                            Client DNS Records for {dnsGuideDomain}
+                          </p>
+                          <p className="text-[11px] text-[#5a655e]">
+                            {dnsGuideLoading
+                              ? "Fetching DKIM records from Stalwart..."
+                              : dkimList.length > 0
+                              ? `Includes ${dkimList.length} DKIM key(s) (${dnsGuideData?.source === "cache" ? "cached" : "live from Stalwart"}).`
+                              : "Copy and share with the domain owner."}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={dnsGuideLoading}
+                            onClick={async () => {
+                              setDnsGuideLoading(true);
+                              try {
+                                const res = await fetch(
+                                  `/api/domains/records?domain=${encodeURIComponent(dnsGuideDomain)}&refresh=1`,
+                                  { cache: "no-store" }
+                                );
+                                const data = await res.json().catch(() => null);
+                                if (res.ok && data?.ok) {
+                                  setDnsGuideData({
+                                    domain: dnsGuideDomain,
+                                    source: data.source || "fallback",
+                                    dkimRecords: Array.isArray(data.dkimRecords)
+                                      ? data.dkimRecords
+                                      : [],
+                                    warning: data.warning,
+                                  });
+                                }
+                              } finally {
+                                setDnsGuideLoading(false);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] disabled:opacity-50 text-xs font-medium text-[#181c1a] cursor-pointer transition-colors"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${dnsGuideLoading ? "animate-spin" : ""}`} />
+                            <span>Sync Stalwart</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(copyLines);
+                              setCopiedDnsDomain(dnsGuideDomain);
+                              setTimeout(() => setCopiedDnsDomain(null), 2500);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
+                          >
+                            {copiedDnsDomain === dnsGuideDomain ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" /> Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" /> Copy Records
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {dnsGuideData?.domain === dnsGuideDomain && dnsGuideData.warning && (
+                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                          {dnsGuideData.warning}
+                        </p>
+                      )}
+
+                      <pre className="p-3 rounded-xl bg-white border border-[#e5e7e2] text-[11px] text-[#181c1a] overflow-x-auto leading-relaxed whitespace-pre-wrap break-all">
+                        {copyLines}
+                      </pre>
+                    </div>
+                  );
+                })()}
 
                 {dnsResult && (
                   <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] text-xs space-y-1.5">

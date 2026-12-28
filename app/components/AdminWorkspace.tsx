@@ -239,8 +239,20 @@ export default function AdminWorkspace({
     userReportCount: 0,
   });
   const [reportFilter, setReportFilter] = useState<
-    "all" | "user" | "spam" | "bounce"
+    "all" | "user" | "spam" | "bounce" | "sent"
   >("all");
+  const [sentLogs, setSentLogs] = useState<
+    Array<{
+      id: number;
+      sender: string;
+      recipient: string;
+      subject: string;
+      status: string;
+      errorMessage: string | null;
+      timestamp: string;
+    }>
+  >([]);
+  const [sentLogSearch, setSentLogSearch] = useState("");
   const [reportAuth, setReportAuth] = useState(false);
   const [reportAccount, setReportAccount] = useState<string | null>(null);
 
@@ -302,6 +314,7 @@ export default function AdminWorkspace({
       if (rRes.ok) {
         const r = await rRes.json();
         setReports(r.reports || []);
+        setSentLogs(Array.isArray(r.sentLogs) ? r.sentLogs : []);
         if (r.summary) setReportSummary(r.summary);
         setReportAuth(Boolean(r.authenticated));
         setReportAccount(r.account || null);
@@ -878,7 +891,7 @@ export default function AdminWorkspace({
 
                   <div
                     onClick={() => {
-                      setReportFilter("all");
+                      setReportFilter("sent");
                       selectTab("reports");
                     }}
                     className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 shadow-xs hover:border-[#046638]/35 cursor-pointer transition-colors"
@@ -1818,18 +1831,23 @@ Value: ${bimiValue}`}
                     <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#2a7de1]/10 text-[#2a7de1]">
                       Bounces: {reportSummary.bounceCount}
                     </span>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#046638]/10 text-[#046638]">
+                      Sent Logs: {reportSummary.sentCount}
+                    </span>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {(["all", "user", "spam", "bounce"] as const).map((f) => (
+                  {(["all", "user", "spam", "bounce", "sent"] as const).map((f) => (
                     <button
                       key={f}
                       type="button"
                       onClick={() => setReportFilter(f)}
                       className={`px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                         reportFilter === f
-                          ? "bg-[#2a7de1] text-white"
+                          ? f === "sent"
+                            ? "bg-[#0d1117] text-white"
+                            : "bg-[#2a7de1] text-white"
                           : "bg-[#f2f3ef] text-[#5a655e] hover:text-[#181c1a]"
                       }`}
                     >
@@ -1839,11 +1857,92 @@ Value: ${bimiValue}`}
                         ? "User Reports"
                         : f === "spam"
                         ? "Spam"
-                        : "Bounces & Failures"}
+                        : f === "bounce"
+                        ? "Bounces & Failures"
+                        : "Sent Mail Logs"}
                     </button>
                   ))}
                 </div>
 
+                {reportFilter === "sent" ? (
+                  <div className="rounded-2xl overflow-hidden border border-[#30363d] bg-[#0d1117] text-[#e6edf3] shadow-inner">
+                    <div className="px-4 py-2.5 bg-[#161b22] border-b border-[#30363d] flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
+                          <span className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
+                          <span className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
+                        </span>
+                        <span className="text-[11px] font-mono text-[#8b949e] ml-1">
+                          onebox@smtp-logs:~$ tail -n 100 mail_logs
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        value={sentLogSearch}
+                        onChange={(e) => setSentLogSearch(e.target.value)}
+                        placeholder="Filter sender, recipient, subject..."
+                        className="px-3 py-1 rounded-lg bg-[#0d1117] border border-[#30363d] text-[11px] font-mono text-[#e6edf3] placeholder-[#6e7681] focus:border-[#58a6ff] focus:outline-none w-full sm:w-64"
+                      />
+                    </div>
+                    <div className="p-3 sm:p-4 font-mono text-[11px] leading-relaxed max-h-[520px] overflow-y-auto space-y-1.5">
+                      {initialLoading ? (
+                        <p className="text-[#8b949e]">Loading outbound SMTP logs...</p>
+                      ) : (() => {
+                        const q = sentLogSearch.trim().toLowerCase();
+                        const visibleLogs = q
+                          ? sentLogs.filter(
+                              (l) =>
+                                l.sender.toLowerCase().includes(q) ||
+                                l.recipient.toLowerCase().includes(q) ||
+                                l.subject.toLowerCase().includes(q) ||
+                                l.status.toLowerCase().includes(q)
+                            )
+                          : sentLogs;
+                        if (visibleLogs.length === 0) {
+                          return (
+                            <p className="text-[#8b949e]">
+                              No outbound mail logs found{q ? ` matching "${sentLogSearch}"` : ""}.
+                            </p>
+                          );
+                        }
+                        return visibleLogs.map((l) => {
+                          const st = (l.status || "sent").toUpperCase();
+                          const isErr = st === "BOUNCED" || st === "FAILED";
+                          const ts = l.timestamp
+                            ? new Date(l.timestamp).toISOString().replace("T", " ").slice(0, 19)
+                            : "";
+                          return (
+                            <div
+                              key={l.id}
+                              className="px-2 py-1 rounded hover:bg-white/5 break-all border-l-2 border-transparent hover:border-[#30363d]"
+                            >
+                              <span className="text-[#8b949e]">[{ts}]</span>{" "}
+                              <span
+                                className={`font-semibold ${
+                                  isErr ? "text-[#f85149]" : "text-[#3fb950]"
+                                }`}
+                              >
+                                [{st}]
+                              </span>{" "}
+                              <span className="text-[#79c0ff]">{l.sender}</span>{" "}
+                              <span className="text-[#8b949e]">-&gt;</span>{" "}
+                              <span className="text-[#a5d6ff]">{l.recipient}</span>{" "}
+                              <span className="text-[#8b949e]">|</span>{" "}
+                              <span className="text-[#e6edf3]">subj=&quot;{l.subject}&quot;</span>
+                              {l.errorMessage && (
+                                <span className="text-[#ffa657]">
+                                  {" "}
+                                  | err=&quot;{l.errorMessage}&quot;
+                                </span>
+                              )}
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+                ) : (
                 <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl max-h-[520px] overflow-y-auto">
                   {initialLoading ? (
                     <div className="p-4 space-y-2">
@@ -1932,6 +2031,7 @@ Value: ${bimiValue}`}
                     ))
                   )}
                 </div>
+                )}
               </motion.section>
             )}
 

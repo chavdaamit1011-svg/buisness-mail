@@ -24,6 +24,15 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const reports: AdminReportItem[] = [];
+  const sentLogs: Array<{
+    id: number;
+    sender: string;
+    recipient: string;
+    subject: string;
+    status: string;
+    errorMessage: string | null;
+    timestamp: string;
+  }> = [];
   let spamCount = 0;
   let bounceCount = 0;
   let sentCount = 0;
@@ -161,7 +170,7 @@ export async function GET(req: NextRequest) {
             `SELECT id, sender, recipient, subject, status, error_message, created_at
              FROM mail_logs
              ORDER BY created_at DESC
-             LIMIT 30`
+             LIMIT 100`
           )
         : await query<{
             id: number;
@@ -176,12 +185,21 @@ export async function GET(req: NextRequest) {
              FROM mail_logs
              WHERE sender ILIKE $1 OR recipient ILIKE $1
              ORDER BY created_at DESC
-             LIMIT 30`,
+             LIMIT 100`,
             [`%@${auth.perms.domain}`]
           );
 
       for (const row of res.rows) {
         const lowerStatus = (row.status || "").toLowerCase();
+        sentLogs.push({
+          id: row.id,
+          sender: row.sender,
+          recipient: row.recipient,
+          subject: row.subject || "(No subject)",
+          status: row.status || "sent",
+          errorMessage: row.error_message || null,
+          timestamp: row.created_at,
+        });
         if (lowerStatus === "bounced" || lowerStatus === "failed") {
           bounceCount += 1;
           reports.push({
@@ -209,5 +227,6 @@ export async function GET(req: NextRequest) {
     account: session?.email || null,
     summary: { spamCount, bounceCount, sentCount, userReportCount },
     reports,
+    sentLogs,
   });
 }

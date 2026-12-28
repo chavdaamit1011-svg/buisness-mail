@@ -285,6 +285,7 @@ function scheduleSaveStore(userEmail: string, st: WaClientState) {
 }
 
 const avatarFetchCooldowns = new Map<string, number>();
+const avatarSyncRunning = new Set<string>();
 const AVATAR_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
 
 function isAvatarUrlExpired(url?: string | null): boolean {
@@ -318,19 +319,21 @@ async function fetchAvatarForState(
   }
 
   for (const targetJid of candidates) {
-    try {
-      const url = await st.socket.profilePictureUrl(targetJid, "image");
-      if (url) {
-        st.profilePics.set(jid, url);
-        const existing = st.chats.get(jid);
-        if (existing) {
-          st.chats.set(jid, { ...existing, avatarUrl: url });
+    for (const mode of ["image", "preview"] as const) {
+      try {
+        const url = await st.socket.profilePictureUrl(targetJid, mode);
+        if (url) {
+          st.profilePics.set(jid, url);
+          const existing = st.chats.get(jid);
+          if (existing) {
+            st.chats.set(jid, { ...existing, avatarUrl: url });
+          }
+          scheduleSaveStore(userEmail, st);
+          return;
         }
-        scheduleSaveStore(userEmail, st);
-        return;
+      } catch {
+        // privacy settings or mode unavailable for this candidate
       }
-    } catch {
-      // privacy settings or no avatar for this candidate
     }
   }
 
@@ -341,6 +344,47 @@ async function fetchAvatarForState(
       st.chats.set(jid, { ...existing, avatarUrl: null });
     }
   }
+}
+
+function scheduleAvatarBatchSync(
+  userEmail: string,
+  st: WaClientState,
+  limit = 80
+): void {
+  const key = userEmail.toLowerCase();
+  if (!st.socket || st.status !== "connected" || avatarSyncRunning.has(key)) return;
+
+  const now = Date.now();
+  const pendingJids = Array.from(st.chats.values())
+    .filter((c) => isAllowedChatJid(c.jid))
+    .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
+    .filter((c) => {
+      const pic = st.profilePics.get(c.jid) ?? c.avatarUrl ?? null;
+      if (pic && !isAvatarUrlExpired(pic)) return false;
+      const lastAttempt = avatarFetchCooldowns.get(`${key}::${c.jid}`) || 0;
+      return now - lastAttempt >= AVATAR_RETRY_COOLDOWN_MS;
+    })
+    .slice(0, limit)
+    .map((c) => c.jid);
+
+  if (pendingJids.length === 0) return;
+
+  avatarSyncRunning.add(key);
+  void (async () => {
+    try {
+      for (let i = 0; i < pendingJids.length; i += 4) {
+        if (!st.socket || st.status !== "connected") break;
+        await Promise.all(
+          pendingJids.slice(i, i + 4).map((j) => fetchAvatarForState(userEmail, st, j))
+        );
+        if (i + 4 < pendingJids.length) {
+          await new Promise((r) => setTimeout(r, 120));
+        }
+      }
+    } finally {
+      avatarSyncRunning.delete(key);
+    }
+  })();
 }
 
 function getOrCreateState(userEmail: string): WaClientState {
@@ -1159,17 +1203,8 @@ export async function connectWhatsApp(
           })
           .catch(() => null);
       }
-      // Fetch/refresh avatars for top 40 recent chats in small batches
-      const recentJids = Array.from(st.chats.values())
-        .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
-        .filter((c) => !c.avatarUrl || isAvatarUrlExpired(c.avatarUrl))
-        .slice(0, 40)
-        .map((c) => c.jid);
-      void (async () => {
-        for (let i = 0; i < recentJids.length; i += 5) {
-          await Promise.all(recentJids.slice(i, i + 5).map((j) => fetchAvatar(j)));
-        }
-      })();
+      // Fetch/refresh avatars for top recent chats in rate-limited batches
+      scheduleAvatarBatchSync(userEmail, st, 80);
     } else if (connection === "close") {
       const code = (
         lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
@@ -1226,6 +1261,7 @@ export async function connectWhatsApp(
       name?: string | null;
       notify?: string | null;
       verifiedName?: string | null;
+      imgUrl?: string | null;
     }>
   ) => {
     for (const c of list) {
@@ -1252,6 +1288,18 @@ export async function connectWhatsApp(
           : `${c.phoneNumber}@s.whatsapp.net`;
         st.contacts.set(phoneJid, bestName);
         if (c.lid) st.lidToPn.set(c.lid, phoneJid);
+      }
+      const targetJids = [c.id, c.lid].filter((x): x is string => Boolean(x));
+      if (c.imgUrl === "changed") {
+        for (const tj of targetJids) {
+          void fetchAvatarForState(userEmail, st, tj, true);
+        }
+      } else if (c.imgUrl && /^https?:\/\//i.test(c.imgUrl) && !isAvatarUrlExpired(c.imgUrl)) {
+        for (const tj of targetJids) {
+          st.profilePics.set(tj, c.imgUrl);
+          const existing = st.chats.get(tj);
+          if (existing) st.chats.set(tj, { ...existing, avatarUrl: c.imgUrl });
+        }
       }
     }
   };
@@ -1297,8 +1345,8 @@ export async function connectWhatsApp(
       if (typeof c.unreadCount === "number" && c.unreadCount <= 0) {
         clearChatUnread(st, c.id);
       }
-      void fetchAvatar(c.id);
     }
+    scheduleAvatarBatchSync(userEmail, st, 80);
     console.info("[WhatsApp Media] messaging-history.set received", {
       userEmail,
       chatsCount: chats.length,
@@ -1337,7 +1385,13 @@ export async function connectWhatsApp(
       if (c.unreadCount === null || (typeof c.unreadCount === "number" && c.unreadCount <= 0 && c.unreadCount !== -1)) {
         clearChatUnread(st, c.id);
       }
-      void fetchAvatar(c.id);
+    }
+    if (chats.length <= 5) {
+      for (const c of chats) {
+        if (isAllowedChatJid(c.id)) void fetchAvatar(c.id);
+      }
+    } else {
+      scheduleAvatarBatchSync(userEmail, st, 80);
     }
     scheduleSaveStore(userEmail, st);
   });
@@ -1578,11 +1632,14 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
     scheduleSaveStore(userEmail, st);
   }
   maybeBackgroundSyncReadState(userEmail, st);
-  if (jid && st.socket && st.status === "connected") {
-    const activePic = st.profilePics.get(jid);
-    if (!activePic || isAvatarUrlExpired(activePic)) {
-      void fetchAvatarForState(userEmail, st, jid);
+  if (st.socket && st.status === "connected") {
+    if (jid) {
+      const activePic = st.profilePics.get(jid);
+      if (!activePic || isAvatarUrlExpired(activePic)) {
+        void fetchAvatarForState(userEmail, st, jid);
+      }
     }
+    scheduleAvatarBatchSync(userEmail, st, 40);
   }
   const chats = Array.from(st.chats.values())
     .filter((c) => isAllowedChatJid(c.jid))

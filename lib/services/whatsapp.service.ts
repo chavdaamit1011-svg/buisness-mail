@@ -861,17 +861,21 @@ function recordIncomingMessage(
   }
 
   const prevChat = st.chats.get(jid);
+  const pnJid = jid.endsWith("@lid") ? st.lidToPn?.get(jid) : jid;
+  const savedContactName =
+    st.contacts.get(jid) || (pnJid ? st.contacts.get(pnJid) : undefined);
   const shouldIncrementUnread =
     incrementUnread && !msg.key?.fromMe && existingIdx === -1;
   const sentFromAnotherDevice = Boolean(incrementUnread && msg.key?.fromMe);
   st.chats.set(jid, {
     jid,
     name:
-      prevChat?.name && prevChat.name !== jid.split("@")[0]
+      savedContactName ||
+      (prevChat?.name && prevChat.name !== jid.split("@")[0]
         ? prevChat.name
         : !msg.key?.fromMe && msg.pushName
         ? msg.pushName
-        : prevChat?.name || jid.split("@")[0],
+        : prevChat?.name || jid.split("@")[0]),
     avatarUrl: prevChat?.avatarUrl ?? st.profilePics?.get(jid) ?? null,
     unreadCount: sentFromAnotherDevice
       ? 0
@@ -1265,28 +1269,41 @@ export async function connectWhatsApp(
     }>
   ) => {
     for (const c of list) {
-      const bestName = c.name || c.verifiedName || c.notify || "";
+      const savedName = (c.name || c.verifiedName || "").trim();
+      const notifyName = (c.notify || "").trim();
       if (c.lid && c.id && c.id.endsWith("@s.whatsapp.net")) {
         st.lidToPn.set(c.lid, c.id);
       }
       if (c.lid && c.phoneNumber) {
         st.lidToPn.set(c.lid, c.phoneNumber);
       }
+      const applyNameToTarget = (targetId: string, isSaved: boolean, nameVal: string) => {
+        if (!nameVal) return;
+        const existingContact = st.contacts.get(targetId);
+        if (isSaved || !existingContact || /^\d{10,18}$/.test(existingContact)) {
+          st.contacts.set(targetId, nameVal);
+          const existingChat = st.chats.get(targetId);
+          if (
+            existingChat &&
+            (isSaved || !existingChat.name || /^\d{10,18}$/.test(existingChat.name))
+          ) {
+            st.chats.set(targetId, { ...existingChat, name: nameVal });
+          }
+        }
+      };
+      const bestName = savedName || notifyName;
+      const isSaved = Boolean(savedName);
       if (bestName && c.id) {
-        st.contacts.set(c.id, bestName);
-        const existing = st.chats.get(c.id);
-        if (existing) st.chats.set(c.id, { ...existing, name: bestName });
+        applyNameToTarget(c.id, isSaved, bestName);
       }
       if (bestName && c.lid) {
-        st.contacts.set(c.lid, bestName);
-        const existingLid = st.chats.get(c.lid);
-        if (existingLid) st.chats.set(c.lid, { ...existingLid, name: bestName });
+        applyNameToTarget(c.lid, isSaved, bestName);
       }
       if (bestName && c.phoneNumber) {
         const phoneJid = c.phoneNumber.includes("@")
           ? c.phoneNumber
           : `${c.phoneNumber}@s.whatsapp.net`;
-        st.contacts.set(phoneJid, bestName);
+        applyNameToTarget(phoneJid, isSaved, bestName);
         if (c.lid) st.lidToPn.set(c.lid, phoneJid);
       }
       const targetJids = [c.id, c.lid].filter((x): x is string => Boolean(x));

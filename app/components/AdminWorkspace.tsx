@@ -2352,6 +2352,35 @@ Value: ${bimiValue}`}
                     ))
                   )}
                 </div>
+
+                <div className="bg-white/90 rounded-3xl border border-[#e5e7e2] p-5 sm:p-6 shadow-xs space-y-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#181c1a]">
+                      Connect in Any External Tool
+                    </h3>
+                    <p className="text-xs text-[#5a655e] mt-0.5">
+                      Use the generated key in your other project&apos;s <code className="px-1 py-0.5 rounded bg-[#f1f3ee]">.env</code> or directly on an &quot;Open OneBox&quot; button.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] p-3.5 space-y-1.5">
+                      <p className="font-semibold text-[#181c1a]">1. Backend / Tool .env Config</p>
+                      <pre className="text-[11px] font-mono text-[#181c1a] bg-white border border-[#e5e7e2] rounded-xl p-2.5 overflow-x-auto">{`ONEBOX_API_URL=${typeof window !== "undefined" ? window.location.origin : "https://webmail.kalpitevolution.in"}
+ONEBOX_API_KEY=your_api_key_here
+ONEBOX_AUTH_HEADER=X-API-Key`}</pre>
+                      <p className="text-[11px] text-[#5a655e]">
+                        Call <code className="font-mono">GET</code> or <code className="font-mono">POST /api/embed/verify</code> with <code className="font-mono">X-API-Key</code> (or <code className="font-mono">Authorization: Bearer &lt;key&gt;</code>) — it returns <code className="font-mono">launchUrl</code>.
+                      </p>
+                    </div>
+                    <div className="rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] p-3.5 space-y-1.5">
+                      <p className="font-semibold text-[#181c1a]">2. Direct &quot;Open OneBox&quot; Button URL</p>
+                      <pre className="text-[11px] font-mono text-[#181c1a] bg-white border border-[#e5e7e2] rounded-xl p-2.5 overflow-x-auto">{`${typeof window !== "undefined" ? window.location.origin : "https://webmail.kalpitevolution.in"}/embed?apiKey=YOUR_API_KEY`}</pre>
+                      <p className="text-[11px] text-[#5a655e]">
+                        Opening this URL verifies the API key and launches OneBox directly (Login screen if signed out, Inbox if signed in).
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </motion.section>
             )}
           </AnimatePresence>

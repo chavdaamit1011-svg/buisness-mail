@@ -88,14 +88,21 @@ async function handleVerify(req: NextRequest, body: Record<string, unknown> = {}
     const session = getSessionFromRequest(req);
     const origin = getExternalOrigin(req);
     const launchUrl = `${origin}/embed?apiKey=${encodeURIComponent(apiKey)}`;
+    const shouldRedirect =
+      req.method === "GET" &&
+      ["1", "true", "yes"].includes(
+        (req.nextUrl.searchParams.get("redirect") || "").toLowerCase()
+      );
 
-    const res = NextResponse.json({
-      ok: true,
-      authenticated: Boolean(session?.email),
-      deviceId: result.deviceId,
-      allowedFeatures: result.allowedFeatures || [],
-      launchUrl,
-    });
+    const res = shouldRedirect
+      ? NextResponse.redirect(`${origin}${session?.email ? "/inbox" : "/login"}`)
+      : NextResponse.json({
+          ok: true,
+          authenticated: Boolean(session?.email),
+          deviceId: result.deviceId,
+          allowedFeatures: result.allowedFeatures || [],
+          launchUrl,
+        });
 
     res.cookies.set("onebox_embed_ctx", encodeEmbedCookie(apiKey, result.deviceId), {
       httpOnly: true,

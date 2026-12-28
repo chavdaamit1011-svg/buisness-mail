@@ -2209,6 +2209,77 @@ Value: ${bimiValue}`}
                             </p>
                           </div>
 
+                          {k.rawKey && (
+                            <div className="w-full rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] p-3.5 space-y-2.5 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-semibold text-[#181c1a]">
+                                  Single Launch URL (Easiest — 1-Click Button / Link)
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const origin =
+                                      typeof window !== "undefined"
+                                        ? window.location.origin
+                                        : "https://webmail.kalpitevolution.in";
+                                    const url = `${origin}/embed?apiKey=${encodeURIComponent(k.rawKey || "")}`;
+                                    void navigator.clipboard.writeText(url);
+                                    setCopiedKeyId(-k.id);
+                                    setTimeout(() => setCopiedKeyId(null), 1800);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-[11px] font-medium cursor-pointer"
+                                >
+                                  {copiedKeyId === -k.id ? (
+                                    <>
+                                      <Check className="w-3 h-3" />
+                                      <span>Copied Link</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3 h-3" />
+                                      <span>Copy Launch URL</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                              <code className="block text-[11px] font-mono text-[#181c1a] bg-white border border-[#e5e7e2] rounded-xl px-2.5 py-2 break-all">
+                                {`${typeof window !== "undefined" ? window.location.origin : "https://webmail.kalpitevolution.in"}/embed?apiKey=${k.rawKey}`}
+                              </code>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <span className="font-semibold text-[#181c1a]">
+                                  Ready-to-Paste .env (Optional for Backend Tools)
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const origin =
+                                      typeof window !== "undefined"
+                                        ? window.location.origin
+                                        : "https://webmail.kalpitevolution.in";
+                                    const envText = `ONEBOX_API_URL=${origin}\nONEBOX_API_KEY=${k.rawKey || ""}\nONEBOX_AUTH_HEADER=X-API-Key`;
+                                    void navigator.clipboard.writeText(envText);
+                                    setCopiedKeyId(k.id + 1000000);
+                                    setTimeout(() => setCopiedKeyId(null), 1800);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white hover:bg-[#eef2f6] text-[#181c1a] border border-[#e5e7e2] text-[11px] font-medium cursor-pointer"
+                                >
+                                  {copiedKeyId === k.id + 1000000 ? (
+                                    <>
+                                      <Check className="w-3 h-3 text-[#046638]" />
+                                      <span>Copied .env</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3 h-3" />
+                                      <span>Copy .env</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
                           <div className="flex flex-wrap items-center gap-2 text-xs">
                             <label className="inline-flex items-center gap-1.5 text-[11px] text-[#5a655e]">
                               <span>Max devices:</span>

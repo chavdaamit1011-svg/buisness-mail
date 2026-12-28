@@ -164,6 +164,84 @@ export async function fetchStalwartDnsRecords(
     "Basic " + Buffer.from(`${user}:${pass}`).toString("base64");
 
   try {
+    // 1. Try Stalwart v1 JMAP management API (x:Domain/get + x:DkimSignature/get)
+    const jmapRes = await fetch(`${url}/jmap/`, {
+      method: "POST",
+      headers: {
+        Authorization: authHeader,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+        methodCalls: [
+          ["x:Domain/get", {}, "0"],
+          ["x:DkimSignature/get", {}, "1"],
+        ],
+      }),
+      cache: "no-store",
+    });
+
+    if (jmapRes.ok) {
+      const jmapJson = (await jmapRes.json().catch(() => null)) as {
+        methodResponses?: Array<[string, { list?: Array<Record<string, unknown>> }, string]>;
+      } | null;
+
+      const responses = Array.isArray(jmapJson?.methodResponses)
+        ? jmapJson.methodResponses
+        : [];
+      const domainList =
+        responses.find((r) => r[0] === "x:Domain/get")?.[1]?.list || [];
+      const dkimList =
+        responses.find((r) => r[0] === "x:DkimSignature/get")?.[1]?.list || [];
+
+      const matchedDomain = domainList.find(
+        (d) => String(d?.name || "").trim().toLowerCase() === cleanDomain
+      );
+
+      if (matchedDomain?.id) {
+        const domainId = String(matchedDomain.id);
+        const dkimRecords: StalwartDkimRecord[] = [];
+        for (const dk of dkimList) {
+          if (String(dk?.domainId || "") !== domainId) continue;
+          const stage = String(dk?.stage || "active").toLowerCase();
+          if (stage === "retired" || stage === "deleted") continue;
+          const selector = String(dk?.selector || "").trim();
+          const publicKey = String(dk?.publicKey || "").trim();
+          if (!selector || !publicKey) continue;
+
+          const sigType = String(dk?.["@type"] || "");
+          const isEd = sigType.toLowerCase().includes("ed25519");
+          const kVal = isEd ? "ed25519" : "rsa";
+          const algorithm = isEd ? "ED25519" : "RSA";
+
+          dkimRecords.push({
+            host: `${selector}._domainkey`,
+            fqdn: `${selector}._domainkey.${cleanDomain}`,
+            algorithm,
+            value: `v=DKIM1; k=${kVal}; h=sha256; p=${publicKey}`,
+          });
+        }
+
+        dkimRecords.sort((a, b) => {
+          if (a.algorithm === "RSA" && b.algorithm !== "RSA") return -1;
+          if (a.algorithm !== "RSA" && b.algorithm === "RSA") return 1;
+          return a.host.localeCompare(b.host);
+        });
+
+        return { ok: true, dkimRecords };
+      }
+
+      if (domainList.length > 0) {
+        return {
+          ok: true,
+          dkimRecords: [],
+          error: `Domain '${cleanDomain}' was not found in Stalwart yet.`,
+        };
+      }
+    }
+
+    // 2. Fallback to legacy REST endpoint (/api/dns/records/{domain})
     const res = await fetch(
       `${url}/api/dns/records/${encodeURIComponent(cleanDomain)}`,
       {

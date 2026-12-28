@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { requirePortalAccess } from "@/lib/services/auth.service";
+import { hashPassword, requirePortalAccess } from "@/lib/services/auth.service";
 import {
   deleteStalwartPrincipal,
   syncStalwartDomain,
+  syncStalwartMailbox,
 } from "@/lib/services/stalwart.service";
 
 export async function GET(req: NextRequest) {
@@ -153,12 +155,38 @@ export async function POST(req: NextRequest) {
 
     const sync = await syncStalwartDomain(clean);
 
+    const createdDomain = res.rows[0] as { id: number; name: string };
+    const complianceMailboxes: string[] = [];
+    for (const localPart of ["postmaster", "abuse"]) {
+      const email = `${localPart}@${clean}`;
+      const randomPass = randomBytes(18).toString("base64url");
+      const passwordHash = await hashPassword(randomPass);
+      const inserted = await query(
+        `INSERT INTO virtual_users
+           (domain_id, email, password, display_name, quota_mb, role, can_access_admin, can_access_owner, allow_whatsapp, allow_unified)
+         VALUES ($1, $2, $3, $4, $5, 'user', FALSE, FALSE, FALSE, FALSE)
+         ON CONFLICT (email) DO NOTHING
+         RETURNING email`,
+        [createdDomain.id, email, passwordHash, `${localPart.toUpperCase()} (${clean})`, 512]
+      ).catch(() => null);
+      if (inserted && inserted.rows.length > 0) {
+        complianceMailboxes.push(email);
+        await syncStalwartMailbox({
+          email,
+          password: randomPass,
+          displayName: `${localPart.toUpperCase()} (${clean})`,
+          quotaMb: 512,
+        }).catch(() => null);
+      }
+    }
+
     return NextResponse.json(
       {
         ok: true,
         domain: res.rows[0],
         stalwartSynced: sync.synced,
         stalwartNote: sync.reason,
+        complianceMailboxes,
       },
       { status: 201 }
     );

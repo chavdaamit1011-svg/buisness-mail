@@ -546,6 +546,8 @@ function unwrapInnerMessage(m: WAMessage["message"]): WAMessage["message"] {
     if (curr.ephemeralMessage?.message) curr = curr.ephemeralMessage.message;
     else if (curr.viewOnceMessage?.message) curr = curr.viewOnceMessage.message;
     else if (curr.viewOnceMessageV2?.message) curr = curr.viewOnceMessageV2.message;
+    else if (curr.viewOnceMessageV2Extension?.message)
+      curr = curr.viewOnceMessageV2Extension.message;
     else if (curr.documentWithCaptionMessage?.message)
       curr = curr.documentWithCaptionMessage.message;
     else if (curr.editedMessage?.message?.protocolMessage?.editedMessage)
@@ -652,6 +654,124 @@ function extractMessageContent(msg: WAMessage): {
   }
   if (m.locationMessage) {
     return { text: "Shared a location", hasMedia: false };
+  }
+  const hydrated =
+    m.templateMessage?.hydratedTemplate ||
+    m.templateMessage?.hydratedFourRowTemplate;
+  if (hydrated) {
+    const parts = [
+      hydrated.hydratedTitleText,
+      hydrated.hydratedContentText,
+      hydrated.hydratedFooterText,
+    ]
+      .map((s) => (s || "").trim())
+      .filter(Boolean);
+    const caption = parts.join("\n");
+    if (hydrated.imageMessage) {
+      return {
+        text: caption,
+        mediaType: "image",
+        mimeType: hydrated.imageMessage.mimetype || "image/jpeg",
+        hasMedia: true,
+        quotedText,
+      };
+    }
+    if (hydrated.documentMessage) {
+      return {
+        text: caption,
+        mediaType: "document",
+        fileName: hydrated.documentMessage.fileName || "Document",
+        mimeType: hydrated.documentMessage.mimetype || "application/octet-stream",
+        hasMedia: true,
+        quotedText,
+      };
+    }
+    if (hydrated.videoMessage) {
+      return {
+        text: caption,
+        mediaType: "video",
+        mimeType: hydrated.videoMessage.mimetype || "video/mp4",
+        hasMedia: true,
+        quotedText,
+      };
+    }
+    if (caption) return { text: caption, hasMedia: false, quotedText };
+  }
+  if (m.interactiveMessage) {
+    const im = m.interactiveMessage;
+    const firstCard = im.carouselMessage?.cards?.[0];
+    const parts = [
+      im.header?.title,
+      im.body?.text,
+      firstCard?.header?.title,
+      firstCard?.body?.text,
+      im.footer?.text,
+    ]
+      .map((s) => (s || "").trim())
+      .filter(Boolean);
+    const caption = parts.join("\n");
+    const mediaHeader = im.header || firstCard?.header;
+    if (mediaHeader?.imageMessage) {
+      return {
+        text: caption,
+        mediaType: "image",
+        mimeType: mediaHeader.imageMessage.mimetype || "image/jpeg",
+        hasMedia: true,
+        quotedText,
+      };
+    }
+    if (mediaHeader?.documentMessage) {
+      return {
+        text: caption,
+        mediaType: "document",
+        fileName: mediaHeader.documentMessage.fileName || "Document",
+        mimeType: mediaHeader.documentMessage.mimetype || "application/octet-stream",
+        hasMedia: true,
+        quotedText,
+      };
+    }
+    if (mediaHeader?.videoMessage) {
+      return {
+        text: caption,
+        mediaType: "video",
+        mimeType: mediaHeader.videoMessage.mimetype || "video/mp4",
+        hasMedia: true,
+        quotedText,
+      };
+    }
+    if (caption) return { text: caption, hasMedia: false, quotedText };
+  }
+  if (m.buttonsMessage) {
+    const bm = m.buttonsMessage;
+    const caption = [bm.contentText, bm.footerText]
+      .map((s) => (s || "").trim())
+      .filter(Boolean)
+      .join("\n");
+    if (bm.imageMessage) {
+      return {
+        text: caption,
+        mediaType: "image",
+        mimeType: bm.imageMessage.mimetype || "image/jpeg",
+        hasMedia: true,
+        quotedText,
+      };
+    }
+    if (caption) return { text: caption, hasMedia: false, quotedText };
+  }
+  if (m.listMessage) {
+    const lm = m.listMessage;
+    const caption = [lm.title, lm.description, lm.footerText]
+      .map((s) => (s || "").trim())
+      .filter(Boolean)
+      .join("\n");
+    if (caption) return { text: caption, hasMedia: false, quotedText };
+  }
+  const replyText =
+    m.templateButtonReplyMessage?.selectedDisplayText ||
+    m.buttonsResponseMessage?.selectedDisplayText ||
+    m.listResponseMessage?.title;
+  if (replyText) {
+    return { text: replyText, hasMedia: false, quotedText };
   }
   return { text: "", hasMedia: false, skip: true };
 }
@@ -1279,13 +1399,19 @@ export async function connectWhatsApp(
       }
       const applyNameToTarget = (targetId: string, isSaved: boolean, nameVal: string) => {
         if (!nameVal) return;
-        const existingContact = st.contacts.get(targetId);
-        if (isSaved || !existingContact || /^\d{10,18}$/.test(existingContact)) {
+        if (isSaved) {
+          // Only saved phonebook / verified names belong in st.contacts
           st.contacts.set(targetId, nameVal);
+          const existingChat = st.chats.get(targetId);
+          if (existingChat) {
+            st.chats.set(targetId, { ...existingChat, name: nameVal });
+          }
+        } else {
+          // notify / pushName only fills missing or raw-digit chat names
           const existingChat = st.chats.get(targetId);
           if (
             existingChat &&
-            (isSaved || !existingChat.name || /^\d{10,18}$/.test(existingChat.name))
+            (!existingChat.name || /^\d{10,18}$/.test(existingChat.name))
           ) {
             st.chats.set(targetId, { ...existingChat, name: nameVal });
           }
@@ -1331,6 +1457,14 @@ export async function connectWhatsApp(
         if (item?.lid && item?.pn) {
           const pnJid = item.pn.includes("@") ? item.pn : `${item.pn}@s.whatsapp.net`;
           st.lidToPn.set(item.lid, pnJid);
+          const savedName = st.contacts.get(pnJid);
+          const existingLidChat = st.chats.get(item.lid);
+          if (savedName && existingLidChat) {
+            st.chats.set(item.lid, { ...existingLidChat, name: savedName });
+          }
+          if (existingLidChat && !st.profilePics.get(item.lid)) {
+            void fetchAvatarForState(userEmail, st, item.lid);
+          }
         }
       }
     }) as never
@@ -1663,8 +1797,8 @@ export function getWhatsAppState(userEmail: string, jid?: string | null) {
     .map((c) => {
       const pnJid = c.jid.endsWith("@lid") ? st.lidToPn?.get(c.jid) : c.jid;
       const mappedName =
-        st.contacts?.get(c.jid) ||
         (pnJid ? st.contacts?.get(pnJid) : undefined) ||
+        st.contacts?.get(c.jid) ||
         c.name;
       const isRawDigits = /^\d{10,18}$/.test(mappedName || "");
       const phoneLabel = formatPhoneFromJid(c.jid, st.lidToPn);

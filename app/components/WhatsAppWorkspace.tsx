@@ -91,6 +91,39 @@ function renderWhatsAppText(text: string): React.ReactNode {
   });
 }
 
+function WaAvatar({
+  src,
+  alt,
+  fallback,
+  className,
+}: {
+  src?: string | null;
+  alt: string;
+  fallback: string;
+  className: string;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (src && failedSrc !== src) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setFailedSrc(src)}
+        className={`${className} object-cover shrink-0`}
+      />
+    );
+  }
+  return (
+    <span
+      className={`${className} bg-[#128C7E] text-white flex items-center justify-center font-semibold shrink-0`}
+    >
+      {fallback}
+    </span>
+  );
+}
+
 export default function WhatsAppWorkspace() {
   const [profileId, setProfileId] = useState("default");
   const [profiles, setProfiles] = useState<WaProfile[]>([]);
@@ -534,14 +567,12 @@ export default function WhatsAppWorkspace() {
               onClick={() => setProfileMenuOpen((open) => !open)}
               className="inline-flex max-w-[170px] items-center gap-1.5 rounded-full border border-[#e5e7e2] bg-white px-3 py-1.5 text-[11px] text-[#181c1a] shadow-xs sm:text-xs"
             >
-              {activeProfile?.myAvatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={activeProfile.myAvatarUrl} alt="" className="h-5 w-5 shrink-0 rounded-full object-cover" />
-              ) : (
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#128C7E] text-[9px] font-semibold text-white">
-                  {(activeProfile?.label || "WhatsApp 1").slice(0, 1).toUpperCase()}
-                </span>
-              )}
+              <WaAvatar
+                src={activeProfile?.myAvatarUrl}
+                alt=""
+                fallback={(activeProfile?.label || "WhatsApp 1").slice(0, 1).toUpperCase()}
+                className="h-5 w-5 rounded-full text-[9px]"
+              />
               <span className="truncate">{activeProfile?.label || "WhatsApp 1"}</span>
               <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#5a655e]" />
             </button>
@@ -568,14 +599,12 @@ export default function WhatsAppWorkspace() {
                         onClick={() => switchWhatsAppProfile(profile.id)}
                         className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left cursor-pointer"
                       >
-                        {profile.myAvatarUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={profile.myAvatarUrl} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
-                        ) : (
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#128C7E] text-xs font-semibold text-white">
-                            {(profile.label || "W").slice(0, 1).toUpperCase()}
-                          </span>
-                        )}
+                        <WaAvatar
+                          src={profile.myAvatarUrl}
+                          alt=""
+                          fallback={(profile.label || "W").slice(0, 1).toUpperCase()}
+                          className="h-9 w-9 rounded-full text-xs"
+                        />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-xs font-semibold text-[#181c1a]">{profile.label}</span>
                           <span className="block truncate text-[10px] text-[#5a655e]">
@@ -905,18 +934,12 @@ export default function WhatsAppWorkspace() {
                         isActive ? "bg-[#25D366]/10" : "hover:bg-[#f8f8f6]"
                       }`}
                     >
-                      {chat.avatarUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={chat.avatarUrl}
-                          alt={chat.name}
-                          className="w-10 h-10 rounded-full object-cover shrink-0 border border-[#e5e7e2]"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 rounded-full bg-[#128C7E] text-white flex items-center justify-center text-xs font-semibold shrink-0">
-                          {chat.name.slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
+                      <WaAvatar
+                        src={chat.avatarUrl}
+                        alt={chat.name}
+                        fallback={chat.name.slice(0, 2).toUpperCase()}
+                        className="w-10 h-10 rounded-full text-xs border border-[#e5e7e2]"
+                      />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-[#181c1a] truncate">
@@ -1051,18 +1074,12 @@ export default function WhatsAppWorkspace() {
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
-                  {activeChat.avatarUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={activeChat.avatarUrl}
-                      alt={activeChat.name}
-                      className="w-9 h-9 rounded-full object-cover shrink-0 border border-[#e5e7e2]"
-                    />
-                  ) : (
-                    <div className="w-9 h-9 rounded-full bg-[#128C7E] text-white flex items-center justify-center text-xs font-semibold shrink-0">
-                      {activeChat.name.slice(0, 2).toUpperCase()}
-                    </div>
-                  )}
+                  <WaAvatar
+                    src={activeChat.avatarUrl}
+                    alt={activeChat.name}
+                    fallback={activeChat.name.slice(0, 2).toUpperCase()}
+                    className="w-9 h-9 rounded-full text-xs border border-[#e5e7e2]"
+                  />
                   <div>
                     <h3 className="text-sm font-semibold text-[#181c1a]">
                       {activeChat.name}

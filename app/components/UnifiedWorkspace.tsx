@@ -2266,6 +2266,10 @@ export default function UnifiedWorkspace() {
                       <img
                         src={chat.avatarUrl}
                         alt=""
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
                         className="w-9 h-9 rounded-full object-cover shrink-0"
                       />
                     ) : (

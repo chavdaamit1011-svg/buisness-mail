@@ -763,7 +763,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
             setAccounts([]);
             setEmails([]);
             setAuthLoading(false);
-            router.replace("/login");
+            window.location.replace("/login");
             return;
           }
           if (s?.switchedTo) {
@@ -780,7 +780,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
             setLoggedInEmail(null);
             setLoggedInRole(null);
             setAuthLoading(false);
-            router.replace("/login");
+            window.location.replace("/login");
             return;
           }
           setLoggedInEmail(activeSessionEmail);

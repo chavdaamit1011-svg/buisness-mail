@@ -286,7 +286,7 @@ export default function AccountWorkspace() {
       const remaining = Array.isArray(accData?.accounts) ? accData.accounts : [];
 
       if (remaining.length === 0 || !accData?.activeEmail) {
-        router.push("/login");
+        window.location.replace("/login");
         return;
       }
 
@@ -315,7 +315,7 @@ export default function AccountWorkspace() {
           type: "err",
           text: "Session expired — please sign in again.",
         });
-        router.push("/login");
+        window.location.replace("/login");
         return;
       }
       await Promise.all([loadAccount(), loadSecurityData()]);

@@ -49,6 +49,8 @@ interface ImapApiMessage {
   }[];
   accountEmail?: string;
   senderAvatarUrl?: string;
+  recipientAvatarUrl?: string;
+  recipientName?: string;
 }
 
 function getImapIdentityKey(
@@ -141,6 +143,8 @@ function mapImapMessages(
       senderName: m.fromName || m.from || "Unknown",
       senderEmail: m.from,
       senderAvatarUrl: m.senderAvatarUrl,
+      recipientAvatarUrl: m.recipientAvatarUrl,
+      recipientName: m.recipientName,
       recipientEmail: m.to,
       accountEmail: m.accountEmail,
       sourceFolder: m.sourceFolder,

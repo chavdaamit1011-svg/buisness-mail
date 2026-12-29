@@ -722,12 +722,29 @@ export default function EmailList({
                       )}
                     </div>
 
-                    {/* Sender Avatar / Brand Logo + Name */}
-                    <SenderRowAvatar
-                      name={email.senderName}
-                      email={email.senderEmail}
-                      avatarUrl={email.senderAvatarUrl}
-                    />
+                    {/* Sender (or Recipient in Sent) Avatar / Brand Logo + Name */}
+                    {(() => {
+                      const isSentRow =
+                        email.folder === "sent" || activeFolder === "sent";
+                      const rowName = isSentRow
+                        ? email.recipientName ||
+                          email.recipientEmail ||
+                          "Unknown"
+                        : email.senderName;
+                      const rowEmail = isSentRow
+                        ? email.recipientEmail
+                        : email.senderEmail;
+                      const rowAvatar = isSentRow
+                        ? email.recipientAvatarUrl
+                        : email.senderAvatarUrl;
+                      return (
+                        <SenderRowAvatar
+                          name={rowName}
+                          email={rowEmail}
+                          avatarUrl={rowAvatar}
+                        />
+                      );
+                    })()}
                     <div className="min-w-0 flex-1 sm:flex-initial sm:w-44 sm:shrink-0 truncate">
                       <div className="flex items-center gap-1.5 min-w-0">
                         {email.folder === "drafts" ? (
@@ -740,6 +757,16 @@ export default function EmailList({
                                   {email.recipientEmail}
                                 </span>
                               )}
+                          </span>
+                        ) : email.folder === "sent" || activeFolder === "sent" ? (
+                          <span
+                            className={`text-[13px] truncate ${
+                              email.isRead
+                                ? "font-normal text-[#5a655e]"
+                                : "font-semibold text-[#181c1a]"
+                            }`}
+                          >
+                            To: {email.recipientName || email.recipientEmail || "Unknown"}
                           </span>
                         ) : (
                           <span

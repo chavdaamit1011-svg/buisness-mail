@@ -67,6 +67,8 @@ export interface EmailMessage {
   senderName: string;
   senderEmail: string;
   senderAvatarUrl?: string;
+  recipientAvatarUrl?: string;
+  recipientName?: string;
   senderCompany?: string;
   recipientEmail: string;
   accountEmail?: string;

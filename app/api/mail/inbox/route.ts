@@ -47,14 +47,24 @@ function getBrandRootDomain(domain: string): string {
   return lastTwo;
 }
 
-async function attachSenderAvatars<T extends { from?: string; fromName?: string }>(
+async function attachSenderAvatars<
+  T extends { from?: string; fromName?: string; to?: string }
+>(
   messages: T[]
-): Promise<Array<T & { senderAvatarUrl?: string }>> {
+): Promise<
+  Array<
+    T & {
+      senderAvatarUrl?: string;
+      recipientAvatarUrl?: string;
+      recipientName?: string;
+    }
+  >
+> {
   if (!isDatabaseConfigured() || messages.length === 0) return messages;
   const senderEmails = Array.from(
     new Set(
       messages
-        .map((m) => extractSenderEmail(m.from))
+        .flatMap((m) => [extractSenderEmail(m.from), extractSenderEmail(m.to)])
         .filter((e) => e.includes("@"))
     )
   );
@@ -107,24 +117,45 @@ async function attachSenderAvatars<T extends { from?: string; fromName?: string 
     if (row.avatar_url) avatarMap.set(row.email, row.avatar_url);
     if (row.display_name) nameMap.set(row.email, row.display_name);
   }
-  return messages.map((m) => {
-    const key = extractSenderEmail(m.from);
-    const dom = key.split("@")[1] || "";
+  const resolveParty = (emailAddr: string) => {
+    const dom = emailAddr.split("@")[1] || "";
     const rootDom = dom ? getBrandRootDomain(dom) : "";
     const brandFallback =
       rootDom && rootDom.includes(".") && !GENERIC_MAIL_DOMAINS.has(rootDom)
         ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(rootDom)}&sz=64`
         : undefined;
     const avatar =
-      (key ? avatarMap.get(key) : undefined) ||
+      (emailAddr ? avatarMap.get(emailAddr) : undefined) ||
       (dom ? domainLogoMap.get(dom) : undefined) ||
       brandFallback;
-    const profileName = key ? nameMap.get(key) : undefined;
-    if (!avatar && !profileName) return m;
+    const profileName = emailAddr ? nameMap.get(emailAddr) : undefined;
+    return { avatar, profileName };
+  };
+
+  return messages.map((m) => {
+    const senderKey = extractSenderEmail(m.from);
+    const senderInfo = resolveParty(senderKey);
+    const recipientKey = extractSenderEmail(m.to);
+    const recipientInfo = resolveParty(recipientKey);
+    const parsedToName =
+      m.to?.match(/^"?([^"<]+)"?\s*</)?.[1]?.trim() || undefined;
+    const recipientName = recipientInfo.profileName || parsedToName;
+    if (
+      !senderInfo.avatar &&
+      !senderInfo.profileName &&
+      !recipientInfo.avatar &&
+      !recipientName
+    ) {
+      return m;
+    }
     return {
       ...m,
-      ...(avatar ? { senderAvatarUrl: avatar } : {}),
-      ...(profileName ? { fromName: profileName } : {}),
+      ...(senderInfo.avatar ? { senderAvatarUrl: senderInfo.avatar } : {}),
+      ...(senderInfo.profileName ? { fromName: senderInfo.profileName } : {}),
+      ...(recipientInfo.avatar
+        ? { recipientAvatarUrl: recipientInfo.avatar }
+        : {}),
+      ...(recipientName ? { recipientName } : {}),
     };
   });
 }

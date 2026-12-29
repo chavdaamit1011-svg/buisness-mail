@@ -11,6 +11,21 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+function parseRawHeaders(raw: string): Record<string, string> {
+  const headerBlock = raw.split(/\r?\n\r?\n/)[0] || "";
+  const unfolded = headerBlock.replace(/\r?\n[ \t]+/g, " ");
+  const out: Record<string, string> = {};
+  for (const line of unfolded.split(/\r?\n/)) {
+    const idx = line.indexOf(":");
+    if (idx <= 0) continue;
+    const key = line.slice(0, idx).trim().toLowerCase();
+    const val = line.slice(idx + 1).trim();
+    if (!key) continue;
+    out[key] = out[key] ? `${out[key]}; ${val}` : val;
+  }
+  return out;
+}
+
 function parseAuthResult(authHeader: string, key: "spf" | "dkim" | "dmarc") {
   const re = new RegExp(`${key}\\s*=\\s*([a-zA-Z0-9_-]+)(?:\\s*\\(([^)]*)\\))?`, "i");
   const match = authHeader.match(re);
@@ -50,8 +65,15 @@ function OriginalMessageContent() {
           throw new Error(data?.error || "Failed to load original message.");
         }
         if (!active) return;
-        setRaw(String(data.raw || ""));
-        setHeaders((data.headers || {}) as Record<string, string>);
+        const rawText = String(data.raw || "");
+        const parsedFromRaw = parseRawHeaders(rawText);
+        const apiHeaders = Object.fromEntries(
+          Object.entries((data.headers || {}) as Record<string, unknown>).map(
+            ([k, v]) => [k.toLowerCase(), String(v ?? "")]
+          )
+        );
+        setRaw(rawText);
+        setHeaders({ ...parsedFromRaw, ...apiHeaders });
       })
       .catch((err) => {
         if (!active) return;
@@ -80,8 +102,8 @@ function OriginalMessageContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8f8f6] text-[#181c1a] py-6 px-4 sm:px-6">
-      <div className="max-w-5xl mx-auto space-y-5">
+    <div className="min-h-screen w-full bg-[#f8f8f6] text-[#181c1a] py-5 px-4 sm:px-8">
+      <div className="w-full space-y-5">
         {/* OneBox Header Card */}
         <header className="bg-white/95 rounded-3xl border border-[#e5e7e2] shadow-xs px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -244,7 +266,7 @@ function OriginalMessageContent() {
                   {raw.length.toLocaleString()} bytes
                 </span>
               </div>
-              <pre className="p-5 text-[11px] leading-relaxed font-mono whitespace-pre-wrap break-all overflow-x-auto max-h-[65vh]">
+              <pre className="p-5 text-[11px] leading-relaxed font-mono whitespace-pre-wrap break-all overflow-x-auto">
                 {raw}
               </pre>
             </section>

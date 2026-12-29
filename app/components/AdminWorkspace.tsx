@@ -499,6 +499,7 @@ export default function AdminWorkspace({
       }
       setUserEmail("");
       setUserPassword("");
+      setShowUserPassword(false);
       setUserDisplayName("");
       setStatusMsg(
         data.stalwartSynced
@@ -1795,6 +1796,7 @@ Value: ${bimiValue}`}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input
                       type="email"
+                      autoComplete="off"
                       required
                       value={userEmail}
                       onChange={(e) => setUserEmail(e.target.value)}
@@ -1804,6 +1806,7 @@ Value: ${bimiValue}`}
                     <div className="flex items-center px-3.5 py-2 rounded-xl border border-[#e5e7e2] focus-within:border-[#2a7de1] bg-white">
                       <input
                         type={showUserPassword ? "text" : "password"}
+                        autoComplete="new-password"
                         required
                         value={userPassword}
                         onChange={(e) => setUserPassword(e.target.value)}
@@ -2012,6 +2015,7 @@ Value: ${bimiValue}`}
                           <div className="flex items-center gap-2 pt-1">
                             <input
                               type="password"
+                              autoComplete="new-password"
                               value={resetPasswordVal}
                               onChange={(e) =>
                                 setResetPasswordVal(e.target.value)

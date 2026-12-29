@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, ChevronDown, User } from "lucide-react";
+import { ArrowLeft, ChevronDown, User, X } from "lucide-react";
 import BrandLogo from "../components/ui/BrandLogo";
 import OneBoxLoader from "../components/ui/OneBoxLoader";
 import { hoverScaleProps, pageVariants } from "../../lib/motion";
@@ -30,11 +30,32 @@ export default function LoginPage() {
   const [customSmtpPort, setCustomSmtpPort] = useState("465");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [savedAccounts, setSavedAccounts] = useState<
+    Array<{ email: string; providerHint?: ProviderHint; lastUsedAt: number }>
+  >([]);
+
+  const SAVED_ACCOUNTS_KEY = "onebox_saved_accounts_v1";
 
   useEffect(() => {
     const id = setTimeout(() => {
       setMounted(true);
       if (typeof window !== "undefined") {
+        try {
+          const rawSaved = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+          if (rawSaved) {
+            const parsed = JSON.parse(rawSaved);
+            if (Array.isArray(parsed)) {
+              setSavedAccounts(
+                parsed.filter(
+                  (item): item is { email: string; providerHint?: ProviderHint; lastUsedAt: number } =>
+                    Boolean(item && typeof item.email === "string" && item.email.includes("@"))
+                )
+              );
+            }
+          }
+        } catch {
+          // Ignore malformed localStorage
+        }
         const errCode = new URLSearchParams(window.location.search).get("error");
         if (errCode) {
           const messages: Record<string, string> = {
@@ -176,6 +197,18 @@ export default function LoginPage() {
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "Login failed");
       }
+      if (typeof window !== "undefined") {
+        try {
+          const cleanEmail = email.trim().toLowerCase();
+          const next = [
+            { email: cleanEmail, providerHint, lastUsedAt: Date.now() },
+            ...savedAccounts.filter((a) => a.email.toLowerCase() !== cleanEmail),
+          ].slice(0, 8);
+          localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
       window.location.replace("/inbox");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
@@ -271,6 +304,79 @@ export default function LoginPage() {
                     onSubmit={handleNextStep}
                     className="space-y-5"
                   >
+                    {savedAccounts.length > 0 && (
+                      <div className="space-y-2">
+                        <span className="block text-xs font-medium text-[#5a655e]">
+                          Saved accounts
+                        </span>
+                        <div className="divide-y divide-[#f2f3ef] rounded-2xl border border-[#e5e7e2] bg-[#f8f8f6] overflow-hidden max-h-44 overflow-y-auto">
+                          {savedAccounts.map((acc) => (
+                            <div
+                              key={acc.email}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => {
+                                setError("");
+                                setPassword("");
+                                setEmail(acc.email);
+                                setProviderHint(acc.providerHint || "auto");
+                                setStep("password");
+                                if (typeof window !== "undefined") {
+                                  const sp = new URLSearchParams(window.location.search);
+                                  if (sp.get("step") !== "password") {
+                                    sp.set("step", "password");
+                                    window.history.pushState(
+                                      { step: "password" },
+                                      "",
+                                      `${window.location.pathname}?${sp.toString()}`
+                                    );
+                                  }
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  (e.currentTarget as HTMLDivElement).click();
+                                }
+                              }}
+                              className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-white cursor-pointer transition-colors"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-7 h-7 rounded-full bg-[#2a7de1] text-white text-xs font-semibold flex items-center justify-center shrink-0 uppercase">
+                                  {acc.email.slice(0, 1)}
+                                </span>
+                                <span className="text-xs font-medium text-[#181c1a] truncate">
+                                  {acc.email}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                title="Remove saved account"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const next = savedAccounts.filter(
+                                    (item) => item.email !== acc.email
+                                  );
+                                  setSavedAccounts(next);
+                                  try {
+                                    localStorage.setItem(
+                                      SAVED_ACCOUNTS_KEY,
+                                      JSON.stringify(next)
+                                    );
+                                  } catch {
+                                    // Ignore
+                                  }
+                                }}
+                                className="p-1 rounded-full text-[#5a655e] hover:text-[#4a007e] hover:bg-[#f2f3ef] shrink-0 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div>
                       <label className="block text-xs font-medium text-[#2a7de1] mb-1.5">
                         Email address

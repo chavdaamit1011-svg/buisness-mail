@@ -231,6 +231,7 @@ export default function OwnerWorkspace() {
         setNewEmail("");
         setNewDisplayName("");
         setNewPassword("");
+        setShowNewPass(false);
         setNewQuotaGb("1");
         setNewRole("user");
         setNotice({
@@ -312,6 +313,7 @@ export default function OwnerWorkspace() {
         });
         setResetUser(null);
         setResetPassword("");
+        setShowResetPass(false);
       }
     } finally {
       setBusy(false);
@@ -510,7 +512,7 @@ export default function OwnerWorkspace() {
                       onClick={() => router.push("/owner/users")}
                       className="text-[11px] text-[#2a7de1] font-medium mt-1 hover:underline cursor-pointer"
                     >
-                      Manage mailboxes â†’
+                      Manage mailboxes →
                     </button>
                   </div>
 
@@ -537,7 +539,7 @@ export default function OwnerWorkspace() {
                       onClick={() => router.push("/owner/dns")}
                       className="text-[11px] text-[#046638] font-medium mt-1 hover:underline cursor-pointer"
                     >
-                      Manage storage â†’
+                      Manage storage →
                     </button>
                   </div>
 
@@ -551,7 +553,7 @@ export default function OwnerWorkspace() {
                       onClick={() => router.push("/owner/reports")}
                       className="text-[11px] text-[#4a007e] font-medium mt-1 hover:underline cursor-pointer"
                     >
-                      View domain reports â†’
+                      View domain reports →
                     </button>
                   </div>
                 </div>
@@ -660,7 +662,7 @@ export default function OwnerWorkspace() {
                                   %)
                                 </p>
                                 <p className="text-[#2a7de1] font-medium">
-                                  Used: {((hoveredPieDomain.allocated_quota_mb || 0) / 1024).toFixed(1)} GB Â·{" "}
+                                  Used: {((hoveredPieDomain.allocated_quota_mb || 0) / 1024).toFixed(1)} GB ·{" "}
                                   {hoveredPieDomain.mailbox_count ?? 0}/{hoveredPieDomain.max_users ?? 10} emails
                                 </p>
                               </div>
@@ -899,7 +901,7 @@ export default function OwnerWorkspace() {
                       onClick={() => router.push("/owner/dns")}
                       className="text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
                     >
-                      Manage Domains &amp; Storage â†’
+                      Manage Domains &amp; Storage →
                     </button>
                   </div>
                   {domains.length === 0 ? (
@@ -938,7 +940,7 @@ export default function OwnerWorkspace() {
                                   }
                                   className="px-2.5 py-1 rounded-full bg-[#2a7de1]/10 hover:bg-[#2a7de1]/20 text-[#2a7de1] font-medium cursor-pointer transition-colors"
                                 >
-                                  {domainUsers.length} / {d.max_users ?? 10} emails Â· {isOpen ? "Hide" : "View"}
+                                  {domainUsers.length} / {d.max_users ?? 10} emails · {isOpen ? "Hide" : "View"}
                                 </button>
                                 <span className="px-2.5 py-1 rounded-full bg-[#046638]/10 text-[#046638] font-medium">
                                   {usedGb} / {limitGb} GB
@@ -1088,6 +1090,7 @@ export default function OwnerWorkspace() {
                     <div className="relative flex items-center">
                       <input
                         type={showNewPass ? "text" : "password"}
+                        autoComplete="new-password"
                         required
                         minLength={6}
                         value={newPassword}
@@ -1180,7 +1183,7 @@ export default function OwnerWorkspace() {
                               </span>
                             </div>
                             <p className="text-[11px] text-[#5a655e]">
-                              {u.display_name || "No display name"} Â· Quota:{" "}
+                              {u.display_name || "No display name"} · Quota:{" "}
                               {u.quota_mb} MB
                             </p>
                           </div>
@@ -1197,13 +1200,14 @@ export default function OwnerWorkspace() {
                               }
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] text-[11px] font-medium text-[#046638] hover:bg-[#f2f3ef] cursor-pointer"
                             >
-                              {(u.quota_mb / 1024).toFixed(1)} GB Â· Edit
+                              {(u.quota_mb / 1024).toFixed(1)} GB · Edit
                             </button>
                             <button
                               type="button"
                               onClick={() => {
                                 setResetUser(u);
                                 setResetPassword("");
+        setShowResetPass(false);
                               }}
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] text-[11px] font-medium text-[#2a7de1] hover:bg-[#f2f3ef] cursor-pointer"
                             >
@@ -1290,7 +1294,7 @@ export default function OwnerWorkspace() {
                       Domain Mailboxes &amp; Storage Report
                     </h2>
                     <span className="text-xs text-[#5a655e]">
-                      {domains.length} domains Â· {users.length} total emails
+                      {domains.length} domains · {users.length} total emails
                     </span>
                   </div>
                   <div className="divide-y divide-[#f2f3ef] border border-[#e5e7e2] rounded-2xl">
@@ -1364,7 +1368,7 @@ export default function OwnerWorkspace() {
                             </span>
                           </div>
                           <p className="text-[11px] text-[#5a655e]">
-                            Sender: {r.reported_sender} Â· Reported by:{" "}
+                            Sender: {r.reported_sender} · Reported by:{" "}
                             {r.reported_by}
                           </p>
                         </div>
@@ -1434,6 +1438,7 @@ export default function OwnerWorkspace() {
               <div className="relative flex items-center">
                 <input
                   type={showResetPass ? "text" : "password"}
+                  autoComplete="new-password"
                   required
                   minLength={6}
                   value={resetPassword}

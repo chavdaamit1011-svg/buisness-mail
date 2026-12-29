@@ -146,6 +146,32 @@ export default function Sidebar({
     usedMb: number;
     quotaMb: number;
   } | null>(null);
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const scrollIdleTimerRef = useRef<number | null>(null);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarScrolling, setSidebarScrolling] = useState(false);
+  const [scrollThumb, setScrollThumb] = useState<{
+    visible: boolean;
+    top: number;
+    height: number;
+  }>({ visible: false, top: 0, height: 0 });
+
+  const syncScrollThumb = () => {
+    const el = scrollAreaRef.current;
+    if (!el) return;
+    const { scrollTop, scrollHeight, clientHeight } = el;
+    if (scrollHeight <= clientHeight + 2) {
+      setScrollThumb({ visible: false, top: 0, height: 0 });
+      return;
+    }
+    const thumbH = Math.max(24, (clientHeight / scrollHeight) * clientHeight);
+    const maxTop = clientHeight - thumbH;
+    const top =
+      scrollHeight > clientHeight
+        ? (scrollTop / (scrollHeight - clientHeight)) * maxTop
+        : 0;
+    setScrollThumb({ visible: true, top, height: thumbH });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -294,21 +320,29 @@ export default function Sidebar({
 
         {/* Folders & Labels */}
         <div
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            el.classList.add("is-scrolling");
-            const prevTimer = Number(el.dataset.scrollTimer || 0);
-            if (prevTimer) window.clearTimeout(prevTimer);
-            el.dataset.scrollTimer = String(
-              window.setTimeout(() => {
-                el.classList.remove("is-scrolling");
-              }, 900)
-            );
+          className="relative flex-1 min-h-0 flex flex-col"
+          onMouseEnter={() => {
+            setSidebarHovered(true);
+            syncScrollThumb();
           }}
-          className={`sidebar-scroll flex flex-col gap-2.5 overflow-y-auto py-0.5 flex-1 ${
-            collapsed ? "px-0" : "pl-0.5 pr-1"
-          }`}
+          onMouseLeave={() => setSidebarHovered(false)}
         >
+          <div
+            ref={scrollAreaRef}
+            onScroll={() => {
+              syncScrollThumb();
+              setSidebarScrolling(true);
+              if (scrollIdleTimerRef.current) {
+                window.clearTimeout(scrollIdleTimerRef.current);
+              }
+              scrollIdleTimerRef.current = window.setTimeout(() => {
+                setSidebarScrolling(false);
+              }, 850);
+            }}
+            className={`sidebar-scroll flex flex-col gap-2.5 overflow-y-auto py-0.5 flex-1 ${
+              collapsed ? "px-0" : "pl-0.5 pr-1.5"
+            }`}
+          >
           {/* Primary Folders + More/Less */}
           <nav className="flex flex-col gap-0.5">
             {PRIMARY_FOLDERS.filter((item) => !hiddenFolders.includes(item.id)).map((item) => {
@@ -936,6 +970,19 @@ export default function Sidebar({
                 </div>
               )}
             </div>
+          )}
+          </div>
+          {scrollThumb.visible && (
+            <div
+              aria-hidden="true"
+              style={{
+                height: `${scrollThumb.height}px`,
+                transform: `translateY(${scrollThumb.top}px)`,
+              }}
+              className={`pointer-events-none absolute right-0.5 top-0 w-[1.5px] rounded-full bg-[#5a655e]/45 transition-opacity duration-300 ease-out ${
+                sidebarHovered || sidebarScrolling ? "opacity-100" : "opacity-0"
+              }`}
+            />
           )}
         </div>
       </div>

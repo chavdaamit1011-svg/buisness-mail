@@ -42,40 +42,14 @@ body {
   background: #2a7de1;
 }
 
-/* Ultra-thin (2px) zero-shift sidebar scrollbar with smooth fade animation */
-@property --sb-thumb {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-
+/* Hide native sidebar scrollbar completely so custom 1.5px overlay thumb has zero layout shift */
 .sidebar-scroll {
-  --sb-thumb: transparent;
-  scrollbar-width: thin;
-  scrollbar-color: var(--sb-thumb) transparent;
-  transition: --sb-thumb 240ms ease;
-}
-
-.sidebar-scroll:hover,
-.sidebar-scroll.is-scrolling {
-  --sb-thumb: rgba(90, 101, 94, 0.38);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .sidebar-scroll::-webkit-scrollbar {
-  width: 2px;
-}
-
-.sidebar-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.sidebar-scroll::-webkit-scrollbar-thumb {
-  background: var(--sb-thumb);
-  border-radius: 9999px;
-}
-
-.sidebar-scroll:hover::-webkit-scrollbar-thumb:hover {
-  background: rgba(42, 125, 225, 0.75);
+  display: none;
 }
 
 /* Override browser autofill ice-blue background to keep off-white theme clean */

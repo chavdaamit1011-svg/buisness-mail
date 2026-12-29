@@ -294,7 +294,18 @@ export default function Sidebar({
 
         {/* Folders & Labels */}
         <div
-          className={`flex flex-col gap-2.5 overflow-y-auto py-0.5 flex-1 ${
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            el.classList.add("is-scrolling");
+            const prevTimer = Number(el.dataset.scrollTimer || 0);
+            if (prevTimer) window.clearTimeout(prevTimer);
+            el.dataset.scrollTimer = String(
+              window.setTimeout(() => {
+                el.classList.remove("is-scrolling");
+              }, 900)
+            );
+          }}
+          className={`sidebar-scroll flex flex-col gap-2.5 overflow-y-auto py-0.5 flex-1 ${
             collapsed ? "px-0" : "pl-0.5 pr-1"
           }`}
         >

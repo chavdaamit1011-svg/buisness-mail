@@ -1,7 +1,10 @@
 import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { isDatabaseConfigured, query } from "../config/db";
-import { checkAndIncrementDailyLimit } from "../config/redis";
+import {
+  checkAndIncrementDailyLimit,
+  checkAndIncrementHourlyLimit,
+} from "../config/redis";
 import { appendSentMessage } from "./imap.service";
 
 export async function ensureSentTrackingTable() {
@@ -68,6 +71,12 @@ export async function sendMailViaSmtp(input: SendMailInput) {
   if (!warmup.allowed) {
     throw new Error(
       `Daily IP warm-up limit reached (${warmup.sentToday}/${warmup.limit}).`
+    );
+  }
+  const hourly = await checkAndIncrementHourlyLimit(senderEmailOnly);
+  if (!hourly.allowed) {
+    throw new Error(
+      `Hourly send limit reached (${hourly.sentThisHour}/${hourly.limit}/hr). Please wait before sending more emails.`
     );
   }
 

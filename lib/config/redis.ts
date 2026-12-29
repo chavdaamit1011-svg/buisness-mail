@@ -101,3 +101,41 @@ export async function checkAndIncrementDailyLimit(senderEmail: string): Promise<
     limit,
   };
 }
+
+/**
+ * Checks and increments the per-user hourly outbound email counter to protect SES reputation.
+ * Default limit: 300 emails/hour/user (configurable via HOURLY_SEND_LIMIT).
+ */
+export async function checkAndIncrementHourlyLimit(senderEmail: string): Promise<{
+  allowed: boolean;
+  sentThisHour: number;
+  limit: number;
+}> {
+  const limit = Number(process.env.HOURLY_SEND_LIMIT || 300);
+  if (!isRedisConfigured()) {
+    return { allowed: true, sentThisHour: 0, limit };
+  }
+
+  const hourBucket = new Date().toISOString().slice(0, 13);
+  const key = `ratelimit:hourly:${senderEmail.toLowerCase()}:${hourBucket}`;
+
+  let current = 0;
+  if (isUpstashRestConfigured()) {
+    current = await upstashCommand<number>(["INCR", key]);
+    if (current === 1) {
+      await upstashCommand(["EXPIRE", key, 3600]);
+    }
+  } else {
+    const redis = getRedis()!;
+    current = await redis.incr(key);
+    if (current === 1) {
+      await redis.expire(key, 3600);
+    }
+  }
+
+  return {
+    allowed: current <= limit,
+    sentThisHour: current,
+    limit,
+  };
+}

@@ -174,6 +174,9 @@ export default function AdminWorkspace({
   const [domains, setDomains] = useState<DomainRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [newDomain, setNewDomain] = useState("");
+  const [newDomainPlan, setNewDomainPlan] = useState<
+    "default" | "starter" | "business" | "pro"
+  >("default");
   const [dnsResult, setDnsResult] = useState<DnsResult | null>(null);
   const [verifyingDomain, setVerifyingDomain] = useState<string | null>(null);
   const [deletingDomainId, setDeletingDomainId] = useState<number | null>(null);
@@ -343,10 +346,21 @@ export default function AdminWorkspace({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
+      const planMap = {
+        default: { maxUsers: 10, storageLimitMb: 10 * 1024 },
+        starter: { maxUsers: 5, storageLimitMb: 25 * 1024 },
+        business: { maxUsers: 50, storageLimitMb: 1500 * 1024 },
+        pro: { maxUsers: 200, storageLimitMb: 20000 * 1024 },
+      } as const;
+      const planLimits = planMap[newDomainPlan];
       const res = await fetch("/api/domains", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newDomain }),
+        body: JSON.stringify({
+          name: newDomain,
+          maxUsers: planLimits.maxUsers,
+          storageLimitMb: planLimits.storageLimitMb,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -1038,15 +1052,30 @@ export default function AdminWorkspace({
                   </h2>
                 </div>
 
-                <form onSubmit={handleAddDomain} className="flex gap-2 max-w-xl">
+                <form onSubmit={handleAddDomain} className="flex flex-wrap gap-2 max-w-2xl">
                   <input
                     type="text"
                     required
                     value={newDomain}
                     onChange={(e) => setNewDomain(e.target.value)}
                     placeholder="kalpitevolution.in"
-                    className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
+                    className="flex-1 min-w-[180px] px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                   />
+                  <select
+                    aria-label="Client plan"
+                    value={newDomainPlan}
+                    onChange={(e) =>
+                      setNewDomainPlan(
+                        e.target.value as "default" | "starter" | "business" | "pro"
+                      )
+                    }
+                    className="px-3 py-2 text-xs rounded-xl border border-[#e5e7e2] bg-white text-[#181c1a] focus:border-[#2a7de1] focus:outline-none"
+                  >
+                    <option value="default">Default (10 users · 10 GB)</option>
+                    <option value="starter">Starter (5 users · 25 GB)</option>
+                    <option value="business">Business (50 users · 1,500 GB)</option>
+                    <option value="pro">Pro (200 users · 20 TB)</option>
+                  </select>
                   <button
                     type="submit"
                     className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"

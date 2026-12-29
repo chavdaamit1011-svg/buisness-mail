@@ -416,6 +416,24 @@ export default function EmailDetail({
   };
   const [previewAtt, setPreviewAtt] = useState<EmailAttachment | null>(null);
   const [detailsOpenForId, setDetailsOpenForId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!detailsOpenForId) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("[data-details-popover]")) return;
+      setDetailsOpenForId(null);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDetailsOpenForId(null);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [detailsOpenForId]);
   const [originalModal, setOriginalModal] = useState<{
     loading: boolean;
     error?: string;
@@ -989,6 +1007,7 @@ export default function EmailDetail({
                         )}
                       </div>
                       <div
+                        data-details-popover
                         className="relative mt-0.5 inline-block"
                         onClick={(e) => e.stopPropagation()}
                       >

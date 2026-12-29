@@ -3,6 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import { requireApiSession } from "@/lib/services/api-key.service";
 import {
+  decryptMailSecret,
+  readAccountTokensCookie,
+  verifyAuthToken,
+} from "@/lib/services/auth.service";
+import {
   getPublicOrigin,
   resolveSessionMailCreds,
 } from "@/lib/services/google-oauth.service";
@@ -57,8 +62,45 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const resolvedSession = session
-      ? await resolveSessionMailCreds(session)
+    const requestedFromEmail =
+      typeof from === "string"
+        ? (from.match(/<([^>]+)>/)?.[1] || from).trim().toLowerCase()
+        : "";
+    let targetSession = session;
+    if (
+      session &&
+      requestedFromEmail &&
+      requestedFromEmail.includes("@") &&
+      requestedFromEmail !== session.email.toLowerCase()
+    ) {
+      const tokens = readAccountTokensCookie(req);
+      const tok = tokens[requestedFromEmail];
+      if (tok) {
+        try {
+          const decoded = verifyAuthToken(tok);
+          targetSession = {
+            email: decoded.email,
+            password: decoded.encryptedPass
+              ? decryptMailSecret(decoded.encryptedPass)
+              : "",
+            role: decoded.role,
+            provider: decoded.provider || "stalwart",
+            refreshToken: decoded.encryptedRefreshToken
+              ? decryptMailSecret(decoded.encryptedRefreshToken)
+              : undefined,
+            accessToken: decoded.encryptedAccessToken
+              ? decryptMailSecret(decoded.encryptedAccessToken)
+              : undefined,
+            accessTokenExpiresAt: decoded.accessTokenExpiresAt,
+          };
+        } catch {
+          // Fallback to primary session if linked token decode fails
+        }
+      }
+    }
+
+    const resolvedSession = targetSession
+      ? await resolveSessionMailCreds(targetSession)
       : null;
     const resolvedUser =
       smtpUser || resolvedSession?.user || process.env.SMTP_USER;

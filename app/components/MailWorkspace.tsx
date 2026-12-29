@@ -3108,7 +3108,11 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                   }
                   onSendReply={async (payload) => {
                     await dispatchEmail({
-                      from: smtpConfig.username || "",
+                      from:
+                        payload.fromAccount ||
+                        activeEmail.accountEmail ||
+                        smtpConfig.username ||
+                        "",
                       to: payload.to,
                       cc: payload.cc,
                       subject: payload.subject,

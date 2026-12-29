@@ -47,6 +47,7 @@ import { hoverScaleProps, paneVariants } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
 
 export interface InlineSendPayload {
+  fromAccount?: string;
   to: string;
   cc?: string;
   subject: string;
@@ -516,6 +517,7 @@ export default function EmailDetail({
       : `Re: ${msg.subject}`;
     try {
       await onSendReply({
+        fromAccount: msg.accountEmail || email.accountEmail,
         to: target,
         subject,
         body: `${emoji} Reacted via OneBox\n\nOn ${msg.timestamp}, ${msg.senderName} <${msg.senderEmail}> wrote:\n> ${msg.snippet}`,
@@ -627,6 +629,7 @@ export default function EmailDetail({
     setSending(true);
     try {
       await onSendReply({
+        fromAccount: latestMsg.accountEmail || email.accountEmail,
         to: inlineTo.trim(),
         cc: inlineCc.trim() || undefined,
         subject,

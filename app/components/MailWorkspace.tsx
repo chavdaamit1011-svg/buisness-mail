@@ -1049,6 +1049,11 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
   };
 
   const handleRemoveAccount = async (targetEmail: string) => {
+    try {
+      sessionStorage.removeItem("kalpit_mail_cache_v1");
+    } catch {
+      // Ignore
+    }
     const res = await fetch("/api/auth/accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1058,9 +1063,38 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
       showToast(`Failed to remove ${targetEmail}`);
       return;
     }
+    const data = await res.json().catch(() => null);
+    const remainingCount = Number(data?.remainingCount ?? 0);
+    const nextActiveEmail =
+      typeof data?.activeEmail === "string" ? data.activeEmail : null;
+
     setAccounts((prev) =>
       prev.filter((a) => a.email.toLowerCase() !== targetEmail.toLowerCase())
     );
+
+    if (remainingCount === 0 || !nextActiveEmail) {
+      window.location.replace("/login");
+      return;
+    }
+
+    if (loggedInEmail && loggedInEmail.toLowerCase() === targetEmail.toLowerCase()) {
+      setEmails([]);
+      setServerUnreadCounts({});
+      setLabels([]);
+      setLabelAssignments({});
+      labelAssignmentsRef.current = {};
+      setActiveLabel(null);
+      setActiveEmailId(null);
+      setSelectedIds([]);
+      setCurrentPage(1);
+      currentPageRef.current = 1;
+      setLoggedInEmail(nextActiveEmail);
+      setLoadedFolders({});
+      await loadHealthAndInbox(activeFolder, false, 1);
+      showToast(`Signed out ${targetEmail} · Switched to ${nextActiveEmail}`);
+      return;
+    }
+
     showToast(`Removed ${targetEmail}`);
   };
 

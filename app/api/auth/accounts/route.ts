@@ -196,8 +196,16 @@ export async function POST(req: NextRequest) {
     if (action === "remove") {
       delete tokens[targetEmail];
       const active = getSessionFromRequest(req);
-      const res = NextResponse.json({ ok: true });
       const remaining = Object.entries(tokens);
+      const nextActiveEmail =
+        active?.email.toLowerCase() === targetEmail
+          ? remaining[0]?.[0] || null
+          : active?.email.toLowerCase() || remaining[0]?.[0] || null;
+      const res = NextResponse.json({
+        ok: true,
+        activeEmail: nextActiveEmail,
+        remainingCount: remaining.length,
+      });
 
       if (remaining.length > 0) {
         res.cookies.set("onebox_accounts", signAccountTokensCookie(tokens), {

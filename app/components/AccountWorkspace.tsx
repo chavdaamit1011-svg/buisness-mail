@@ -1059,6 +1059,13 @@ export default function AccountWorkspace() {
                       <Link
                         key={item.label}
                         href={item.href}
+                        onClick={() => {
+                          try {
+                            sessionStorage.setItem("onebox_allow_add_login", "1");
+                          } catch {
+                            // Ignore
+                          }
+                        }}
                         className="flex items-center gap-2.5 p-3 rounded-2xl border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-white hover:border-[#2a7de1]/40 transition-colors"
                       >
                         <span className="w-9 h-9 rounded-xl border border-[#e5e7e2] bg-white flex items-center justify-center shrink-0">

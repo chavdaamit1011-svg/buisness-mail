@@ -41,12 +41,14 @@ export default function LoginPage() {
       setMounted(true);
       if (typeof window !== "undefined") {
         const sp = new URLSearchParams(window.location.search);
-        const isAddFlow = sp.get("add") === "1";
-        const navEntry = performance.getEntriesByType?.("navigation")?.[0] as
-          | PerformanceNavigationTiming
-          | undefined;
-        const isBackForward = navEntry?.type === "back_forward";
-        if (!isAddFlow || isBackForward) {
+        let allowAdd = false;
+        try {
+          allowAdd = sessionStorage.getItem("onebox_allow_add_login") === "1";
+          if (allowAdd) sessionStorage.removeItem("onebox_allow_add_login");
+        } catch {
+          // Ignore
+        }
+        const checkAuthAndSkip = () => {
           fetch("/api/auth/me", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => {
@@ -55,7 +57,14 @@ export default function LoginPage() {
               }
             })
             .catch(() => null);
+        };
+        if (!allowAdd) {
+          checkAuthAndSkip();
         }
+        const onPageShow = (e: PageTransitionEvent) => {
+          if (e.persisted) checkAuthAndSkip();
+        };
+        window.addEventListener("pageshow", onPageShow);
         try {
           const rawSaved = localStorage.getItem(SAVED_ACCOUNTS_KEY);
           if (rawSaved) {

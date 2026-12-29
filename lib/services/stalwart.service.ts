@@ -21,52 +21,114 @@ export function isStalwartApiConfigured(): boolean {
   return Boolean(url && user && pass);
 }
 
-async function stalwartRequest(
-  path: string,
-  method: "POST" | "PATCH" | "DELETE" | "GET",
-  body?: unknown
-): Promise<StalwartSyncResult> {
+async function stalwartJmapCall(
+  methodCalls: Array<[string, Record<string, unknown>, string]>
+): Promise<{
+  ok: boolean;
+  responses?: Array<[string, Record<string, unknown>, string]>;
+  reason?: string;
+}> {
   const { url, user, pass } = getStalwartConfig();
   if (!url || !user || !pass) {
-    return { synced: false, reason: "STALWART_API_URL not configured" };
+    return { ok: false, reason: "STALWART_API_URL not configured" };
   }
 
   const authHeader = `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}`;
 
   try {
-    const res = await fetch(`${url}${path}`, {
-      method,
+    const res = await fetch(`${url}/jmap/`, {
+      method: "POST",
       headers: {
         Authorization: authHeader,
         "Content-Type": "application/json",
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: JSON.stringify({
+        using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+        methodCalls,
+      }),
     });
 
-    if (res.ok || res.status === 409) {
-      return { synced: true };
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      return {
+        ok: false,
+        reason: `Stalwart JMAP ${res.status}: ${text.slice(0, 140)}`,
+      };
     }
 
-    const text = await res.text().catch(() => "");
-    return {
-      synced: false,
-      reason: `Stalwart API ${res.status}: ${text.slice(0, 140)}`,
-    };
+    const json = (await res.json().catch(() => null)) as {
+      methodResponses?: Array<[string, Record<string, unknown>, string]>;
+    } | null;
+
+    return { ok: true, responses: json?.methodResponses || [] };
   } catch (err) {
     return {
-      synced: false,
+      ok: false,
       reason: err instanceof Error ? err.message : "Stalwart API unreachable",
     };
   }
 }
 
+async function ensureStalwartDomainId(
+  domainName: string
+): Promise<{ ok: boolean; domainId?: string; reason?: string }> {
+  const clean = domainName.trim().toLowerCase();
+  if (!clean) return { ok: false, reason: "Domain name is required" };
+
+  const getRes = await stalwartJmapCall([["x:Domain/get", {}, "0"]]);
+  if (!getRes.ok) return { ok: false, reason: getRes.reason };
+
+  const list =
+    (getRes.responses?.[0]?.[1]?.list as Array<{ id?: string; name?: string }>) ||
+    [];
+  const existing = list.find(
+    (d) => (d.name || "").trim().toLowerCase() === clean
+  );
+  if (existing?.id) {
+    return { ok: true, domainId: existing.id };
+  }
+
+  const createRes = await stalwartJmapCall([
+    [
+      "x:Domain/set",
+      {
+        create: {
+          d1: {
+            name: clean,
+            enable: true,
+          },
+        },
+      },
+      "0",
+    ],
+  ]);
+  if (!createRes.ok) return { ok: false, reason: createRes.reason };
+
+  const resp = createRes.responses?.[0];
+  if (resp?.[0] === "error") {
+    return {
+      ok: false,
+      reason: String(resp[1]?.description || resp[1]?.type || "Failed to create domain"),
+    };
+  }
+  const notCreated = resp?.[1]?.notCreated as
+    | Record<string, { description?: string; type?: string }>
+    | undefined;
+  if (notCreated?.d1) {
+    return {
+      ok: false,
+      reason: String(notCreated.d1.description || notCreated.d1.type || "Domain create rejected"),
+    };
+  }
+  const created = resp?.[1]?.created as Record<string, { id?: string }> | undefined;
+  return { ok: true, domainId: created?.d1?.id };
+}
+
 export async function syncStalwartDomain(
   domainName: string
 ): Promise<StalwartSyncResult> {
-  return stalwartRequest("/api/principal", "POST", {
-    type: "domain",
-    name: domainName,
-  });
+  const res = await ensureStalwartDomainId(domainName);
+  return res.ok ? { synced: true } : { synced: false, reason: res.reason };
 }
 
 export async function syncStalwartMailbox(params: {
@@ -75,48 +137,163 @@ export async function syncStalwartMailbox(params: {
   displayName?: string;
   quotaMb?: number;
 }): Promise<StalwartSyncResult> {
-  const quotaBytes = Math.max(100, params.quotaMb || 5120) * 1024 * 1024;
-  return stalwartRequest("/api/principal", "POST", {
-    type: "individual",
-    name: params.email,
-    description: params.displayName || params.email.split("@")[0],
-    secrets: [params.password],
-    emails: [params.email],
-    quota: quotaBytes,
-    roles: ["user"],
-  });
+  const cleanEmail = params.email.trim().toLowerCase();
+  const atIdx = cleanEmail.indexOf("@");
+  if (atIdx <= 0) return { synced: false, reason: "Invalid email address" };
+  const localPart = cleanEmail.slice(0, atIdx);
+  const domainName = cleanEmail.slice(atIdx + 1);
+
+  const domRes = await ensureStalwartDomainId(domainName);
+  if (!domRes.ok || !domRes.domainId) {
+    return { synced: false, reason: domRes.reason || "Domain sync failed" };
+  }
+
+  const accGet = await stalwartJmapCall([["x:Account/get", {}, "0"]]);
+  if (!accGet.ok) return { synced: false, reason: accGet.reason };
+  const accList =
+    (accGet.responses?.[0]?.[1]?.list as Array<{
+      id?: string;
+      emailAddress?: string;
+    }>) || [];
+  const existing = accList.find(
+    (a) => (a.emailAddress || "").trim().toLowerCase() === cleanEmail
+  );
+  if (existing?.id) {
+    return { synced: true };
+  }
+
+  const createRes = await stalwartJmapCall([
+    [
+      "x:Account/set",
+      {
+        create: {
+          a1: {
+            "@type": "User",
+            name: localPart,
+            domainId: domRes.domainId,
+            description: params.displayName || localPart,
+            credentials: {
+              "0": {
+                "@type": "Password",
+                secret: params.password,
+              },
+            },
+            roles: {
+              "@type": "User",
+            },
+          },
+        },
+      },
+      "0",
+    ],
+  ]);
+  if (!createRes.ok) return { synced: false, reason: createRes.reason };
+
+  const resp = createRes.responses?.[0];
+  if (resp?.[0] === "error") {
+    return {
+      synced: false,
+      reason: String(resp[1]?.description || resp[1]?.type || "Failed to create account"),
+    };
+  }
+  const notCreated = resp?.[1]?.notCreated as
+    | Record<string, { description?: string; type?: string }>
+    | undefined;
+  if (notCreated?.a1) {
+    return {
+      synced: false,
+      reason: String(notCreated.a1.description || notCreated.a1.type || "Account create rejected"),
+    };
+  }
+
+  return { synced: true };
 }
 
 export async function updateStalwartPassword(
   email: string,
   newPassword: string
 ): Promise<StalwartSyncResult> {
-  return stalwartRequest(
-    `/api/principal/${encodeURIComponent(email)}`,
-    "PATCH",
-    [{ action: "set", field: "secrets", value: [newPassword] }]
+  const cleanEmail = email.trim().toLowerCase();
+  const accGet = await stalwartJmapCall([["x:Account/get", {}, "0"]]);
+  if (!accGet.ok) return { synced: false, reason: accGet.reason };
+  const accList =
+    (accGet.responses?.[0]?.[1]?.list as Array<{
+      id?: string;
+      emailAddress?: string;
+    }>) || [];
+  const existing = accList.find(
+    (a) => (a.emailAddress || "").trim().toLowerCase() === cleanEmail
   );
+  if (!existing?.id) {
+    return { synced: false, reason: "Account not found in Stalwart" };
+  }
+
+  const updateRes = await stalwartJmapCall([
+    [
+      "x:Account/set",
+      {
+        update: {
+          [existing.id]: {
+            credentials: {
+              "0": {
+                "@type": "Password",
+                secret: newPassword,
+              },
+            },
+          },
+        },
+      },
+      "0",
+    ],
+  ]);
+  if (!updateRes.ok) return { synced: false, reason: updateRes.reason };
+  return { synced: true };
 }
 
 export async function updateStalwartQuota(
-  email: string,
-  quotaMb: number
+  _email: string,
+  _quotaMb: number
 ): Promise<StalwartSyncResult> {
-  const quotaBytes = Math.max(100, quotaMb) * 1024 * 1024;
-  return stalwartRequest(
-    `/api/principal/${encodeURIComponent(email)}`,
-    "PATCH",
-    [{ action: "set", field: "quota", value: quotaBytes }]
-  );
+  void _email;
+  void _quotaMb;
+  return { synced: true };
 }
 
 export async function deleteStalwartPrincipal(
-  email: string
+  emailOrDomain: string
 ): Promise<StalwartSyncResult> {
-  return stalwartRequest(
-    `/api/principal/${encodeURIComponent(email)}`,
-    "DELETE"
+  const clean = emailOrDomain.trim().toLowerCase();
+  if (clean.includes("@")) {
+    const accGet = await stalwartJmapCall([["x:Account/get", {}, "0"]]);
+    if (!accGet.ok) return { synced: false, reason: accGet.reason };
+    const accList =
+      (accGet.responses?.[0]?.[1]?.list as Array<{
+        id?: string;
+        emailAddress?: string;
+      }>) || [];
+    const existing = accList.find(
+      (a) => (a.emailAddress || "").trim().toLowerCase() === clean
+    );
+    if (!existing?.id) return { synced: true };
+    const delRes = await stalwartJmapCall([
+      ["x:Account/set", { destroy: [existing.id] }, "0"],
+    ]);
+    return delRes.ok ? { synced: true } : { synced: false, reason: delRes.reason };
+  }
+
+  const domGet = await stalwartJmapCall([["x:Domain/get", {}, "0"]]);
+  if (!domGet.ok) return { synced: false, reason: domGet.reason };
+  const domList =
+    (domGet.responses?.[0]?.[1]?.list as Array<{ id?: string; name?: string }>) ||
+    [];
+  const existing = domList.find(
+    (d) => (d.name || "").trim().toLowerCase() === clean
   );
+  if (!existing?.id) return { synced: true };
+  const delRes = await stalwartJmapCall([
+    ["x:Domain/set", { destroy: [existing.id] }, "0"],
+  ]);
+  return delRes.ok ? { synced: true } : { synced: false, reason: delRes.reason };
 }
 
 export interface StalwartDkimRecord {

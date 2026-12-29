@@ -40,6 +40,22 @@ export default function LoginPage() {
     const id = setTimeout(() => {
       setMounted(true);
       if (typeof window !== "undefined") {
+        const sp = new URLSearchParams(window.location.search);
+        const isAddFlow = sp.get("add") === "1";
+        const navEntry = performance.getEntriesByType?.("navigation")?.[0] as
+          | PerformanceNavigationTiming
+          | undefined;
+        const isBackForward = navEntry?.type === "back_forward";
+        if (!isAddFlow || isBackForward) {
+          fetch("/api/auth/me", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+              if (d?.authenticated) {
+                window.location.replace("/inbox");
+              }
+            })
+            .catch(() => null);
+        }
         try {
           const rawSaved = localStorage.getItem(SAVED_ACCOUNTS_KEY);
           if (rawSaved) {
@@ -56,7 +72,6 @@ export default function LoginPage() {
         } catch {
           // Ignore malformed localStorage
         }
-        const sp = new URLSearchParams(window.location.search);
         const providerParam = sp.get("provider");
         if (
           providerParam === "stalwart" ||

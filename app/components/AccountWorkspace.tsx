@@ -1059,6 +1059,7 @@ export default function AccountWorkspace() {
                       <Link
                         key={item.label}
                         href={item.href}
+                        replace
                         onClick={() => {
                           try {
                             sessionStorage.setItem("onebox_allow_add_login", "1");

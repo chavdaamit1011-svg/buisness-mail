@@ -43,11 +43,20 @@ export function middleware(req: NextRequest) {
     return res;
   }
 
+  if (pathname === "/login") {
+    const res = NextResponse.next();
+    res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.headers.set("Pragma", "no-cache");
+    res.headers.set("Expires", "0");
+    return res;
+  }
+
   return NextResponse.next();
 }
 
 export const config = {
   matcher: [
+    "/login",
     "/inbox/:path*",
     "/sent/:path*",
     "/drafts/:path*",

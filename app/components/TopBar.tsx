@@ -669,6 +669,7 @@ export default function TopBar({
 
                     <Link
                       href="/login?add=1"
+                      replace
                       onClick={() => {
                         setAccountMenuOpen(false);
                         try {

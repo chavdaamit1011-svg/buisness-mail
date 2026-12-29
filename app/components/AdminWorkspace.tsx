@@ -1070,21 +1070,17 @@ export default function AdminWorkspace({
                     placeholder="kalpitevolution.in"
                     className="flex-1 min-w-[180px] px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                   />
-                  <select
-                    aria-label="Client plan"
+                  <CustomSelect<"default" | "starter" | "business" | "pro">
                     value={newDomainPlan}
-                    onChange={(e) =>
-                      setNewDomainPlan(
-                        e.target.value as "default" | "starter" | "business" | "pro"
-                      )
-                    }
-                    className="px-3 py-2 text-xs rounded-xl border border-[#e5e7e2] bg-white text-[#181c1a] focus:border-[#2a7de1] focus:outline-none"
-                  >
-                    <option value="default">Default (10 users · 10 GB)</option>
-                    <option value="starter">Starter (5 users · 25 GB)</option>
-                    <option value="business">Business (50 users · 1,500 GB)</option>
-                    <option value="pro">Pro (200 users · 20 TB)</option>
-                  </select>
+                    onChange={(val) => setNewDomainPlan(val)}
+                    className="min-w-[210px]"
+                    options={[
+                      { value: "default", label: "Default (10 users · 10 GB)" },
+                      { value: "starter", label: "Starter (5 users · 25 GB)" },
+                      { value: "business", label: "Business (50 users · 1,500 GB)" },
+                      { value: "pro", label: "Pro (200 users · 20 TB)" },
+                    ]}
+                  />
                   <button
                     type="submit"
                     className="px-5 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-medium cursor-pointer transition-colors"
@@ -1863,29 +1859,35 @@ Value: ${bimiValue}`}
                         placeholder={userQuotaUnit === "gb" ? "Quota (GB)" : "Quota (MB)"}
                         className="w-full px-3.5 py-2 text-sm focus:outline-none"
                       />
-                      <select
-                        aria-label="Quota unit"
-                        value={userQuotaUnit}
-                        onChange={(e) => {
-                          const nextUnit = e.target.value as "gb" | "mb";
-                          if (nextUnit === userQuotaUnit) return;
-                          setUserQuotaUnit(nextUnit);
-                          if (nextUnit === "gb") {
-                            const gbVal = Math.max(
-                              0.5,
-                              Math.round((userQuotaMb / 1024) * 10) / 10
-                            );
-                            setUserQuotaInput(String(gbVal));
-                            setUserQuotaMb(Math.round(gbVal * 1024));
-                          } else {
-                            setUserQuotaInput(String(userQuotaMb));
-                          }
-                        }}
-                        className="h-full px-2.5 py-2 text-xs font-semibold bg-[#f8f8f6] border-l border-[#e5e7e2] text-[#181c1a] focus:outline-none cursor-pointer"
-                      >
-                        <option value="gb">GB</option>
-                        <option value="mb">MB</option>
-                      </select>
+                      <div className="flex items-center gap-0.5 p-1 mr-1 rounded-lg bg-[#f2f3ef] shrink-0">
+                        {(["gb", "mb"] as const).map((unit) => (
+                          <button
+                            key={unit}
+                            type="button"
+                            onClick={() => {
+                              if (unit === userQuotaUnit) return;
+                              setUserQuotaUnit(unit);
+                              if (unit === "gb") {
+                                const gbVal = Math.max(
+                                  0.5,
+                                  Math.round((userQuotaMb / 1024) * 10) / 10
+                                );
+                                setUserQuotaInput(String(gbVal));
+                                setUserQuotaMb(Math.round(gbVal * 1024));
+                              } else {
+                                setUserQuotaInput(String(userQuotaMb));
+                              }
+                            }}
+                            className={`px-2 py-1 rounded-md text-[11px] font-semibold uppercase cursor-pointer transition-colors ${
+                              userQuotaUnit === unit
+                                ? "bg-white text-[#2a7de1] shadow-2xs"
+                                : "text-[#5a655e] hover:text-[#181c1a]"
+                            }`}
+                          >
+                            {unit}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <CustomSelect<"user" | "owner" | "admin">
                       value={userRole}

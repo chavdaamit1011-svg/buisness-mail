@@ -75,27 +75,40 @@ export async function POST(req: NextRequest) {
     ) {
       const tokens = readAccountTokensCookie(req);
       const tok = tokens[requestedFromEmail];
-      if (tok) {
-        try {
-          const decoded = verifyAuthToken(tok);
-          targetSession = {
-            email: decoded.email,
-            password: decoded.encryptedPass
-              ? decryptMailSecret(decoded.encryptedPass)
-              : "",
-            role: decoded.role,
-            provider: decoded.provider || "stalwart",
-            refreshToken: decoded.encryptedRefreshToken
-              ? decryptMailSecret(decoded.encryptedRefreshToken)
-              : undefined,
-            accessToken: decoded.encryptedAccessToken
-              ? decryptMailSecret(decoded.encryptedAccessToken)
-              : undefined,
-            accessTokenExpiresAt: decoded.accessTokenExpiresAt,
-          };
-        } catch {
-          // Fallback to primary session if linked token decode fails
-        }
+      if (!tok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `Account ${requestedFromEmail} is not signed in. Please sign in again.`,
+          },
+          { status: 403 }
+        );
+      }
+      try {
+        const decoded = verifyAuthToken(tok);
+        targetSession = {
+          email: decoded.email,
+          password: decoded.encryptedPass
+            ? decryptMailSecret(decoded.encryptedPass)
+            : "",
+          role: decoded.role,
+          provider: decoded.provider || "stalwart",
+          refreshToken: decoded.encryptedRefreshToken
+            ? decryptMailSecret(decoded.encryptedRefreshToken)
+            : undefined,
+          accessToken: decoded.encryptedAccessToken
+            ? decryptMailSecret(decoded.encryptedAccessToken)
+            : undefined,
+          accessTokenExpiresAt: decoded.accessTokenExpiresAt,
+        };
+      } catch {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `Session for ${requestedFromEmail} expired. Please sign in again.`,
+          },
+          { status: 401 }
+        );
       }
     }
 

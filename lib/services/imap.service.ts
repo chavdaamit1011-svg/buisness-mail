@@ -57,10 +57,21 @@ function sanitizeEmailHtml(rawHtml: string): string {
 }
 
 function createImapClient(creds: ImapCredentials) {
+  const host = creds.host || process.env.IMAP_HOST || "mail.kalpitevolution.in";
+  const isInternalHost =
+    host === "stalwart" || host === "127.0.0.1" || host === "localhost";
   return new ImapFlow({
-    host: creds.host || process.env.IMAP_HOST || "mail.kalpitevolution.in",
+    host,
     port: Number(creds.port || process.env.IMAP_PORT || 993),
     secure: creds.secure ?? process.env.IMAP_SECURE !== "false",
+    ...(isInternalHost
+      ? {
+          tls: {
+            rejectUnauthorized: false,
+            servername: "mail.kalpitevolution.in",
+          },
+        }
+      : {}),
     auth: creds.accessToken
       ? {
           user: creds.user,

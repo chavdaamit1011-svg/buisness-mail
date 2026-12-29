@@ -132,10 +132,20 @@ export async function sendMailViaSmtp(input: SendMailInput) {
     attachments: formattedAttachments,
   };
 
+  const isInternalHost =
+    host === "stalwart" || host === "127.0.0.1" || host === "localhost";
   const transporter = nodemailer.createTransport({
     host,
     port,
     secure,
+    ...(isInternalHost
+      ? {
+          tls: {
+            rejectUnauthorized: false,
+            servername: "mail.kalpitevolution.in",
+          },
+        }
+      : {}),
     ...(user && accessToken
       ? { auth: { type: "OAuth2", user, accessToken } }
       : user && pass

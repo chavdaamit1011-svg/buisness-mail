@@ -40,6 +40,7 @@ import {
   Pencil,
   FileCode,
   Copy,
+  ChevronDown,
 } from "lucide-react";
 import { BusinessLabel, EmailAttachment, EmailMessage } from "../types/mail";
 import { OutgoingAttachment } from "./ComposeModal";
@@ -414,6 +415,7 @@ export default function EmailDetail({
     }));
   };
   const [previewAtt, setPreviewAtt] = useState<EmailAttachment | null>(null);
+  const [detailsOpenForId, setDetailsOpenForId] = useState<string | null>(null);
   const [originalModal, setOriginalModal] = useState<{
     loading: boolean;
     error?: string;
@@ -986,12 +988,107 @@ export default function EmailDetail({
                           </button>
                         )}
                       </div>
-                      <p className="text-xs text-[#5a655e] mt-0.5">
-                        to {msg.recipientEmail}
-                        {msg.cc && msg.cc.length > 0 && (
-                          <span> • cc {msg.cc.join(", ")}</span>
+                      <div
+                        className="relative mt-0.5 inline-block"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDetailsOpenForId((prev) =>
+                              prev === msg.id ? null : msg.id
+                            )
+                          }
+                          className="inline-flex items-center gap-1 text-xs text-[#5a655e] hover:text-[#181c1a] rounded px-1 -ml-1 py-0.5 hover:bg-[#f2f3ef] cursor-pointer transition-colors"
+                          title="Show details"
+                        >
+                          <span>
+                            to {msg.recipientName || msg.recipientEmail}
+                            {msg.cc && msg.cc.length > 0
+                              ? ` • cc ${msg.cc.join(", ")}`
+                              : ""}
+                          </span>
+                          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                        </button>
+
+                        {detailsOpenForId === msg.id && (
+                          <div className="absolute left-0 top-full mt-1 z-40 w-[min(28rem,calc(100vw-3rem))] rounded-xl bg-white border border-[#e5e7e2] shadow-xl p-3.5 text-xs text-[#181c1a]">
+                            <table className="w-full">
+                              <tbody className="align-top">
+                                <tr>
+                                  <td className="w-20 pr-3 py-1 text-right text-[#5a655e] whitespace-nowrap">
+                                    from:
+                                  </td>
+                                  <td className="py-1 break-all">
+                                    <span className="font-semibold">
+                                      {msg.senderName}
+                                    </span>{" "}
+                                    {msg.senderEmail && (
+                                      <span className="text-[#5a655e]">
+                                        &lt;{msg.senderEmail}&gt;
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <td className="pr-3 py-1 text-right text-[#5a655e] whitespace-nowrap">
+                                    to:
+                                  </td>
+                                  <td className="py-1 break-all">
+                                    {msg.recipientEmail}
+                                  </td>
+                                </tr>
+                                {msg.cc && msg.cc.length > 0 && (
+                                  <tr>
+                                    <td className="pr-3 py-1 text-right text-[#5a655e] whitespace-nowrap">
+                                      cc:
+                                    </td>
+                                    <td className="py-1 break-all">
+                                      {msg.cc.join(", ")}
+                                    </td>
+                                  </tr>
+                                )}
+                                <tr>
+                                  <td className="pr-3 py-1 text-right text-[#5a655e] whitespace-nowrap">
+                                    date:
+                                  </td>
+                                  <td className="py-1">{msg.timestamp}</td>
+                                </tr>
+                                <tr>
+                                  <td className="pr-3 py-1 text-right text-[#5a655e] whitespace-nowrap">
+                                    subject:
+                                  </td>
+                                  <td className="py-1 break-words">
+                                    {msg.subject}
+                                  </td>
+                                </tr>
+                                {msg.senderEmail?.includes("@") && (
+                                  <tr>
+                                    <td className="pr-3 py-1 text-right text-[#5a655e] whitespace-nowrap">
+                                      mailed-by:
+                                    </td>
+                                    <td className="py-1 break-all">
+                                      {msg.senderEmail.split("@")[1]}
+                                    </td>
+                                  </tr>
+                                )}
+                                {sec && (
+                                  <tr>
+                                    <td className="pr-3 py-1 text-right text-[#5a655e] whitespace-nowrap">
+                                      security:
+                                    </td>
+                                    <td className="py-1 text-[#046638] font-medium">
+                                      SPF: {sec.spf} · DKIM: {sec.dkim} · DMARC:{" "}
+                                      {sec.dmarc}
+                                      {sec.tls ? " · Standard encryption (TLS)" : ""}
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
                         )}
-                      </p>
+                      </div>
                     </div>
                   </div>
 

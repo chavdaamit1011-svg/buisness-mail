@@ -27,6 +27,7 @@ import {
   Check,
   Upload,
   X,
+  Crown,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import CustomSelect from "./ui/CustomSelect";
@@ -1944,7 +1945,16 @@ Value: ${bimiValue}`}
                             >
                               {u.is_active ? "Active" : "Disabled"}
                             </button>
-                            <span className="px-2.5 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] font-semibold uppercase text-[10px]">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold uppercase text-[10px] ${
+                                u.role === "owner"
+                                  ? "bg-amber-500/15 text-amber-700 border border-amber-500/30"
+                                  : "bg-[#2a7de1]/10 text-[#2a7de1]"
+                              }`}
+                            >
+                              {u.role === "owner" && (
+                                <Crown className="w-3 h-3 text-amber-600" />
+                              )}
                               {u.role}
                             </span>
                             <button

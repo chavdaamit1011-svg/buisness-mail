@@ -18,6 +18,7 @@ import {
   LayoutDashboard,
   Users,
   KeyRound,
+  Crown,
 } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
 import CustomSelect from "./ui/CustomSelect";
@@ -517,30 +518,43 @@ export default function OwnerWorkspace() {
                   </div>
 
                   <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5">
-                    <p className="text-xs text-[#5a655e]">Total Storage Allocated</p>
-                    <p className="text-2xl font-semibold text-[#046638] mt-1">
-                      {(
-                        domains.reduce((s, d) => s + (d.allocated_quota_mb || 0), 0) /
-                        1024
-                      ).toFixed(1)}{" "}
-                      <span className="text-xs font-medium text-[#5a655e]">
-                        /{" "}
-                        {(
-                          domains.reduce(
-                            (s, d) => s + (d.storage_limit_mb || 10240),
-                            0
-                          ) / 1024
-                        ).toFixed(0)}{" "}
-                        GB
-                      </span>
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => router.push("/owner/dns")}
-                      className="text-[11px] text-[#046638] font-medium mt-1 hover:underline cursor-pointer"
-                    >
-                      Manage storage →
-                    </button>
+                    <p className="text-xs text-[#5a655e]">Domain Storage Usage</p>
+                    {(() => {
+                      const usedMb = domains.reduce(
+                        (s, d) => s + (d.allocated_quota_mb || 0),
+                        0
+                      );
+                      const limitMb = domains.reduce(
+                        (s, d) => s + (d.storage_limit_mb || 10240),
+                        0
+                      );
+                      const remainingGb = Math.max(0, (limitMb - usedMb) / 1024);
+                      const pct =
+                        limitMb > 0
+                          ? Math.min(100, Math.round((usedMb / limitMb) * 100))
+                          : 0;
+                      return (
+                        <>
+                          <p className="text-2xl font-semibold text-[#046638] mt-1">
+                            {(usedMb / 1024).toFixed(1)}{" "}
+                            <span className="text-xs font-medium text-[#5a655e]">
+                              / {(limitMb / 1024).toFixed(0)} GB
+                            </span>
+                          </p>
+                          <div className="w-full h-1.5 rounded-full bg-[#e5e7e2] overflow-hidden mt-2">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                pct >= 90 ? "bg-rose-500" : "bg-[#046638]"
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <p className="text-[11px] text-[#5a655e] mt-1">
+                            {pct}% used · {remainingGb.toFixed(1)} GB left
+                          </p>
+                        </>
+                      );
+                    })()}
                   </div>
 
                   <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5">
@@ -1173,12 +1187,17 @@ export default function OwnerWorkspace() {
                                 {u.email}
                               </span>
                               <span
-                                className={`text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase ${
+                                className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase ${
                                   u.role === "owner"
+                                    ? "bg-amber-500/15 text-amber-700 border border-amber-500/30"
+                                    : u.role === "admin"
                                     ? "bg-[#4a007e]/10 text-[#4a007e]"
                                     : "bg-[#046638]/10 text-[#046638]"
                                 }`}
                               >
+                                {u.role === "owner" && (
+                                  <Crown className="w-3 h-3 text-amber-600" />
+                                )}
                                 {u.role}
                               </span>
                             </div>

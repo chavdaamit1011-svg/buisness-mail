@@ -202,6 +202,13 @@ export default function AdminWorkspace({
   } | null>(null);
   const [copiedDnsDomain, setCopiedDnsDomain] = useState<string | null>(null);
   const [brandingDomain, setBrandingDomain] = useState<string | null>(null);
+  const [editingDomainLimits, setEditingDomainLimits] = useState<{
+    id: number;
+    name: string;
+    maxUsers: number;
+    storageGb: number;
+  } | null>(null);
+  const [savingDomainLimits, setSavingDomainLimits] = useState(false);
   const [logoUrlInput, setLogoUrlInput] = useState("");
   const [bimiVmcInput, setBimiVmcInput] = useState("");
   const [savingBranding, setSavingBranding] = useState(false);
@@ -219,6 +226,8 @@ export default function AdminWorkspace({
   const [showUserPassword, setShowUserPassword] = useState(false);
   const [userDisplayName, setUserDisplayName] = useState("");
   const [userQuotaMb, setUserQuotaMb] = useState(5120);
+  const [userQuotaUnit, setUserQuotaUnit] = useState<"gb" | "mb">("gb");
+  const [userQuotaInput, setUserQuotaInput] = useState("5");
   const [userRole, setUserRole] = useState<"user" | "owner" | "admin">("user");
   const [editingUser, setEditingUser] = useState<{
     id: number;
@@ -1129,6 +1138,29 @@ export default function AdminWorkspace({
                           <button
                             type="button"
                             onClick={() => {
+                              if (editingDomainLimits?.id === d.id) {
+                                setEditingDomainLimits(null);
+                              } else {
+                                setEditingDomainLimits({
+                                  id: d.id,
+                                  name: d.name,
+                                  maxUsers: d.max_users ?? 10,
+                                  storageGb: Math.max(
+                                    1,
+                                    Math.round(((d.storage_limit_mb ?? 10240) / 1024) * 10) / 10
+                                  ),
+                                });
+                              }
+                            }}
+                            className="px-3.5 py-1.5 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 bg-white text-xs font-medium text-[#181c1a] cursor-pointer"
+                          >
+                            {editingDomainLimits?.id === d.id
+                              ? "Hide Limits"
+                              : "Edit Limits"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
                               if (brandingDomain === d.name) {
                                 setBrandingDomain(null);
                               } else {
@@ -1215,6 +1247,113 @@ export default function AdminWorkspace({
                     ))
                   )}
                 </div>
+
+                {editingDomainLimits && (
+                  <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-[#181c1a]">
+                          Edit Limits for {editingDomainLimits.name}
+                        </p>
+                        <p className="text-[11px] text-[#5a655e]">
+                          Control how many mailboxes can be created and total domain storage (GB).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEditingDomainLimits(null)}
+                        className="text-[11px] text-[#5a655e] hover:text-[#181c1a] cursor-pointer"
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                      <label className="space-y-1 text-xs">
+                        <span className="font-medium text-[#181c1a]">Max Emails Allowed</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={10000}
+                          value={editingDomainLimits.maxUsers}
+                          onChange={(e) =>
+                            setEditingDomainLimits((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    maxUsers: Math.max(1, Number(e.target.value || 1)),
+                                  }
+                                : prev
+                            )
+                          }
+                          className="w-full px-3 py-2 rounded-xl border border-[#e5e7e2] bg-white text-xs focus:border-[#2a7de1] focus:outline-none"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs">
+                        <span className="font-medium text-[#181c1a]">Domain Storage (GB)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          step="1"
+                          value={editingDomainLimits.storageGb}
+                          onChange={(e) =>
+                            setEditingDomainLimits((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    storageGb: Math.max(1, Number(e.target.value || 1)),
+                                  }
+                                : prev
+                            )
+                          }
+                          className="w-full px-3 py-2 rounded-xl border border-[#e5e7e2] bg-white text-xs focus:border-[#2a7de1] focus:outline-none"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={savingDomainLimits}
+                        onClick={async () => {
+                          if (!editingDomainLimits) return;
+                          setSavingDomainLimits(true);
+                          setErrorMsg(null);
+                          setStatusMsg(null);
+                          try {
+                            const res = await fetch("/api/domains", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                domainId: editingDomainLimits.id,
+                                maxUsers: editingDomainLimits.maxUsers,
+                                storageLimitMb: Math.round(
+                                  editingDomainLimits.storageGb * 1024
+                                ),
+                              }),
+                            });
+                            const data = await res.json().catch(() => null);
+                            if (!res.ok || !data?.ok) {
+                              throw new Error(data?.error || "Failed to update domain limits");
+                            }
+                            setStatusMsg(
+                              `Updated '${editingDomainLimits.name}' limits (${editingDomainLimits.maxUsers} emails, ${editingDomainLimits.storageGb} GB).`
+                            );
+                            setEditingDomainLimits(null);
+                            await loadAll();
+                          } catch (err) {
+                            setErrorMsg(
+                              err instanceof Error
+                                ? err.message
+                                : "Failed to update domain limits"
+                            );
+                          } finally {
+                            setSavingDomainLimits(false);
+                          }
+                        }}
+                        className="px-4 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-medium cursor-pointer"
+                      >
+                        {savingDomainLimits ? "Saving..." : "Save Limits"}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {brandingDomain && (() => {
                   const targetDomain = domains.find((item) => item.name === brandingDomain);
@@ -1703,15 +1842,51 @@ Value: ${bimiValue}`}
                       placeholder="Display Name"
                       className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
                     />
-                    <input
-                      type="number"
-                      value={userQuotaMb}
-                      onChange={(e) =>
-                        setUserQuotaMb(Number(e.target.value) || 5120)
-                      }
-                      placeholder="Quota (MB)"
-                      className="px-3.5 py-2 text-sm rounded-xl border border-[#e5e7e2] focus:border-[#2a7de1] focus:outline-none"
-                    />
+                    <div className="flex items-center rounded-xl border border-[#e5e7e2] focus-within:border-[#2a7de1] bg-white overflow-hidden">
+                      <input
+                        type="number"
+                        min={1}
+                        step={userQuotaUnit === "gb" ? "0.5" : "50"}
+                        value={userQuotaInput}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setUserQuotaInput(raw);
+                          const num = Number(raw);
+                          if (Number.isFinite(num) && num > 0) {
+                            setUserQuotaMb(
+                              userQuotaUnit === "gb"
+                                ? Math.round(num * 1024)
+                                : Math.round(num)
+                            );
+                          }
+                        }}
+                        placeholder={userQuotaUnit === "gb" ? "Quota (GB)" : "Quota (MB)"}
+                        className="w-full px-3.5 py-2 text-sm focus:outline-none"
+                      />
+                      <select
+                        aria-label="Quota unit"
+                        value={userQuotaUnit}
+                        onChange={(e) => {
+                          const nextUnit = e.target.value as "gb" | "mb";
+                          if (nextUnit === userQuotaUnit) return;
+                          setUserQuotaUnit(nextUnit);
+                          if (nextUnit === "gb") {
+                            const gbVal = Math.max(
+                              0.5,
+                              Math.round((userQuotaMb / 1024) * 10) / 10
+                            );
+                            setUserQuotaInput(String(gbVal));
+                            setUserQuotaMb(Math.round(gbVal * 1024));
+                          } else {
+                            setUserQuotaInput(String(userQuotaMb));
+                          }
+                        }}
+                        className="h-full px-2.5 py-2 text-xs font-semibold bg-[#f8f8f6] border-l border-[#e5e7e2] text-[#181c1a] focus:outline-none cursor-pointer"
+                      >
+                        <option value="gb">GB</option>
+                        <option value="mb">MB</option>
+                      </select>
+                    </div>
                     <CustomSelect<"user" | "owner" | "admin">
                       value={userRole}
                       onChange={(val) => setUserRole(val)}

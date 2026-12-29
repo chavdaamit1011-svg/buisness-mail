@@ -56,7 +56,19 @@ export default function LoginPage() {
         } catch {
           // Ignore malformed localStorage
         }
-        const errCode = new URLSearchParams(window.location.search).get("error");
+        const sp = new URLSearchParams(window.location.search);
+        const providerParam = sp.get("provider");
+        if (
+          providerParam === "stalwart" ||
+          providerParam === "gmail-app" ||
+          providerParam === "yahoo-app" ||
+          providerParam === "zoho-app" ||
+          providerParam === "outlook-app" ||
+          providerParam === "custom-imap"
+        ) {
+          setProviderHint(providerParam);
+        }
+        const errCode = sp.get("error");
         if (errCode) {
           const messages: Record<string, string> = {
             google_not_configured:

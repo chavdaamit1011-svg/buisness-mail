@@ -994,6 +994,69 @@ export default function AccountWorkspace() {
                     </p>
                   </button>
                 </div>
+
+                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-5 sm:p-6 space-y-3">
+                  <div>
+                    <p className="text-sm font-semibold text-[#181c1a]">
+                      Add Another Email Account
+                    </p>
+                    <p className="text-xs text-[#5a655e] mt-0.5">
+                      Connect Gmail, Zoho, Outlook, or any custom IMAP mailbox to your OneBox switcher &amp; All Inboxes.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {[
+                      {
+                        label: "Gmail",
+                        sub: "Google / App Pass",
+                        href: "/login?add=1&provider=gmail-app",
+                        badge: "G",
+                        color: "bg-rose-500/10 text-rose-600 border-rose-200",
+                      },
+                      {
+                        label: "Zoho Mail",
+                        sub: "IMAP + SMTP",
+                        href: "/login?add=1&provider=zoho-app",
+                        badge: "Z",
+                        color: "bg-amber-500/10 text-amber-700 border-amber-200",
+                      },
+                      {
+                        label: "Outlook",
+                        sub: "Microsoft / 365",
+                        href: "/login?add=1&provider=outlook-app",
+                        badge: "O",
+                        color: "bg-[#2a7de1]/10 text-[#2a7de1] border-[#2a7de1]/25",
+                      },
+                      {
+                        label: "Custom IMAP",
+                        sub: "Yahoo / Other",
+                        href: "/login?add=1&provider=custom-imap",
+                        badge: "@",
+                        color: "bg-[#046638]/10 text-[#046638] border-[#046638]/25",
+                      },
+                    ].map((item) => (
+                      <Link
+                        key={item.label}
+                        href={item.href}
+                        className="flex items-center gap-2.5 p-3 rounded-2xl border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-white hover:border-[#2a7de1]/40 transition-colors"
+                      >
+                        <span
+                          className={`w-8 h-8 rounded-xl border text-xs font-bold flex items-center justify-center shrink-0 ${item.color}`}
+                        >
+                          {item.badge}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-xs font-semibold text-[#181c1a] truncate">
+                            {item.label}
+                          </span>
+                          <span className="block text-[10px] text-[#5a655e] truncate">
+                            {item.sub}
+                          </span>
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
               </motion.div>
             )}
 

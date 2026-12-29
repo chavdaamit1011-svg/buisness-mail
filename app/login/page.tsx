@@ -58,6 +58,35 @@ export default function LoginPage() {
     return () => clearTimeout(id);
   }, []);
 
+  useEffect(() => {
+    const onPopState = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const urlStep = sp.get("step");
+      if (urlStep === "password" && email.trim()) {
+        setStep("password");
+      } else {
+        setError("");
+        setPassword("");
+        setStep("email");
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [email]);
+
+  const goBackToEmailStep = () => {
+    setError("");
+    setPassword("");
+    if (
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("step") === "password"
+    ) {
+      window.history.back();
+    } else {
+      setStep("email");
+    }
+  };
+
   const normalizedEmail = email.trim().toLowerCase();
   const detectedProvider: Exclude<ProviderHint, "auto"> = (() => {
     if (normalizedEmail.endsWith("@gmail.com") || normalizedEmail.endsWith("@googlemail.com")) {
@@ -102,6 +131,17 @@ export default function LoginPage() {
     }
     setError("");
     setStep("password");
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("step") !== "password") {
+        sp.set("step", "password");
+        window.history.pushState(
+          { step: "password" },
+          "",
+          `${window.location.pathname}?${sp.toString()}`
+        );
+      }
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -195,15 +235,11 @@ export default function LoginPage() {
                     <h1 className="text-3xl font-semibold text-[#181c1a] tracking-tight">
                       Welcome
                     </h1>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setError("");
-                        setPassword("");
-                        setStep("email");
-                      }}
-                      className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer transition-colors"
-                    >
+                      <button
+                        type="button"
+                        onClick={goBackToEmailStep}
+                        className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer transition-colors"
+                      >
                       <span className="w-5 h-5 rounded-full bg-[#2a7de1] text-white flex items-center justify-center">
                         <User className="w-3 h-3" />
                       </span>
@@ -526,11 +562,7 @@ export default function LoginPage() {
                     <div className="flex items-center justify-between pt-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setError("");
-                          setPassword("");
-                          setStep("email");
-                        }}
+                        onClick={goBackToEmailStep}
                         className="text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
                       >
                         Use another email

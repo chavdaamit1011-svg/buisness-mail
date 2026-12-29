@@ -170,6 +170,17 @@ export default function WhatsAppWorkspace() {
   const stateRequestRef = useRef<AbortController | null>(null);
   const stateRequestIdRef = useRef(0);
 
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const chatParam = new URLSearchParams(window.location.search).get("chat");
+      setActiveJid(chatParam || null);
+      setReplyingTo(null);
+    };
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
+  }, []);
+
   const fetchState = useCallback(async (targetJid?: string | null, requestedProfile = profileId) => {
     const requestId = ++stateRequestIdRef.current;
     stateRequestRef.current?.abort();
@@ -928,6 +939,17 @@ export default function WhatsAppWorkspace() {
                       onClick={() => {
                         setActiveJid(chat.jid);
                         setReplyingTo(null);
+                        if (typeof window !== "undefined") {
+                          const sp = new URLSearchParams(window.location.search);
+                          if (sp.get("chat") !== chat.jid) {
+                            sp.set("chat", chat.jid);
+                            window.history.pushState(
+                              { waChat: chat.jid },
+                              "",
+                              `${window.location.pathname}?${sp.toString()}`
+                            );
+                          }
+                        }
                         void fetchState(chat.jid);
                       }}
                       className={`group w-full px-3.5 py-3 flex items-center gap-3 text-left transition-colors cursor-pointer ${
@@ -1068,7 +1090,16 @@ export default function WhatsAppWorkspace() {
                 <div className="px-3 sm:px-5 py-3 border-b border-[#f2f3ef] flex items-center gap-2.5 sm:gap-3">
                   <button
                     type="button"
-                    onClick={() => setActiveJid(null)}
+                    onClick={() => {
+                      if (
+                        typeof window !== "undefined" &&
+                        new URLSearchParams(window.location.search).has("chat")
+                      ) {
+                        window.history.back();
+                      } else {
+                        setActiveJid(null);
+                      }
+                    }}
                     aria-label="Back to chats"
                     className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
                   >

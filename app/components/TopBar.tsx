@@ -390,6 +390,8 @@ export default function TopBar({
             <motion.div {...hoverScaleProps}>
               <Link
                 href="/admin"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#4a007e]/40 hover:text-[#4a007e] transition-colors"
               >
                 <Shield className="w-3.5 h-3.5 text-[#4a007e]" />
@@ -403,6 +405,8 @@ export default function TopBar({
             <motion.div {...hoverScaleProps}>
               <Link
                 href="/owner"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:border-[#2a7de1]/40 hover:text-[#2a7de1] transition-colors"
               >
                 <Shield className="w-3.5 h-3.5 text-[#2a7de1]" />

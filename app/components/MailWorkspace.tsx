@@ -1045,7 +1045,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
       connected: false,
     }));
     showToast("Signed out of OneBox");
-    router.replace("/login");
+    window.location.replace("/login");
   };
 
   const handleRemoveAccount = async (targetEmail: string) => {

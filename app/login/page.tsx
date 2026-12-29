@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, ChevronDown, User } from "lucide-react";
 import BrandLogo from "../components/ui/BrandLogo";
@@ -10,7 +9,6 @@ import OneBoxLoader from "../components/ui/OneBoxLoader";
 import { hoverScaleProps, pageVariants } from "../../lib/motion";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [mounted, setMounted] = useState(false);
   type ProviderHint =
     | "auto"
@@ -178,8 +176,7 @@ export default function LoginPage() {
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "Login failed");
       }
-      router.push("/inbox");
-      router.refresh();
+      window.location.replace("/inbox");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {

@@ -668,7 +668,7 @@ export default function TopBar({
                     ))}
 
                     <Link
-                      href="/login"
+                      href="/login?add=1"
                       onClick={() => setAccountMenuOpen(false)}
                       className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] transition-colors"
                     >

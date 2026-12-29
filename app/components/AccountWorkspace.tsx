@@ -337,7 +337,7 @@ export default function AccountWorkspace() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ all: true }),
       }).catch(() => null);
-      router.push("/login");
+      window.location.replace("/login");
     } finally {
       setAccountActionEmail(null);
     }

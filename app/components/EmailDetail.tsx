@@ -39,7 +39,6 @@ import {
   Sparkles,
   Pencil,
   FileCode,
-  Copy,
   ChevronDown,
 } from "lucide-react";
 import { BusinessLabel, EmailAttachment, EmailMessage } from "../types/mail";
@@ -434,72 +433,23 @@ export default function EmailDetail({
       document.removeEventListener("keydown", handleKey);
     };
   }, [detailsOpenForId]);
-  const [originalModal, setOriginalModal] = useState<{
-    loading: boolean;
-    error?: string;
-    msg: EmailMessage;
-    rawUrl: string;
-    raw: string;
-    headers: Record<string, string>;
-    copied?: boolean;
-  } | null>(null);
 
-  const openShowOriginal = async (targetMsg: EmailMessage) => {
+  const openShowOriginal = (targetMsg: EmailMessage) => {
     const uidMatch = targetMsg.id.startsWith("imap-")
       ? targetMsg.id.match(/-(\d+)$/)
       : null;
     const uid = uidMatch?.[1];
-    if (!uid) {
-      setOriginalModal({
-        loading: false,
-        error: "Raw message view is available for synced IMAP emails.",
-        msg: targetMsg,
-        rawUrl: "",
-        raw: "",
-        headers: {},
-      });
-      return;
-    }
-    const folderParam = encodeURIComponent(
-      targetMsg.sourceFolder || targetMsg.folder || "INBOX"
-    );
-    const accountParam = targetMsg.accountEmail
-      ? `&account=${encodeURIComponent(targetMsg.accountEmail)}`
-      : "";
-    const rawUrl = `/api/mail/raw?folder=${folderParam}&uid=${encodeURIComponent(
-      uid
-    )}${accountParam}`;
-    setOriginalModal({
-      loading: true,
-      msg: targetMsg,
-      rawUrl,
-      raw: "",
-      headers: {},
+    if (!uid) return;
+    const params = new URLSearchParams({
+      folder: targetMsg.sourceFolder || targetMsg.folder || "INBOX",
+      uid,
     });
-    try {
-      const res = await fetch(rawUrl, { cache: "no-store" });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || "Failed to load original message.");
-      }
-      setOriginalModal({
-        loading: false,
-        msg: targetMsg,
-        rawUrl,
-        raw: String(data.raw || ""),
-        headers: (data.headers || {}) as Record<string, string>,
-      });
-    } catch (err) {
-      setOriginalModal({
-        loading: false,
-        error:
-          err instanceof Error ? err.message : "Failed to load original message.",
-        msg: targetMsg,
-        rawUrl,
-        raw: "",
-        headers: {},
-      });
-    }
+    if (targetMsg.accountEmail) params.set("account", targetMsg.accountEmail);
+    window.open(
+      `/mail/original?${params.toString()}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
   };
   const [reactionsByMsg, setReactionsByMsg] = useState<Record<string, Record<string, number>>>({});
 
@@ -1341,7 +1291,7 @@ export default function EmailDetail({
                                   type="button"
                                   onClick={() => {
                                     setMoreMenuForId(null);
-                                    void openShowOriginal(msg);
+                                    openShowOriginal(msg);
                                   }}
                                   className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#f2f3ef] text-left cursor-pointer"
                                 >
@@ -2107,175 +2057,6 @@ export default function EmailDetail({
                   alt={previewAtt.name}
                   className="max-w-full max-h-[70vh] rounded-xl object-contain shadow-sm"
                 />
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {originalModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setOriginalModal(null)}
-        >
-          <div
-            className="w-full max-w-4xl max-h-[88vh] rounded-3xl bg-white border border-[#e5e7e2] shadow-2xl overflow-hidden flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-3.5 border-b border-[#e5e7e2] flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-[#181c1a]">
-                  Original Message
-                </h3>
-                <p className="text-[11px] text-[#5a655e]">
-                  SPF, DKIM, DMARC &amp; raw RFC822 headers
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {originalModal.rawUrl && (
-                  <a
-                    href={`${originalModal.rawUrl}&download=1`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f2f3ef] hover:bg-[#e5e7e2] text-xs font-medium text-[#181c1a]"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download Original</span>
-                  </a>
-                )}
-                {originalModal.raw && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(originalModal.raw);
-                      setOriginalModal((prev) =>
-                        prev ? { ...prev, copied: true } : prev
-                      );
-                      setTimeout(() => {
-                        setOriginalModal((prev) =>
-                          prev ? { ...prev, copied: false } : prev
-                        );
-                      }, 1800);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-xs font-medium text-white cursor-pointer"
-                  >
-                    {originalModal.copied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy to clipboard</span>
-                      </>
-                    )}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setOriginalModal(null)}
-                  className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="p-5 overflow-auto space-y-4">
-              {originalModal.loading ? (
-                <div className="py-12 text-center text-xs text-[#5a655e]">
-                  Loading raw email headers...
-                </div>
-              ) : originalModal.error ? (
-                <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
-                  {originalModal.error}
-                </div>
-              ) : (
-                <>
-                  <div className="rounded-2xl border border-[#e5e7e2] overflow-hidden text-xs">
-                    <table className="w-full">
-                      <tbody className="divide-y divide-[#e5e7e2]">
-                        <tr>
-                          <td className="w-32 px-3.5 py-2 font-semibold bg-[#f8f8f6] text-[#5a655e]">
-                            Message ID
-                          </td>
-                          <td className="px-3.5 py-2 font-mono text-[11px] text-[#046638] break-all">
-                            {originalModal.headers["message-id"] ||
-                              originalModal.msg.id ||
-                              "—"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="px-3.5 py-2 font-semibold bg-[#f8f8f6] text-[#5a655e]">
-                            Created at
-                          </td>
-                          <td className="px-3.5 py-2 text-[#181c1a]">
-                            {originalModal.headers["date"] ||
-                              originalModal.msg.timestamp}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="px-3.5 py-2 font-semibold bg-[#f8f8f6] text-[#5a655e]">
-                            From
-                          </td>
-                          <td className="px-3.5 py-2 text-[#181c1a] break-all">
-                            {originalModal.headers["from"] ||
-                              originalModal.msg.senderEmail}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="px-3.5 py-2 font-semibold bg-[#f8f8f6] text-[#5a655e]">
-                            To
-                          </td>
-                          <td className="px-3.5 py-2 text-[#181c1a] break-all">
-                            {originalModal.headers["to"] ||
-                              originalModal.msg.recipientEmail}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="px-3.5 py-2 font-semibold bg-[#f8f8f6] text-[#5a655e]">
-                            Subject
-                          </td>
-                          <td className="px-3.5 py-2 text-[#181c1a]">
-                            {originalModal.headers["subject"] ||
-                              originalModal.msg.subject}
-                          </td>
-                        </tr>
-                        {originalModal.msg.securityStatus && (
-                          <>
-                            <tr>
-                              <td className="px-3.5 py-2 font-semibold bg-[#f8f8f6] text-[#5a655e]">
-                                SPF
-                              </td>
-                              <td className="px-3.5 py-2 font-semibold text-[#181c1a]">
-                                {originalModal.msg.securityStatus.spf}
-                              </td>
-                            </tr>
-                            <tr>
-                              <td className="px-3.5 py-2 font-semibold bg-[#f8f8f6] text-[#5a655e]">
-                                DKIM
-                              </td>
-                              <td className="px-3.5 py-2 font-semibold text-[#181c1a]">
-                                {originalModal.msg.securityStatus.dkim}
-                              </td>
-                            </tr>
-                            <tr>
-                              <td className="px-3.5 py-2 font-semibold bg-[#f8f8f6] text-[#5a655e]">
-                                DMARC
-                              </td>
-                              <td className="px-3.5 py-2 font-semibold text-[#181c1a]">
-                                {originalModal.msg.securityStatus.dmarc}
-                              </td>
-                            </tr>
-                          </>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <pre className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] text-[11px] font-mono text-[#181c1a] whitespace-pre-wrap break-all overflow-x-auto max-h-[42vh]">
-                    {originalModal.raw}
-                  </pre>
-                </>
               )}
             </div>
           </div>

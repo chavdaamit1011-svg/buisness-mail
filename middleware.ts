@@ -25,7 +25,7 @@ function isProtectedPath(pathname: string): boolean {
 }
 
 export function middleware(req: NextRequest) {
-  const { pathname, searchParams } = req.nextUrl;
+  const { pathname } = req.nextUrl;
   const hasSession = Boolean(req.cookies.get("smpt_token")?.value);
 
   if (isProtectedPath(pathname)) {
@@ -43,19 +43,11 @@ export function middleware(req: NextRequest) {
     return res;
   }
 
-  if (pathname === "/login" && hasSession && searchParams.get("add") !== "1") {
-    const inboxUrl = new URL("/inbox", req.url);
-    const res = NextResponse.redirect(inboxUrl);
-    res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
-    return res;
-  }
-
   return NextResponse.next();
 }
 
 export const config = {
   matcher: [
-    "/login",
     "/inbox/:path*",
     "/sent/:path*",
     "/drafts/:path*",

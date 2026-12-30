@@ -341,7 +341,7 @@ export default function ComposeModal({
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
 
-  const buildSignatureHtml = (sig: SignatureItem) => {
+  const buildSignatureHtml = React.useCallback((sig: SignatureItem) => {
     const textHtml = sig.content
       ? `<div>--<br/>${escapeHtml(sig.content).replace(/\n/g, "<br/>")}</div>`
       : `<div>--</div>`;
@@ -349,17 +349,20 @@ export default function ComposeModal({
       ? `<div style="margin-top:6px;"><img src="${sig.imageUrl}" alt="${escapeHtml(sig.name)}" style="max-height:72px;width:auto;display:block;" /></div>`
       : "";
     return `${textHtml}${imgHtml}`;
-  };
+  }, []);
 
   useEffect(() => {
     if (sigImgInitRef.current || !editorRef.current || !defaultSig?.imageUrl) return;
+    if (editorRef.current.innerText.trim().length > 0 && initialBody.trim().length === 0) {
+      return; // user already started typing before preferences loaded
+    }
     sigImgInitRef.current = true;
     const sigHtml = buildSignatureHtml(defaultSig);
     const bodyHtml = initialBody.trim()
       ? `${sigHtml}<br/><br/><div>${escapeHtml(initialBody).replace(/\n/g, "<br/>")}</div>`
       : `<br/><br/>${sigHtml}`;
     editorRef.current.innerHTML = bodyHtml;
-  }, [defaultSig, initialBody]);
+  }, [defaultSig, initialBody, buildSignatureHtml]);
 
   const insertTextIntoEditor = (textToInsert: string) => {
     if (!editorRef.current) return;

@@ -75,21 +75,37 @@ export async function POST(req: NextRequest) {
     const now = Date.now();
     const forwardedIds: string[] = [];
 
-    for (const item of candidates) {
-      const msgId = (item.id || "").trim();
-      const sender = (item.senderEmail || "").trim().toLowerCase();
-      if (!msgId || !sender) continue;
-      if (sender === forwardTo) continue;
-      if (item.dateMs && now - item.dateMs > 86400_000) continue;
-
-      const existing = await query<{ message_id: string }>(
-        `SELECT message_id
-         FROM auto_forwarded_messages
-         WHERE user_email = $1 AND message_id = $2 AND forward_to = $3
-         LIMIT 1`,
-        [userEmail, msgId, forwardTo]
+    const eligible = candidates
+      .map((item) => ({
+        ...item,
+        msgId: (item.id || "").trim(),
+        sender: (item.senderEmail || "").trim().toLowerCase(),
+      }))
+      .filter(
+        (item) =>
+          item.msgId &&
+          item.sender &&
+          item.sender !== forwardTo &&
+          (!item.dateMs || now - item.dateMs <= 86400_000)
       );
-      if (existing.rows.length > 0) continue;
+
+    const uniqueMsgIds = Array.from(new Set(eligible.map((e) => e.msgId)));
+    if (uniqueMsgIds.length === 0) {
+      return NextResponse.json({ ok: true, forwardedIds: [], keepCopy, forwardTo });
+    }
+
+    const existingRes = await query<{ message_id: string }>(
+      `SELECT message_id
+       FROM auto_forwarded_messages
+       WHERE user_email = $1 AND forward_to = $2 AND message_id = ANY($3)`,
+      [userEmail, forwardTo, uniqueMsgIds]
+    );
+    const alreadyForwarded = new Set(existingRes.rows.map((r) => r.message_id));
+
+    for (const item of eligible) {
+      const msgId = item.msgId;
+      if (alreadyForwarded.has(msgId)) continue;
+      alreadyForwarded.add(msgId);
 
       const origSubject = (item.subject || "(No subject)").trim();
       const fwdSubject = /^fwd:/i.test(origSubject)

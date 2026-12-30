@@ -971,7 +971,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
         }
       }
     },
-    [router]
+    [showToast]
   );
 
   useEffect(() => {

@@ -87,31 +87,44 @@ export async function POST(req: NextRequest) {
     await ensureVacationTable();
     const resolved = await resolveSessionMailCreds(session);
     const repliedTo: string[] = [];
+
+    const eligible = candidates
+      .map((item) => ({
+        ...item,
+        sender: (item.senderEmail || "").trim().toLowerCase(),
+      }))
+      .filter(
+        (item) =>
+          item.sender &&
+          item.sender.includes("@") &&
+          item.sender !== userEmail &&
+          !AUTOMATED_SENDER_RE.test(item.sender) &&
+          !item.sender.endsWith(".amazonses.com") &&
+          (!item.dateMs || now - item.dateMs <= 86400_000)
+      );
+
+    const uniqueSenders = Array.from(new Set(eligible.map((e) => e.sender)));
+    if (uniqueSenders.length === 0) {
+      return NextResponse.json({ ok: true, repliedTo: [] });
+    }
+
+    const recentRes = await query<{ sender_email: string }>(
+      `SELECT sender_email
+       FROM vacation_replies_sent
+       WHERE user_email = $1
+         AND sender_email = ANY($2)
+         AND replied_at > NOW() - INTERVAL '7 days'`,
+      [userEmail, uniqueSenders]
+    );
+    const recentlyReplied = new Set(
+      recentRes.rows.map((r) => r.sender_email.toLowerCase())
+    );
     const seenSenders = new Set<string>();
 
-    for (const item of candidates) {
-      const sender = (item.senderEmail || "").trim().toLowerCase();
-      if (!sender || !sender.includes("@")) continue;
-      if (sender === userEmail || seenSenders.has(sender)) continue;
-      if (AUTOMATED_SENDER_RE.test(sender) || sender.endsWith(".amazonses.com")) {
-        continue;
-      }
-      if (item.dateMs && now - item.dateMs > 86400_000) {
-        continue;
-      }
-
+    for (const item of eligible) {
+      const sender = item.sender;
+      if (seenSenders.has(sender) || recentlyReplied.has(sender)) continue;
       seenSenders.add(sender);
-
-      const recentRes = await query<{ replied_at: string }>(
-        `SELECT replied_at
-         FROM vacation_replies_sent
-         WHERE user_email = $1
-           AND sender_email = $2
-           AND replied_at > NOW() - INTERVAL '7 days'
-         LIMIT 1`,
-        [userEmail, sender]
-      );
-      if (recentRes.rows.length > 0) continue;
 
       const origSubject = (item.subject || "").trim();
       const finalSubject = origSubject

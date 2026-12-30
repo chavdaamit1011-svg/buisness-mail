@@ -6,6 +6,7 @@ export interface SignatureItem {
   id: string;
   name: string;
   content: string;
+  imageUrl?: string;
   isDefaultNew?: boolean;
   isDefaultReply?: boolean;
 }

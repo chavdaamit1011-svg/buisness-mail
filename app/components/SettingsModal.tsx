@@ -25,6 +25,7 @@ export interface SignatureItem {
   id: string;
   name: string;
   content: string;
+  imageUrl?: string;
   isDefaultNew?: boolean;
   isDefaultReply?: boolean;
 }
@@ -287,6 +288,7 @@ export default function SettingsModal({
   const [safeSenderInput, setSafeSenderInput] = useState("");
   const [sigName, setSigName] = useState("");
   const [sigContent, setSigContent] = useState("");
+  const [sigImageUrl, setSigImageUrl] = useState("");
   const [editingSigId, setEditingSigId] = useState<string | null>(null);
   const [tplTitle, setTplTitle] = useState("");
   const [tplBody, setTplBody] = useState("");
@@ -338,6 +340,114 @@ export default function SettingsModal({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSignatureImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setMsg("Please choose a signature image smaller than 2 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!rawUrl) return;
+      if (file.type === "image/svg+xml") {
+        setSigImageUrl(rawUrl);
+        setMsg("Signature image uploaded.");
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 800;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            setSigImageUrl(rawUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          const imgData = ctx.getImageData(0, 0, w, h);
+          const d = imgData.data;
+
+          // Detect if corners are light/white paper background
+          const cornerOffsets = [
+            0,
+            (w - 1) * 4,
+            (h - 1) * w * 4,
+            ((h - 1) * w + (w - 1)) * 4,
+          ];
+          const hasLightBg = cornerOffsets.some(
+            (idx) =>
+              d[idx + 3] > 200 &&
+              d[idx] > 220 &&
+              d[idx + 1] > 220 &&
+              d[idx + 2] > 220
+          );
+
+          let minX = w;
+          let minY = h;
+          let maxX = -1;
+          let maxY = -1;
+
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const i = (y * w + x) * 4;
+              const r = d[i];
+              const g = d[i + 1];
+              const b = d[i + 2];
+              const a = d[i + 3];
+              if (hasLightBg && r > 225 && g > 225 && b > 225) {
+                d[i + 3] = 0;
+              } else if (a > 20) {
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+
+          ctx.putImageData(imgData, 0, 0);
+
+          if (maxX >= minX && maxY >= minY) {
+            const pad = 6;
+            const sx = Math.max(0, minX - pad);
+            const sy = Math.max(0, minY - pad);
+            const sw = Math.min(w - sx, maxX - minX + 1 + pad * 2);
+            const sh = Math.min(h - sy, maxY - minY + 1 + pad * 2);
+            const outScale = Math.min(1, 360 / sw, 110 / sh);
+            const outW = Math.max(1, Math.round(sw * outScale));
+            const outH = Math.max(1, Math.round(sh * outScale));
+            const out = document.createElement("canvas");
+            out.width = outW;
+            out.height = outH;
+            const outCtx = out.getContext("2d");
+            if (outCtx) {
+              outCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, outW, outH);
+              setSigImageUrl(out.toDataURL("image/png"));
+              setMsg("Signature detected, cropped & background cleaned.");
+              return;
+            }
+          }
+          setSigImageUrl(canvas.toDataURL("image/png"));
+          setMsg("Signature image uploaded.");
+        } catch {
+          setSigImageUrl(rawUrl);
+        }
+      };
+      img.onerror = () => setSigImageUrl(rawUrl);
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
   };
 
   const handleWallpaperUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -603,9 +713,19 @@ export default function SettingsModal({
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#5a655e] whitespace-pre-line mt-1">
-                        {sig.content}
-                      </p>
+                      {sig.content && (
+                        <p className="text-[11px] text-[#5a655e] whitespace-pre-line mt-1">
+                          {sig.content}
+                        </p>
+                      )}
+                      {sig.imageUrl && (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={sig.imageUrl}
+                          alt={sig.name}
+                          className="mt-1.5 max-h-14 w-auto object-contain rounded border border-[#e5e7e2] bg-white px-2 py-1"
+                        />
+                      )}
                       <div className="flex flex-wrap items-center gap-2 mt-2">
                         {!sig.isDefaultNew && (
                           <button
@@ -650,6 +770,7 @@ export default function SettingsModal({
                           setEditingSigId(sig.id);
                           setSigName(sig.name);
                           setSigContent(sig.content);
+                          setSigImageUrl(sig.imageUrl || "");
                         }}
                         className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#2a7de1] cursor-pointer"
                         title="Edit signature"
@@ -663,6 +784,7 @@ export default function SettingsModal({
                             setEditingSigId(null);
                             setSigName("");
                             setSigContent("");
+                            setSigImageUrl("");
                           }
                           setPref((p) => ({
                             ...p,
@@ -695,11 +817,40 @@ export default function SettingsModal({
                     className="sm:col-span-2 px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
                   />
                 </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] hover:border-[#2a7de1]/40 text-xs font-medium text-[#2a7de1] cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Signature Image</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleSignatureImageUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  {sigImageUrl && (
+                    <div className="flex items-center gap-2 px-2.5 py-1 rounded-xl border border-[#e5e7e2] bg-white">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={sigImageUrl}
+                        alt="Signature preview"
+                        className="h-8 w-auto object-contain"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setSigImageUrl("")}
+                        className="text-[11px] text-[#4a007e] hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      if (!sigName.trim() || !sigContent.trim()) return;
+                      if (!sigName.trim() || (!sigContent.trim() && !sigImageUrl)) return;
                       if (editingSigId) {
                         setPref((p) => ({
                           ...p,
@@ -709,6 +860,7 @@ export default function SettingsModal({
                                   ...s,
                                   name: sigName.trim(),
                                   content: sigContent.trim(),
+                                  imageUrl: sigImageUrl || undefined,
                                 }
                               : s
                           ),
@@ -720,6 +872,7 @@ export default function SettingsModal({
                           id: `sig-${Date.now()}`,
                           name: sigName.trim(),
                           content: sigContent.trim(),
+                          imageUrl: sigImageUrl || undefined,
                           isDefaultNew: existing.length === 0,
                           isDefaultReply: existing.length === 0,
                         };
@@ -730,6 +883,7 @@ export default function SettingsModal({
                       }
                       setSigName("");
                       setSigContent("");
+                      setSigImageUrl("");
                     }}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer"
                   >
@@ -743,6 +897,7 @@ export default function SettingsModal({
                         setEditingSigId(null);
                         setSigName("");
                         setSigContent("");
+                        setSigImageUrl("");
                       }}
                       className="px-3 py-1.5 rounded-full text-xs text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
                     >

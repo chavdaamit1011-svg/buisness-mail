@@ -138,24 +138,29 @@ export default function ComposeModal({
   const [error, setError] = useState("");
   const [scheduleErrorModal, setScheduleErrorModal] = useState<string | null>(null);
 
-  const composedInitialBody = React.useMemo(() => {
-    if (initialDraftId) return initialBody;
+  const defaultSig = React.useMemo(() => {
+    if (initialDraftId) return null;
     const isReplyOrForward =
       /^(re|fwd):/i.test(initialSubject.trim()) || Boolean(initialBody.trim());
-    const defaultSig = isReplyOrForward
+    return isReplyOrForward
       ? signatures.find((s) => s.isDefaultReply) ||
-        signatures.find((s) => s.isDefaultNew) ||
-        null
+          signatures.find((s) => s.isDefaultNew) ||
+          null
       : signatures.find((s) => s.isDefaultNew) || null;
-    if (!defaultSig?.content) return initialBody;
+  }, [initialDraftId, initialSubject, initialBody, signatures]);
+
+  const composedInitialBody = React.useMemo(() => {
+    if (!defaultSig || defaultSig.imageUrl) return initialBody;
+    if (!defaultSig.content) return initialBody;
     if (initialBody.includes(defaultSig.content)) return initialBody;
     const sigBlock = `--\n${defaultSig.content}`;
     return initialBody.trim()
       ? `${sigBlock}\n\n${initialBody}`
       : `\n\n${sigBlock}`;
-  }, [initialDraftId, initialSubject, initialBody, signatures]);
+  }, [initialBody, defaultSig]);
 
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const sigImgInitRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const schedulePopoverRef = useRef<HTMLDivElement | null>(null);
   const [activeDraftId] = useState<string>(
@@ -329,6 +334,33 @@ export default function ComposeModal({
     document.execCommand(cmd, false);
   };
 
+  const escapeHtml = (str: string) =>
+    str
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const buildSignatureHtml = (sig: SignatureItem) => {
+    const textHtml = sig.content
+      ? `<div>--<br/>${escapeHtml(sig.content).replace(/\n/g, "<br/>")}</div>`
+      : `<div>--</div>`;
+    const imgHtml = sig.imageUrl
+      ? `<div style="margin-top:6px;"><img src="${sig.imageUrl}" alt="${escapeHtml(sig.name)}" style="max-height:72px;width:auto;display:block;" /></div>`
+      : "";
+    return `${textHtml}${imgHtml}`;
+  };
+
+  useEffect(() => {
+    if (sigImgInitRef.current || !editorRef.current || !defaultSig?.imageUrl) return;
+    sigImgInitRef.current = true;
+    const sigHtml = buildSignatureHtml(defaultSig);
+    const bodyHtml = initialBody.trim()
+      ? `${sigHtml}<br/><br/><div>${escapeHtml(initialBody).replace(/\n/g, "<br/>")}</div>`
+      : `<br/><br/>${sigHtml}`;
+    editorRef.current.innerHTML = bodyHtml;
+  }, [defaultSig, initialBody]);
+
   const insertTextIntoEditor = (textToInsert: string) => {
     if (!editorRef.current) return;
     editorRef.current.focus();
@@ -336,6 +368,20 @@ export default function ComposeModal({
     editorRef.current.innerText = current
       ? `${current}\n\n${textToInsert}`
       : textToInsert;
+  };
+
+  const insertSignatureIntoEditor = (sig: SignatureItem) => {
+    if (!editorRef.current) return;
+    if (!sig.imageUrl) {
+      insertTextIntoEditor(`--\n${sig.content}`);
+      return;
+    }
+    editorRef.current.focus();
+    const sigHtml = buildSignatureHtml(sig);
+    const existing = editorRef.current.innerHTML.trim();
+    editorRef.current.innerHTML = existing
+      ? `${existing}<br/><br/>${sigHtml}`
+      : sigHtml;
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1144,7 +1190,7 @@ export default function ComposeModal({
                             key={s.id}
                             type="button"
                             onClick={() => {
-                              insertTextIntoEditor(`--\n${s.content}`);
+                              insertSignatureIntoEditor(s);
                               setSigMenuOpen(false);
                             }}
                             className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer truncate"

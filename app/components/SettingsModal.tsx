@@ -450,30 +450,6 @@ export default function SettingsModal({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pb-4 border-b border-[#f2f3ef]">
                 <div>
                   <p className="text-xs font-semibold text-[#181c1a]">
-                    Language
-                  </p>
-                  <p className="text-[11px] text-[#5a655e]">
-                    OneBox display language
-                  </p>
-                </div>
-                <div className="sm:col-span-2 max-w-xs">
-                  <CustomSelect<string>
-                    value={pref.language}
-                    onChange={(val) => setPref((p) => ({ ...p, language: val }))}
-                    options={[
-                      { value: "en-US", label: "English (US)" },
-                      { value: "en-GB", label: "English (UK)" },
-                      { value: "hi-IN", label: "Hindi (हिन्दी)" },
-                      { value: "gu-IN", label: "Gujarati (ગુજરાતી)" },
-                    ]}
-                    className="w-full"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pb-4 border-b border-[#f2f3ef]">
-                <div>
-                  <p className="text-xs font-semibold text-[#181c1a]">
                     Maximum page size
                   </p>
                   <p className="text-[11px] text-[#5a655e]">

@@ -3561,6 +3561,28 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
             smtpConfig={smtpConfig}
             signatures={preferences.signatures || []}
             cannedResponses={preferences.cannedResponses || []}
+            onSaveTemplate={async (title, body) => {
+              const nextTpl = {
+                id: `tpl-${Date.now()}`,
+                title,
+                body,
+              };
+              const nextPref: WorkspacePreferences = {
+                ...preferencesRef.current,
+                cannedResponses: [
+                  ...(preferencesRef.current.cannedResponses || []),
+                  nextTpl,
+                ],
+              };
+              preferencesRef.current = nextPref;
+              setPreferences(nextPref);
+              await fetch("/api/settings", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(nextPref),
+              }).catch(() => null);
+              showToast(`Saved template "${title}"`);
+            }}
             onClose={() => setComposeOpen(false)}
             onSend={dispatchEmail}
             onSaveDraft={handleSaveDraft}

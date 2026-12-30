@@ -287,8 +287,10 @@ export default function SettingsModal({
   const [safeSenderInput, setSafeSenderInput] = useState("");
   const [sigName, setSigName] = useState("");
   const [sigContent, setSigContent] = useState("");
+  const [editingSigId, setEditingSigId] = useState<string | null>(null);
   const [tplTitle, setTplTitle] = useState("");
   const [tplBody, setTplBody] = useState("");
+  const [editingTplId, setEditingTplId] = useState<string | null>(null);
   const [ruleContains, setRuleContains] = useState("");
   const [ruleField, setRuleField] = useState<"from" | "subject" | "body">("subject");
   const [ruleAction, setRuleAction] = useState<
@@ -587,33 +589,94 @@ export default function SettingsModal({
                     key={sig.id}
                     className="p-3 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] flex items-start justify-between gap-3 text-xs"
                   >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-[#181c1a]">
-                        {sig.name}{" "}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-semibold text-[#181c1a]">{sig.name}</p>
                         {sig.isDefaultNew && (
-                          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-[#2a7de1]/10 text-[#2a7de1]">
-                            Default
+                          <span className="px-2 py-0.5 rounded-full text-[10px] bg-[#2a7de1]/10 text-[#2a7de1] font-medium">
+                            Default (New)
                           </span>
                         )}
-                      </p>
+                        {sig.isDefaultReply && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] bg-[#046638]/10 text-[#046638] font-medium">
+                            Default (Reply)
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-[#5a655e] whitespace-pre-line mt-1">
                         {sig.content}
                       </p>
+                      <div className="flex flex-wrap items-center gap-2 mt-2">
+                        {!sig.isDefaultNew && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPref((p) => ({
+                                ...p,
+                                signatures: (p.signatures || []).map((s) => ({
+                                  ...s,
+                                  isDefaultNew: s.id === sig.id,
+                                })),
+                              }))
+                            }
+                            className="text-[11px] text-[#2a7de1] hover:underline cursor-pointer"
+                          >
+                            Set Default (New)
+                          </button>
+                        )}
+                        {!sig.isDefaultReply && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPref((p) => ({
+                                ...p,
+                                signatures: (p.signatures || []).map((s) => ({
+                                  ...s,
+                                  isDefaultReply: s.id === sig.id,
+                                })),
+                              }))
+                            }
+                            className="text-[11px] text-[#046638] hover:underline cursor-pointer"
+                          >
+                            Set Default (Reply)
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPref((p) => ({
-                          ...p,
-                          signatures: (p.signatures || []).filter(
-                            (s) => s.id !== sig.id
-                          ),
-                        }))
-                      }
-                      className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSigId(sig.id);
+                          setSigName(sig.name);
+                          setSigContent(sig.content);
+                        }}
+                        className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#2a7de1] cursor-pointer"
+                        title="Edit signature"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingSigId === sig.id) {
+                            setEditingSigId(null);
+                            setSigName("");
+                            setSigContent("");
+                          }
+                          setPref((p) => ({
+                            ...p,
+                            signatures: (p.signatures || []).filter(
+                              (s) => s.id !== sig.id
+                            ),
+                          }));
+                        }}
+                        className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
+                        title="Delete signature"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -632,29 +695,61 @@ export default function SettingsModal({
                     className="sm:col-span-2 px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
                   />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!sigName.trim() || !sigContent.trim()) return;
-                    const nextSig: SignatureItem = {
-                      id: `sig-${Date.now()}`,
-                      name: sigName.trim(),
-                      content: sigContent.trim(),
-                      isDefaultNew: (pref.signatures || []).length === 0,
-                      isDefaultReply: true,
-                    };
-                    setPref((p) => ({
-                      ...p,
-                      signatures: [...(p.signatures || []), nextSig],
-                    }));
-                    setSigName("");
-                    setSigContent("");
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add signature
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!sigName.trim() || !sigContent.trim()) return;
+                      if (editingSigId) {
+                        setPref((p) => ({
+                          ...p,
+                          signatures: (p.signatures || []).map((s) =>
+                            s.id === editingSigId
+                              ? {
+                                  ...s,
+                                  name: sigName.trim(),
+                                  content: sigContent.trim(),
+                                }
+                              : s
+                          ),
+                        }));
+                        setEditingSigId(null);
+                      } else {
+                        const existing = pref.signatures || [];
+                        const nextSig: SignatureItem = {
+                          id: `sig-${Date.now()}`,
+                          name: sigName.trim(),
+                          content: sigContent.trim(),
+                          isDefaultNew: existing.length === 0,
+                          isDefaultReply: existing.length === 0,
+                        };
+                        setPref((p) => ({
+                          ...p,
+                          signatures: [...existing, nextSig],
+                        }));
+                      }
+                      setSigName("");
+                      setSigContent("");
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {editingSigId ? "Save signature" : "Add signature"}
+                  </button>
+                  {editingSigId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSigId(null);
+                        setSigName("");
+                        setSigContent("");
+                      }}
+                      className="px-3 py-1.5 rounded-full text-xs text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Canned Responses / Templates */}
@@ -672,26 +767,46 @@ export default function SettingsModal({
                     key={tpl.id}
                     className="p-3 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] flex items-start justify-between gap-3 text-xs"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="font-semibold text-[#181c1a]">{tpl.title}</p>
                       <p className="text-[11px] text-[#5a655e] truncate">
                         {tpl.body}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPref((p) => ({
-                          ...p,
-                          cannedResponses: (p.cannedResponses || []).filter(
-                            (t) => t.id !== tpl.id
-                          ),
-                        }))
-                      }
-                      className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTplId(tpl.id);
+                          setTplTitle(tpl.title);
+                          setTplBody(tpl.body);
+                        }}
+                        className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#2a7de1] cursor-pointer"
+                        title="Edit template"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingTplId === tpl.id) {
+                            setEditingTplId(null);
+                            setTplTitle("");
+                            setTplBody("");
+                          }
+                          setPref((p) => ({
+                            ...p,
+                            cannedResponses: (p.cannedResponses || []).filter(
+                              (t) => t.id !== tpl.id
+                            ),
+                          }));
+                        }}
+                        className="p-1.5 rounded-full hover:bg-[#e5e7e2] text-[#4a007e] cursor-pointer"
+                        title="Delete template"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -710,29 +825,60 @@ export default function SettingsModal({
                     className="sm:col-span-2 px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
                   />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!tplTitle.trim() || !tplBody.trim()) return;
-                    setPref((p) => ({
-                      ...p,
-                      cannedResponses: [
-                        ...(p.cannedResponses || []),
-                        {
-                          id: `tpl-${Date.now()}`,
-                          title: tplTitle.trim(),
-                          body: tplBody.trim(),
-                        },
-                      ],
-                    }));
-                    setTplTitle("");
-                    setTplBody("");
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add template
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!tplTitle.trim() || !tplBody.trim()) return;
+                      if (editingTplId) {
+                        setPref((p) => ({
+                          ...p,
+                          cannedResponses: (p.cannedResponses || []).map((t) =>
+                            t.id === editingTplId
+                              ? {
+                                  ...t,
+                                  title: tplTitle.trim(),
+                                  body: tplBody.trim(),
+                                }
+                              : t
+                          ),
+                        }));
+                        setEditingTplId(null);
+                      } else {
+                        setPref((p) => ({
+                          ...p,
+                          cannedResponses: [
+                            ...(p.cannedResponses || []),
+                            {
+                              id: `tpl-${Date.now()}`,
+                              title: tplTitle.trim(),
+                              body: tplBody.trim(),
+                            },
+                          ],
+                        }));
+                      }
+                      setTplTitle("");
+                      setTplBody("");
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-medium text-[#181c1a] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {editingTplId ? "Save template" : "Add template"}
+                  </button>
+                  {editingTplId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTplId(null);
+                        setTplTitle("");
+                        setTplBody("");
+                      }}
+                      className="px-3 py-1.5 rounded-full text-xs text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Vacation Responder & Auto-Forwarding */}

@@ -45,6 +45,7 @@ interface ComposeModalProps {
   smtpConfig: SmtpConfig;
   signatures?: SignatureItem[];
   cannedResponses?: CannedResponseItem[];
+  onSaveTemplate?: (title: string, body: string) => void;
   onClose: () => void;
   onSend: (payload: {
     draftId?: string;
@@ -95,6 +96,7 @@ export default function ComposeModal({
   smtpConfig,
   signatures = [],
   cannedResponses = [],
+  onSaveTemplate,
   onClose,
   onSend,
   onSaveDraft,
@@ -135,6 +137,23 @@ export default function ComposeModal({
   const [scheduleOpenedAt, setScheduleOpenedAt] = useState(() => Date.now());
   const [error, setError] = useState("");
   const [scheduleErrorModal, setScheduleErrorModal] = useState<string | null>(null);
+
+  const composedInitialBody = React.useMemo(() => {
+    if (initialDraftId) return initialBody;
+    const isReplyOrForward =
+      /^(re|fwd):/i.test(initialSubject.trim()) || Boolean(initialBody.trim());
+    const defaultSig = isReplyOrForward
+      ? signatures.find((s) => s.isDefaultReply) ||
+        signatures.find((s) => s.isDefaultNew) ||
+        null
+      : signatures.find((s) => s.isDefaultNew) || null;
+    if (!defaultSig?.content) return initialBody;
+    if (initialBody.includes(defaultSig.content)) return initialBody;
+    const sigBlock = `--\n${defaultSig.content}`;
+    return initialBody.trim()
+      ? `${sigBlock}\n\n${initialBody}`
+      : `\n\n${sigBlock}`;
+  }, [initialDraftId, initialSubject, initialBody, signatures]);
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -648,7 +667,7 @@ export default function ComposeModal({
               data-placeholder="Write your business message..."
               className="flex-1 p-4 text-[13px] leading-relaxed text-[#1f1f1f] focus:outline-none overflow-y-auto whitespace-pre-wrap"
             >
-              {initialBody}
+              {composedInitialBody}
             </div>
             <div className="px-4 py-1 border-t border-[#f1f3f4] flex flex-wrap items-center gap-1.5 bg-[#fafaf9]">
               <Sparkles className="w-3 h-3 text-[#2a7de1]" />
@@ -1174,6 +1193,31 @@ export default function ComposeModal({
                             {t.title}
                           </button>
                         ))
+                      )}
+                      {onSaveTemplate && (
+                        <div className="border-t border-[#e5e7e2] mt-1 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const currentBody =
+                                editorRef.current?.innerText?.trim() || "";
+                              if (!currentBody) {
+                                setError("Write a message first to save as template.");
+                                setTplMenuOpen(false);
+                                return;
+                              }
+                              const title =
+                                subject.trim() ||
+                                currentBody.split(/\r?\n/)[0].slice(0, 32) ||
+                                "Saved Template";
+                              onSaveTemplate(title, currentBody);
+                              setTplMenuOpen(false);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#2a7de1]/10 text-[#2a7de1] font-medium cursor-pointer"
+                          >
+                            + Save current as template
+                          </button>
+                        </div>
                       )}
                     </div>
                   )}

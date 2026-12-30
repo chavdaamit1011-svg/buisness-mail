@@ -643,6 +643,17 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
         if (settingsData?.settings) {
           preferencesRef.current = settingsData.settings;
           setPreferences(settingsData.settings);
+          const relay = settingsData.settings.smtpRelay;
+          if (relay?.host) {
+            setSmtpConfig((prev) => ({
+              ...prev,
+              host: relay.host,
+              port: Number(relay.port) || 587,
+              security: relay.security || "STARTTLS",
+              senderDomain: relay.senderDomain || prev.senderDomain,
+              connected: true,
+            }));
+          }
         }
         if (Array.isArray(settingsData?.blockedAddresses)) {
           setBlockedAddresses(settingsData.blockedAddresses);
@@ -2510,12 +2521,18 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
         content: a.content,
         contentType: a.contentType,
       })),
-      ...(smtpConfig.host && smtpConfig.password
+      ...(preferences.smtpRelay?.host &&
+      !(
+        payload.from &&
+        /@(gmail\.com|googlemail\.com)$/i.test(payload.from.trim())
+      )
         ? {
             smtpHost: smtpConfig.host,
             smtpPort: smtpConfig.port,
-            smtpUser: smtpConfig.username,
-            smtpPass: smtpConfig.password,
+            smtpSecure: smtpConfig.security === "SSL/TLS",
+            ...(smtpConfig.password
+              ? { smtpUser: smtpConfig.username, smtpPass: smtpConfig.password }
+              : {}),
           }
         : {}),
     };
@@ -3273,12 +3290,28 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                   );
                 }
               }}
-              onSaveSmtp={(updated) => {
+              onSaveSmtp={async (updated) => {
                 setSmtpConfig(updated);
+                const nextPref: WorkspacePreferences = {
+                  ...preferencesRef.current,
+                  smtpRelay: {
+                    host: updated.host.trim(),
+                    port: Number(updated.port) || 587,
+                    security: updated.security || "STARTTLS",
+                    senderDomain: updated.senderDomain.trim(),
+                  },
+                };
+                preferencesRef.current = nextPref;
+                setPreferences(nextPref);
+                await fetch("/api/settings", {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(nextPref),
+                }).catch(() => null);
                 showToast(
                   updated.host
                     ? `SMTP settings saved (${updated.host}:${updated.port})`
-                    : "SMTP settings updated"
+                    : "SMTP settings cleared"
                 );
               }}
               onClose={() => setSmtpModalOpen(false)}

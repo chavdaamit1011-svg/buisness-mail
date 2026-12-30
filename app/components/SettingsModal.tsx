@@ -114,6 +114,12 @@ export interface WorkspacePreferences {
   safeSenders?: string[];
   autoCleanEnabled?: boolean;
   autoExpiryRules?: AutoExpiryRuleItem[];
+  smtpRelay?: {
+    host: string;
+    port: number;
+    security: "STARTTLS" | "SSL/TLS" | "NONE";
+    senderDomain: string;
+  };
 }
 
 export interface BlockedAddressItem {

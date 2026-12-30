@@ -95,6 +95,12 @@ export interface UserSettingsData {
   safeSenders?: string[];
   autoCleanEnabled?: boolean;
   autoExpiryRules?: AutoExpiryRuleItem[];
+  smtpRelay?: {
+    host: string;
+    port: number;
+    security: "STARTTLS" | "SSL/TLS" | "NONE";
+    senderDomain: string;
+  };
 }
 
 const DEFAULT_SETTINGS: UserSettingsData = {
@@ -309,6 +315,19 @@ export async function PATCH(req: NextRequest) {
       autoExpiryRules: Array.isArray(body?.autoExpiryRules)
         ? body.autoExpiryRules.slice(0, 30)
         : DEFAULT_AUTO_EXPIRY_RULES,
+      smtpRelay:
+        body?.smtpRelay && typeof body.smtpRelay === "object"
+          ? {
+              host: String(body.smtpRelay.host || "").trim(),
+              port: Number(body.smtpRelay.port) || 587,
+              security:
+                body.smtpRelay.security === "SSL/TLS" ||
+                body.smtpRelay.security === "NONE"
+                  ? body.smtpRelay.security
+                  : "STARTTLS",
+              senderDomain: String(body.smtpRelay.senderDomain || "").trim(),
+            }
+          : undefined,
     };
 
     await query(

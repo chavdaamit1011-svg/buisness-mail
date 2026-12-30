@@ -171,14 +171,13 @@ export async function upsertDeviceSession(input: {
   const cleanEmail = input.email.toLowerCase();
   const cleanIp = input.ipAddress.slice(0, 120);
 
-  // Keep 1 active session row per (email, device_label, ip_address)
+  // Keep 1 active session row per (email, device_label) regardless of DHCP/Wi-Fi IP changes
   await query(
     `DELETE FROM user_sessions
      WHERE LOWER(email) = $1
        AND device_label = $2
-       AND ip_address = $3
-       AND session_id <> $4`,
-    [cleanEmail, deviceLabel, cleanIp, input.sessionId]
+       AND session_id <> $3`,
+    [cleanEmail, deviceLabel, input.sessionId]
   ).catch(() => null);
 
   await query(

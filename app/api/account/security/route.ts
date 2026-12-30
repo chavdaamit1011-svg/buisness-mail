@@ -149,11 +149,11 @@ export async function GET(req: NextRequest) {
       provider: string;
       last_active_at: string;
     }>(
-      `SELECT DISTINCT ON (device_label, ip_address)
+      `SELECT DISTINCT ON (device_label)
               session_id, email, device_label, ip_address, provider, last_active_at
        FROM user_sessions
        WHERE LOWER(email) = $1 AND revoked = FALSE
-       ORDER BY device_label, ip_address, last_active_at DESC`,
+       ORDER BY device_label, last_active_at DESC`,
       [email]
     ).catch(() => null),
     query<{

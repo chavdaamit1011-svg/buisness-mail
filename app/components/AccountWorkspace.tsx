@@ -194,18 +194,6 @@ export default function AccountWorkspace() {
       lastActiveAt: string;
     }[]
   >([]);
-  const [loginLogs, setLoginLogs] = useState<
-    {
-      id: number;
-      email?: string;
-      deviceLabel?: string;
-      ipAddress: string;
-      userAgent: string;
-      provider: string;
-      status: string;
-      createdAt: string;
-    }[]
-  >([]);
   const [aliases, setAliases] = useState<string[]>([]);
   const [newAlias, setNewAlias] = useState("");
   const [disposables, setDisposables] = useState<string[]>([]);
@@ -221,7 +209,6 @@ export default function AccountWorkspace() {
     const data = await res.json();
     if (data?.ok) {
       setDeviceSessions(Array.isArray(data.sessions) ? data.sessions : []);
-      setLoginLogs(Array.isArray(data.logs) ? data.logs : []);
       setAliases(Array.isArray(data.aliases) ? data.aliases : []);
       setDisposables(Array.isArray(data.disposables) ? data.disposables : []);
       setDelegates(Array.isArray(data.delegates) ? data.delegates : []);
@@ -638,7 +625,7 @@ export default function AccountWorkspace() {
       : "Business User";
 
   return (
-    <div className="h-full overflow-y-auto bg-[#f8f8f6] flex flex-col">
+    <div className="h-screen overflow-hidden bg-[#f8f8f6] flex flex-col">
       {/* Top Header (Matches OneBox Main Header) */}
       <header className="h-16 px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0 bg-[#f8f8f6] border-b border-[#e5e7e2]/70 sticky top-0 z-30">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -707,7 +694,7 @@ export default function AccountWorkspace() {
         </div>
       </header>
 
-      <div className="flex-1 flex flex-col md:flex-row max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 gap-5">
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row w-full px-3 sm:px-6 py-4 gap-5 overflow-hidden">
         {/* Desktop Left Navigation */}
         <aside className="hidden md:block w-64 shrink-0">
           <div className="bg-white rounded-3xl border border-[#e5e7e2] p-3 space-y-1 shadow-xs">
@@ -866,7 +853,7 @@ export default function AccountWorkspace() {
         </AnimatePresence>
 
         {/* Main Account Content */}
-        <main className="flex-1 min-w-0 space-y-4">
+        <main className="flex-1 min-w-0 h-full overflow-y-auto pr-1 space-y-4">
           <input
             ref={avatarInputRef}
             type="file"

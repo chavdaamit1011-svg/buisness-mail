@@ -403,6 +403,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
   const syncingRef = useRef(false);
   const autoCleanedIdsRef = useRef<Set<string>>(new Set());
   const mailRuleAppliedRef = useRef<Set<string>>(new Set());
+  const vacationCheckedIdsRef = useRef<Set<string>>(new Set());
   const undoSendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [undoAction, setUndoAction] = useState<{ label: string; onUndo: () => void } | null>(null);
   const [isOffline, setIsOffline] = useState(
@@ -1439,6 +1440,55 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
     runImapAction,
     showToast,
   ]);
+
+  // Execute Vacation Auto-Responder for new unread inbox emails (last 24h)
+  useEffect(() => {
+    if (!loggedInEmail || !preferences.vacationResponder?.enabled) return;
+    if (!preferences.vacationResponder?.message?.trim()) return;
+
+    const now = Date.now();
+    const pending = emails.filter((m) => {
+      if (m.folder !== "inbox" || m.isRead) return false;
+      if (vacationCheckedIdsRef.current.has(m.id)) return false;
+      const owner = (m.accountEmail || loggedInEmail).toLowerCase();
+      if (owner !== loggedInEmail.toLowerCase()) return false;
+      if (!m.senderEmail || m.senderEmail.toLowerCase() === loggedInEmail.toLowerCase()) {
+        return false;
+      }
+      if (m.dateMs && now - m.dateMs > 86400_000) return false;
+      return true;
+    });
+
+    if (pending.length === 0) return;
+    for (const m of pending) {
+      vacationCheckedIdsRef.current.add(m.id);
+    }
+
+    let cancelled = false;
+    fetch("/api/mail/auto-respond", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: pending.map((m) => ({
+          id: m.id,
+          senderEmail: m.senderEmail,
+          subject: m.subject,
+          dateMs: m.dateMs,
+        })),
+      }),
+    })
+      .then((r) => r.json().catch(() => null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.repliedTo) && data.repliedTo.length > 0) {
+          showToast(`Vacation auto-reply sent to ${data.repliedTo.join(", ")}`);
+        }
+      })
+      .catch(() => null);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [emails, loggedInEmail, preferences.vacationResponder, showToast]);
 
   // Keyboard shortcuts: 'c' to compose, '/' to focus search, 'Escape' to close modals
   useEffect(() => {

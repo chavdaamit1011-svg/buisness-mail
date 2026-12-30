@@ -832,22 +832,42 @@ export default function SettingsModal({
                   <span>Auto-forward incoming emails</span>
                 </label>
                 {pref.autoForwarding?.enabled && (
-                  <input
-                    type="email"
-                    value={pref.autoForwarding?.forwardTo || ""}
-                    onChange={(e) =>
-                      setPref((p) => ({
-                        ...p,
-                        autoForwarding: {
-                          enabled: true,
-                          keepCopy: p.autoForwarding?.keepCopy ?? true,
-                          forwardTo: e.target.value,
-                        },
-                      }))
-                    }
-                    placeholder="Forward to email address..."
-                    className="w-full max-w-sm px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
-                  />
+                  <div className="space-y-2">
+                    <input
+                      type="email"
+                      value={pref.autoForwarding?.forwardTo || ""}
+                      onChange={(e) =>
+                        setPref((p) => ({
+                          ...p,
+                          autoForwarding: {
+                            enabled: true,
+                            keepCopy: p.autoForwarding?.keepCopy ?? true,
+                            forwardTo: e.target.value,
+                          },
+                        }))
+                      }
+                      placeholder="Forward to email address..."
+                      className="w-full max-w-sm px-3 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-[#f8f8f6]"
+                    />
+                    <label className="flex items-center gap-2 text-xs text-[#5a655e] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pref.autoForwarding?.keepCopy !== false}
+                        onChange={(e) =>
+                          setPref((p) => ({
+                            ...p,
+                            autoForwarding: {
+                              enabled: true,
+                              forwardTo: p.autoForwarding?.forwardTo || "",
+                              keepCopy: e.target.checked,
+                            },
+                          }))
+                        }
+                        className="accent-[#2a7de1]"
+                      />
+                      <span>Keep a copy of forwarded emails in Inbox</span>
+                    </label>
+                  </div>
                 )}
               </div>
 

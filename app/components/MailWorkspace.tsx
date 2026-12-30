@@ -404,6 +404,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
   const autoCleanedIdsRef = useRef<Set<string>>(new Set());
   const mailRuleAppliedRef = useRef<Set<string>>(new Set());
   const vacationCheckedIdsRef = useRef<Set<string>>(new Set());
+  const forwardCheckedIdsRef = useRef<Set<string>>(new Set());
   const undoSendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [undoAction, setUndoAction] = useState<{ label: string; onUndo: () => void } | null>(null);
   const [isOffline, setIsOffline] = useState(
@@ -1489,6 +1490,76 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
       cancelled = true;
     };
   }, [emails, loggedInEmail, preferences.vacationResponder, showToast]);
+
+  // Execute Auto-Forwarding for new unread inbox emails (last 24h)
+  useEffect(() => {
+    if (!loggedInEmail || !preferences.autoForwarding?.enabled) return;
+    const forwardTo = (preferences.autoForwarding.forwardTo || "").trim().toLowerCase();
+    if (!forwardTo || !forwardTo.includes("@") || forwardTo === loggedInEmail.toLowerCase()) {
+      return;
+    }
+
+    const now = Date.now();
+    const pending = emails.filter((m) => {
+      if (m.folder !== "inbox" || m.isRead) return false;
+      if (forwardCheckedIdsRef.current.has(m.id)) return false;
+      const owner = (m.accountEmail || loggedInEmail).toLowerCase();
+      if (owner !== loggedInEmail.toLowerCase()) return false;
+      if (m.senderEmail?.toLowerCase() === forwardTo) return false;
+      if (m.dateMs && now - m.dateMs > 86400_000) return false;
+      return true;
+    });
+
+    if (pending.length === 0) return;
+    for (const m of pending) {
+      forwardCheckedIdsRef.current.add(m.id);
+    }
+
+    let cancelled = false;
+    fetch("/api/mail/auto-forward", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: pending.map((m) => ({
+          id: m.id,
+          senderName: m.senderName,
+          senderEmail: m.senderEmail,
+          subject: m.subject,
+          body: m.body,
+          snippet: m.snippet,
+          timestamp: m.timestamp,
+          dateMs: m.dateMs,
+        })),
+      }),
+    })
+      .then((r) => r.json().catch(() => null))
+      .then(async (data) => {
+        if (cancelled || !Array.isArray(data?.forwardedIds) || data.forwardedIds.length === 0) {
+          return;
+        }
+        const fwdSet = new Set<string>(data.forwardedIds);
+        if (data.keepCopy === false) {
+          await runImapAction("inbox", data.forwardedIds, "archive");
+          if (!cancelled) {
+            setEmails((prev) =>
+              prev.map((m) =>
+                fwdSet.has(m.id) ? { ...m, folder: "archive" as FolderId } : m
+              )
+            );
+          }
+        }
+        if (!cancelled) {
+          showToast(
+            `Auto-forwarded ${data.forwardedIds.length} email(s) to ${data.forwardTo || forwardTo}`
+          );
+        }
+      })
+      .catch(() => null);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [emails, loggedInEmail, preferences.autoForwarding, runImapAction, showToast]);
 
   // Keyboard shortcuts: 'c' to compose, '/' to focus search, 'Escape' to close modals
   useEffect(() => {

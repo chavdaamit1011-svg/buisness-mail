@@ -349,42 +349,27 @@ export default function LoginPage() {
               <AnimatePresence mode="wait">
                 {approvalChallenge ? (
                   <motion.div
-                    key="step-device-approval"
-                    initial={{ opacity: 0, x: 14 }}
+                    key="left-approval"
+                    initial={{ opacity: 0, x: -10 }}
                     animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -14 }}
+                    exit={{ opacity: 0, x: -10 }}
                     transition={{ duration: 0.18 }}
-                    className="space-y-5"
+                    className="space-y-3 pt-2"
                   >
-                    <div className="p-6 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] text-center space-y-3">
-                      <p className="text-xs font-semibold text-[#2a7de1] uppercase tracking-wider">
-                        2-Step Device Verification
-                      </p>
-                      <div className="mx-auto w-20 h-20 rounded-full bg-white border-2 border-[#2a7de1] shadow-xs flex items-center justify-center text-3xl font-bold text-[#181c1a]">
-                        {approvalChallenge.verificationNumber}
-                      </div>
-                      <p className="text-sm font-semibold text-[#181c1a]">
-                        Check your signed-in OneBox device
-                      </p>
-                      <p className="text-xs text-[#5a655e] leading-relaxed">
-                        A sign-in prompt was sent to your already signed-in device. Tap{" "}
-                        <strong>Yes, it&apos;s me</strong> and then tap{" "}
-                        <strong>{approvalChallenge.verificationNumber}</strong> to sign in.
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-2 text-xs text-[#5a655e]">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2a7de1]" />
-                        Waiting for approval...
+                    <h1 className="text-3xl font-semibold text-[#181c1a] tracking-tight">
+                      2-Step Verification
+                    </h1>
+                    <div className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border border-[#e5e7e2] bg-[#f8f8f6] text-xs font-medium text-[#181c1a]">
+                      <span className="w-5 h-5 rounded-full bg-[#2a7de1] text-white flex items-center justify-center">
+                        <User className="w-3 h-3" />
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setApprovalChallenge(null)}
-                        className="text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
-                      >
-                        Cancel
-                      </button>
+                      <span className="truncate max-w-[240px]">
+                        {approvalChallenge.email}
+                      </span>
                     </div>
+                    <p className="text-xs text-[#5a655e] leading-relaxed">
+                      To help keep your account safe, OneBox wants to verify it&apos;s really you trying to sign in.
+                    </p>
                   </motion.div>
                 ) : step === "email" ? (
                   <motion.div
@@ -451,25 +436,39 @@ export default function LoginPage() {
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -14 }}
                     transition={{ duration: 0.18 }}
-                    className="space-y-5"
+                    className="space-y-6"
                   >
-                    <div className="p-6 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] text-center space-y-3">
-                      <p className="text-xs font-semibold text-[#2a7de1] uppercase tracking-wider">
-                        2-Step Device Verification
-                      </p>
-                      <div className="mx-auto w-20 h-20 rounded-full bg-white border-2 border-[#2a7de1] shadow-xs flex items-center justify-center text-3xl font-bold text-[#181c1a]">
-                        {approvalChallenge.verificationNumber}
+                    <div className="flex justify-center">
+                      <div className="w-16 h-24 rounded-2xl border-[3px] border-[#3c4043] bg-[#f8f9fa] flex flex-col items-center justify-between p-2 shadow-xs">
+                        <div className="w-5 h-1 rounded-full bg-[#dadce0]" />
+                        <div className="w-full space-y-1.5 px-1">
+                          <div className="h-1.5 w-3/4 rounded bg-[#dadce0]" />
+                          <div className="h-1.5 w-1/2 rounded bg-[#dadce0]" />
+                          <div className="h-3 w-full rounded bg-[#2a7de1]/85 mt-1" />
+                        </div>
+                        <div className="w-3 h-1 rounded-full bg-[#dadce0]" />
                       </div>
-                      <p className="text-sm font-semibold text-[#181c1a]">
-                        Check your signed-in OneBox device
-                      </p>
+                    </div>
+
+                    <div className="space-y-2 text-center sm:text-left">
+                      <h2 className="text-base font-semibold text-[#181c1a]">
+                        Check your signed-in device
+                      </h2>
                       <p className="text-xs text-[#5a655e] leading-relaxed">
-                        A sign-in prompt was sent to your already signed-in device. Tap{" "}
-                        <strong>Yes, it&apos;s me</strong> and then tap{" "}
-                        <strong>{approvalChallenge.verificationNumber}</strong> to sign in.
+                        OneBox sent a notification to your signed-in device. Tap{" "}
+                        <strong className="text-[#181c1a]">Yes, it&apos;s me</strong> on the prompt, then tap{" "}
+                        <strong className="text-[#181c1a]">{approvalChallenge.verificationNumber}</strong>{" "}
+                        to continue.
                       </p>
                     </div>
-                    <div className="flex items-center justify-between">
+
+                    <div className="py-2 text-center">
+                      <span className="text-5xl font-normal tracking-tight text-[#181c1a]">
+                        {approvalChallenge.verificationNumber}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-[#f2f3ef]">
                       <span className="inline-flex items-center gap-2 text-xs text-[#5a655e]">
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2a7de1]" />
                         Waiting for approval...

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { ShieldAlert, Smartphone, CheckCircle2, XCircle } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Bell, ShieldAlert, Smartphone, CheckCircle2, XCircle } from "lucide-react";
 
 interface PendingChallenge {
   challengeId: string;
@@ -24,6 +24,47 @@ export default function DeviceApprovalPrompt({
   const [challenge, setChallenge] = useState<PendingChallenge | null>(null);
   const [stage, setStage] = useState<"confirm" | "pick">("confirm");
   const [submitting, setSubmitting] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | "unsupported">(() => {
+    if (typeof window === "undefined" || typeof Notification === "undefined") {
+      return "unsupported";
+    }
+    return Notification.permission;
+  });
+  const notifiedChallengeIdRef = useRef<string | null>(null);
+
+  const fireSystemNotification = async (item: PendingChallenge) => {
+    if (typeof window === "undefined" || typeof Notification === "undefined") return;
+    if (Notification.permission !== "granted") return;
+    if (notifiedChallengeIdRef.current === item.challengeId) return;
+    notifiedChallengeIdRef.current = item.challengeId;
+
+    const title = "OneBox Sign-In Approval";
+    const options: NotificationOptions = {
+      body: `${item.email} — Sign-in attempt on ${item.newDeviceLabel} (${item.newIp}). Tap to approve.`,
+      icon: "/favicon.png",
+      badge: "/favicon.png",
+      tag: `onebox-2fa-${item.challengeId}`,
+      requireInteraction: true,
+      data: { url: "/inbox" },
+    };
+
+    try {
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        if (reg && typeof reg.showNotification === "function") {
+          await reg.showNotification(title, options);
+          return;
+        }
+      }
+      const n = new Notification(title, options);
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+    } catch {
+      // ignore notification API restrictions
+    }
+  };
 
   useEffect(() => {
     if (!activeEmail) return;
@@ -43,6 +84,9 @@ export default function DeviceApprovalPrompt({
           }
           return next;
         });
+        if (next) {
+          void fireSystemNotification(next);
+        }
       } catch {
         // ignore transient poll errors
       }
@@ -136,6 +180,24 @@ export default function DeviceApprovalPrompt({
             <p className="text-xs text-[#5a655e] leading-relaxed">
               Another device is trying to sign in to your OneBox account. Only approve if you recognize this attempt.
             </p>
+            {notifPermission === "default" && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (typeof Notification === "undefined") return;
+                  const perm = await Notification.requestPermission();
+                  setNotifPermission(perm);
+                  if (perm === "granted" && challenge) {
+                    notifiedChallengeIdRef.current = null;
+                    void fireSystemNotification(challenge);
+                  }
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#2a7de1]/8 hover:bg-[#2a7de1]/15 text-[11px] font-medium text-[#2a7de1] cursor-pointer transition-colors"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span>Enable Windows / Mobile PWA System Notifications</span>
+              </button>
+            )}
             <div className="grid grid-cols-2 gap-3 pt-1">
               <button
                 type="button"

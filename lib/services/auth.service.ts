@@ -35,7 +35,14 @@ export interface AuthTokenPayload {
 }
 
 function getJwtSecret(): string {
-  return process.env.JWT_SECRET || "dev-only-insecure-secret-change-in-env";
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("JWT_SECRET environment variable must be set in production.");
+    }
+    return "dev-only-insecure-secret-change-in-env";
+  }
+  return secret;
 }
 
 function getAesKey(): Buffer {

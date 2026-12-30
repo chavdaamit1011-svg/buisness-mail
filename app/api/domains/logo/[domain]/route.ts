@@ -46,6 +46,8 @@ export async function GET(
         "Content-Type": mimeType,
         "Cache-Control": "public, max-age=3600",
         "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       },
     });
   } catch {

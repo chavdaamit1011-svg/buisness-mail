@@ -139,3 +139,90 @@ export async function checkAndIncrementHourlyLimit(senderEmail: string): Promise
     limit,
   };
 }
+
+const LOGIN_WINDOW_SEC = 15 * 60;
+const LOGIN_MAX_ATTEMPTS = 10;
+
+declare global {
+  var __loginAttempts: Map<string, { count: number; resetAt: number }> | undefined;
+}
+
+function getLocalLoginMap() {
+  if (!global.__loginAttempts) {
+    global.__loginAttempts = new Map();
+  }
+  return global.__loginAttempts;
+}
+
+export async function checkLoginRateLimit(key: string): Promise<{
+  allowed: boolean;
+  retryAfterSeconds: number;
+}> {
+  if (isRedisConfigured()) {
+    const redisKey = `ratelimit:login:${key}`;
+    let count = 0;
+    let ttl = LOGIN_WINDOW_SEC;
+    if (isUpstashRestConfigured()) {
+      count = Number((await upstashCommand<number | null>(["GET", redisKey])) || 0);
+      if (count >= LOGIN_MAX_ATTEMPTS) {
+        ttl = Math.max(1, Number((await upstashCommand<number | null>(["TTL", redisKey])) || LOGIN_WINDOW_SEC));
+      }
+    } else {
+      const redis = getRedis()!;
+      count = Number((await redis.get(redisKey)) || 0);
+      if (count >= LOGIN_MAX_ATTEMPTS) {
+        ttl = Math.max(1, await redis.ttl(redisKey));
+      }
+    }
+    return { allowed: count < LOGIN_MAX_ATTEMPTS, retryAfterSeconds: ttl };
+  }
+
+  const map = getLocalLoginMap();
+  const now = Date.now();
+  const entry = map.get(key);
+  if (!entry || entry.resetAt <= now) {
+    if (entry) map.delete(key);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  return {
+    allowed: entry.count < LOGIN_MAX_ATTEMPTS,
+    retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+  };
+}
+
+export async function recordFailedLogin(key: string): Promise<void> {
+  if (isRedisConfigured()) {
+    const redisKey = `ratelimit:login:${key}`;
+    if (isUpstashRestConfigured()) {
+      const c = await upstashCommand<number>(["INCR", redisKey]);
+      if (c === 1) await upstashCommand(["EXPIRE", redisKey, LOGIN_WINDOW_SEC]);
+    } else {
+      const redis = getRedis()!;
+      const c = await redis.incr(redisKey);
+      if (c === 1) await redis.expire(redisKey, LOGIN_WINDOW_SEC);
+    }
+    return;
+  }
+
+  const map = getLocalLoginMap();
+  const now = Date.now();
+  const entry = map.get(key);
+  if (!entry || entry.resetAt <= now) {
+    map.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_SEC * 1000 });
+  } else {
+    entry.count += 1;
+  }
+}
+
+export async function clearFailedLogin(key: string): Promise<void> {
+  if (isRedisConfigured()) {
+    const redisKey = `ratelimit:login:${key}`;
+    if (isUpstashRestConfigured()) {
+      await upstashCommand(["DEL", redisKey]).catch(() => null);
+    } else {
+      await getRedis()?.del(redisKey).catch(() => null);
+    }
+    return;
+  }
+  getLocalLoginMap().delete(key);
+}

@@ -2,6 +2,11 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
 import {
+  checkLoginRateLimit,
+  clearFailedLogin,
+  recordFailedLogin,
+} from "@/lib/config/redis";
+import {
   encryptMailSecret,
   hashPassword,
   isAdminEmail,
@@ -38,6 +43,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { ok: false, error: "Email and password are required." },
         { status: 400 }
+      );
+    }
+
+    const rateKey = `${ipAddress}:${cleanEmail}`;
+    const rate = await checkLoginRateLimit(rateKey);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Too many failed login attempts. Try again in ${Math.ceil(rate.retryAfterSeconds / 60)} minute(s).`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
       );
     }
 
@@ -136,12 +156,14 @@ export async function POST(req: NextRequest) {
           "custom-imap":
             "Custom IMAP login failed. Verify your IMAP host, port, email, and password.",
         };
+        await recordFailedLogin(rateKey);
         return NextResponse.json(
           { ok: false, error: helpMap[detectedProvider] || "Login failed." },
           { status: 401 }
         );
       }
 
+      await clearFailedLogin(rateKey);
       const sid = crypto.randomUUID();
       await Promise.all([
         recordLoginActivity({
@@ -259,6 +281,7 @@ export async function POST(req: NextRequest) {
         if (!imapVerified) {
           const validDb = await verifyPassword(String(password), dbUser.password);
           if (!validDb) {
+            await recordFailedLogin(rateKey);
             return NextResponse.json(
               { ok: false, error: "Invalid email or password." },
               { status: 401 }
@@ -275,6 +298,7 @@ export async function POST(req: NextRequest) {
           ? "admin"
           : "user";
       } else if (!imapVerified) {
+        await recordFailedLogin(rateKey);
         return NextResponse.json(
           { ok: false, error: "Invalid email or password." },
           { status: 401 }
@@ -314,12 +338,14 @@ export async function POST(req: NextRequest) {
         provider: "password",
         status: "failed",
       });
+      await recordFailedLogin(rateKey);
       return NextResponse.json(
         { ok: false, error: "Invalid email or password." },
         { status: 401 }
       );
     }
 
+    await clearFailedLogin(rateKey);
     const sid = crypto.randomUUID();
     if (isDatabaseConfigured()) {
       await ensureSecurityTables();

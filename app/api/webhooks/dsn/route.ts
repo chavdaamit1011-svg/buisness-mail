@@ -10,7 +10,9 @@ export async function POST(req: NextRequest) {
   const webhookSecret = process.env.ONEBOX_DSN_WEBHOOK_SECRET || "";
   const providedSecret = req.headers.get("x-onebox-dsn-secret") || "";
 
-  if (!session?.email && (!webhookSecret || providedSecret !== webhookSecret)) {
+  const isAuthorizedAdmin = session?.role === "admin";
+  const hasValidSecret = Boolean(webhookSecret && providedSecret === webhookSecret);
+  if (!isAuthorizedAdmin && !hasValidSecret) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 

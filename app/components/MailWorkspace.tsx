@@ -402,6 +402,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const syncingRef = useRef(false);
   const autoCleanedIdsRef = useRef<Set<string>>(new Set());
+  const mailRuleAppliedRef = useRef<Set<string>>(new Set());
   const undoSendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [undoAction, setUndoAction] = useState<{ label: string; onUndo: () => void } | null>(null);
   const [isOffline, setIsOffline] = useState(
@@ -1292,6 +1293,149 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
     loggedInEmail,
     preferences.autoCleanEnabled,
     preferences.autoExpiryRules,
+    runImapAction,
+    showToast,
+  ]);
+
+  // Execute user-defined Inbox Filters & Automated Rules (mailRules)
+  useEffect(() => {
+    if (!loggedInEmail) return;
+    const rules = (preferences.mailRules || []).filter(
+      (r) => r.enabled && typeof r.contains === "string" && r.contains.trim().length > 0
+    );
+    if (rules.length === 0) return;
+
+    const starIds: string[] = [];
+    const readIds: string[] = [];
+    const archiveIds: string[] = [];
+    const trashIds: string[] = [];
+    const labelTasks: { messageId: string; labelId: string; snapshot: EmailMessage }[] = [];
+    const touchedIds = new Set<string>();
+
+    for (const m of emails) {
+      if (m.folder !== "inbox") continue;
+      for (const rule of rules) {
+        const execKey = `${m.id}::${rule.id}`;
+        if (mailRuleAppliedRef.current.has(execKey)) continue;
+
+        const needle = rule.contains.trim().toLowerCase();
+        let hay = "";
+        if (rule.field === "from") {
+          hay = `${m.senderName || ""} ${m.senderEmail || ""}`.toLowerCase();
+        } else if (rule.field === "body") {
+          hay = `${m.snippet || ""} ${m.body || ""}`.toLowerCase();
+        } else {
+          hay = (m.subject || "").toLowerCase();
+        }
+        if (!hay.includes(needle)) continue;
+
+        mailRuleAppliedRef.current.add(execKey);
+
+        if (rule.action === "star") {
+          if (!m.isStarred) {
+            starIds.push(m.id);
+            touchedIds.add(m.id);
+          }
+        } else if (rule.action === "mark_read") {
+          if (!m.isRead) {
+            readIds.push(m.id);
+            touchedIds.add(m.id);
+          }
+        } else if (rule.action === "archive") {
+          archiveIds.push(m.id);
+          touchedIds.add(m.id);
+        } else if (rule.action === "trash") {
+          trashIds.push(m.id);
+          touchedIds.add(m.id);
+        } else if (rule.action === "label" && rule.labelId) {
+          if (!m.labels.includes(rule.labelId)) {
+            labelTasks.push({ messageId: m.id, labelId: rule.labelId, snapshot: m });
+            touchedIds.add(m.id);
+          }
+        }
+      }
+    }
+
+    if (touchedIds.size === 0) return;
+
+    const starSet = new Set(starIds);
+    const readSet = new Set(readIds);
+    const archiveSet = new Set(archiveIds);
+    const trashSet = new Set(trashIds);
+    const labelMap = new Map<string, string[]>();
+    for (const t of labelTasks) {
+      const curr = labelMap.get(t.messageId) || [];
+      curr.push(t.labelId);
+      labelMap.set(t.messageId, curr);
+    }
+
+    let cancelled = false;
+    const applyRules = async () => {
+      if (starIds.length > 0) await runImapAction("inbox", starIds, "star");
+      if (readIds.length > 0) await runImapAction("inbox", readIds, "read");
+      if (archiveIds.length > 0) await runImapAction("inbox", archiveIds, "archive");
+      if (trashIds.length > 0) await runImapAction("inbox", trashIds, "trash");
+
+      if (labelTasks.length > 0) {
+        await Promise.all(
+          labelTasks.map((t) =>
+            fetch("/api/labels", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "assign",
+                messageId: t.messageId,
+                labelId: t.labelId,
+                messageSnapshot: t.snapshot,
+              }),
+            }).catch(() => null)
+          )
+        );
+      }
+
+      if (cancelled) return;
+
+      if (labelTasks.length > 0) {
+        const nextAssignments = { ...labelAssignmentsRef.current };
+        for (const t of labelTasks) {
+          const curr = nextAssignments[t.messageId] || [];
+          nextAssignments[t.messageId] = Array.from(new Set([...curr, t.labelId]));
+        }
+        labelAssignmentsRef.current = nextAssignments;
+        setLabelAssignments(nextAssignments);
+      }
+
+      setEmails((prev) =>
+        prev.map((m) => {
+          if (!touchedIds.has(m.id)) return m;
+          const addedLabels = labelMap.get(m.id);
+          return {
+            ...m,
+            isStarred: starSet.has(m.id) ? true : m.isStarred,
+            isRead: readSet.has(m.id) ? true : m.isRead,
+            folder: trashSet.has(m.id)
+              ? ("trash" as FolderId)
+              : archiveSet.has(m.id)
+              ? ("archive" as FolderId)
+              : m.folder,
+            labels: addedLabels
+              ? Array.from(new Set([...m.labels, ...addedLabels]))
+              : m.labels,
+          };
+        })
+      );
+
+      showToast(`Applied filter rules to ${touchedIds.size} email(s)`);
+    };
+
+    void applyRules();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    emails,
+    loggedInEmail,
+    preferences.mailRules,
     runImapAction,
     showToast,
   ]);

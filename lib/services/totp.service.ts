@@ -141,6 +141,20 @@ export async function ensureSecurityTables() {
       delegates_json JSONB NOT NULL DEFAULT '[]'::jsonb,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS login_approval_challenges (
+      challenge_id TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      target_number INTEGER NOT NULL,
+      options_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+      status TEXT NOT NULL DEFAULT 'pending',
+      new_device_label TEXT NOT NULL DEFAULT 'Browser',
+      new_ip TEXT NOT NULL DEFAULT 'unknown',
+      new_user_agent TEXT NOT NULL DEFAULT 'unknown',
+      new_provider TEXT NOT NULL DEFAULT 'stalwart',
+      payload_token TEXT NOT NULL DEFAULT '',
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `).catch(() => null);
 }
 
@@ -154,6 +168,19 @@ export async function upsertDeviceSession(input: {
   if (!isDatabaseConfigured()) return;
   await ensureSecurityTables();
   const deviceLabel = parseDeviceLabel(input.userAgent);
+  const cleanEmail = input.email.toLowerCase();
+  const cleanIp = input.ipAddress.slice(0, 120);
+
+  // Keep 1 active session row per (email, device_label, ip_address)
+  await query(
+    `DELETE FROM user_sessions
+     WHERE LOWER(email) = $1
+       AND device_label = $2
+       AND ip_address = $3
+       AND session_id <> $4`,
+    [cleanEmail, deviceLabel, cleanIp, input.sessionId]
+  ).catch(() => null);
+
   await query(
     `INSERT INTO user_sessions (session_id, email, device_label, ip_address, provider, user_agent, revoked, last_active_at)
      VALUES ($1, $2, $3, $4, $5, $6, FALSE, NOW())
@@ -162,12 +189,13 @@ export async function upsertDeviceSession(input: {
          ip_address = EXCLUDED.ip_address,
          provider = EXCLUDED.provider,
          user_agent = EXCLUDED.user_agent,
+         revoked = FALSE,
          last_active_at = NOW()`,
     [
       input.sessionId,
-      input.email.toLowerCase(),
+      cleanEmail,
       deviceLabel,
-      input.ipAddress.slice(0, 120),
+      cleanIp,
       input.provider,
       input.userAgent.slice(0, 300),
     ]

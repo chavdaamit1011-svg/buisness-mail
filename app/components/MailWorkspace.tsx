@@ -15,6 +15,7 @@ import SettingsModal, {
   WorkspacePreferences,
 } from "./SettingsModal";
 import LabelModal from "./LabelModal";
+import DeviceApprovalPrompt from "./DeviceApprovalPrompt";
 import OneBoxLoader from "./ui/OneBoxLoader";
 import { pageVariants } from "../../lib/motion";
 import {
@@ -3672,6 +3673,10 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
           </motion.div>
         )}
       </AnimatePresence>
+      <DeviceApprovalPrompt
+        activeEmail={loggedInEmail}
+        onStatusToast={(m) => showToast(m)}
+      />
     </motion.div>
   );
 }

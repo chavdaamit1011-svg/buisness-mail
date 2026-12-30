@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, ChevronDown, User, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Loader2, User, X } from "lucide-react";
 import BrandLogo from "../components/ui/BrandLogo";
 import OneBoxLoader from "../components/ui/OneBoxLoader";
 import { hoverScaleProps, pageVariants } from "../../lib/motion";
@@ -30,6 +30,12 @@ export default function LoginPage() {
   const [customSmtpPort, setCustomSmtpPort] = useState("465");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [approvalChallenge, setApprovalChallenge] = useState<{
+    challengeId: string;
+    verificationNumber: number;
+    email: string;
+    deviceLabel: string;
+  } | null>(null);
   const [savedAccounts, setSavedAccounts] = useState<
     Array<{ email: string; providerHint?: ProviderHint; lastUsedAt: number }>
   >([]);
@@ -233,6 +239,15 @@ export default function LoginPage() {
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "Login failed");
       }
+      if (data.requiresDeviceApproval && data.challengeId) {
+        setApprovalChallenge({
+          challengeId: data.challengeId,
+          verificationNumber: Number(data.verificationNumber),
+          email: data.email || email.trim().toLowerCase(),
+          deviceLabel: data.deviceLabel || "This device",
+        });
+        return;
+      }
       if (typeof window !== "undefined") {
         try {
           const cleanEmail = email.trim().toLowerCase();
@@ -253,6 +268,66 @@ export default function LoginPage() {
     }
   };
 
+  useEffect(() => {
+    if (!approvalChallenge) return;
+    let cancelled = false;
+
+    const poll = async () => {
+      try {
+        const res = await fetch(
+          `/api/auth/login-approval?challengeId=${encodeURIComponent(
+            approvalChallenge.challengeId
+          )}`,
+          { cache: "no-store" }
+        );
+        const data = await res.json().catch(() => null);
+        if (cancelled || !data) return;
+
+        if (data.status === "approved") {
+          const doneRes = await fetch("/api/auth/login-approval", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              challengeId: approvalChallenge.challengeId,
+              decision: "complete",
+            }),
+          });
+          const doneData = await doneRes.json().catch(() => null);
+          if (!doneRes.ok || !doneData?.ok) {
+            setApprovalChallenge(null);
+            setError(doneData?.error || "Could not complete approved sign-in.");
+            return;
+          }
+          try {
+            const cleanEmail = approvalChallenge.email.toLowerCase();
+            const next = [
+              { email: cleanEmail, providerHint, lastUsedAt: Date.now() },
+              ...savedAccounts.filter((a) => a.email.toLowerCase() !== cleanEmail),
+            ].slice(0, 8);
+            localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          window.location.replace("/inbox");
+        } else if (data.status === "denied") {
+          setApprovalChallenge(null);
+          setError("Sign-in was denied or the wrong number was selected on your other device.");
+        } else if (data.status === "expired") {
+          setApprovalChallenge(null);
+          setError("Verification timed out. Please try signing in again.");
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+
+    const timer = setInterval(poll, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [approvalChallenge, providerHint, savedAccounts]);
+
   if (!mounted) {
     return <OneBoxLoader label="Loading Sign in..." />;
   }
@@ -272,7 +347,46 @@ export default function LoginPage() {
               <BrandLogo size="md" showSubtitle />
 
               <AnimatePresence mode="wait">
-                {step === "email" ? (
+                {approvalChallenge ? (
+                  <motion.div
+                    key="step-device-approval"
+                    initial={{ opacity: 0, x: 14 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -14 }}
+                    transition={{ duration: 0.18 }}
+                    className="space-y-5"
+                  >
+                    <div className="p-6 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] text-center space-y-3">
+                      <p className="text-xs font-semibold text-[#2a7de1] uppercase tracking-wider">
+                        2-Step Device Verification
+                      </p>
+                      <div className="mx-auto w-20 h-20 rounded-full bg-white border-2 border-[#2a7de1] shadow-xs flex items-center justify-center text-3xl font-bold text-[#181c1a]">
+                        {approvalChallenge.verificationNumber}
+                      </div>
+                      <p className="text-sm font-semibold text-[#181c1a]">
+                        Check your signed-in OneBox device
+                      </p>
+                      <p className="text-xs text-[#5a655e] leading-relaxed">
+                        A sign-in prompt was sent to your already signed-in device. Tap{" "}
+                        <strong>Yes, it&apos;s me</strong> and then tap{" "}
+                        <strong>{approvalChallenge.verificationNumber}</strong> to sign in.
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-2 text-xs text-[#5a655e]">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2a7de1]" />
+                        Waiting for approval...
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setApprovalChallenge(null)}
+                        className="text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </motion.div>
+                ) : step === "email" ? (
                   <motion.div
                     key="left-email"
                     initial={{ opacity: 0, x: -10 }}
@@ -330,7 +444,46 @@ export default function LoginPage() {
               )}
 
               <AnimatePresence mode="wait">
-                {step === "email" ? (
+                {approvalChallenge ? (
+                  <motion.div
+                    key="step-device-approval"
+                    initial={{ opacity: 0, x: 14 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -14 }}
+                    transition={{ duration: 0.18 }}
+                    className="space-y-5"
+                  >
+                    <div className="p-6 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] text-center space-y-3">
+                      <p className="text-xs font-semibold text-[#2a7de1] uppercase tracking-wider">
+                        2-Step Device Verification
+                      </p>
+                      <div className="mx-auto w-20 h-20 rounded-full bg-white border-2 border-[#2a7de1] shadow-xs flex items-center justify-center text-3xl font-bold text-[#181c1a]">
+                        {approvalChallenge.verificationNumber}
+                      </div>
+                      <p className="text-sm font-semibold text-[#181c1a]">
+                        Check your signed-in OneBox device
+                      </p>
+                      <p className="text-xs text-[#5a655e] leading-relaxed">
+                        A sign-in prompt was sent to your already signed-in device. Tap{" "}
+                        <strong>Yes, it&apos;s me</strong> and then tap{" "}
+                        <strong>{approvalChallenge.verificationNumber}</strong> to sign in.
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-2 text-xs text-[#5a655e]">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2a7de1]" />
+                        Waiting for approval...
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setApprovalChallenge(null)}
+                        className="text-xs font-medium text-[#2a7de1] hover:underline cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </motion.div>
+                ) : step === "email" ? (
                   <motion.form
                     key="step-email"
                     initial={{ opacity: 0, x: 14 }}

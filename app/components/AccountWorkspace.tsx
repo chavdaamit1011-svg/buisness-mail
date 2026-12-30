@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
+import DeviceApprovalPrompt from "./DeviceApprovalPrompt";
 import {
   ArrowLeft,
   Camera,
@@ -1718,58 +1719,6 @@ export default function AccountWorkspace() {
                     </div>
                   )}
                 </div>
-
-                {/* Login Activity Logs */}
-                <div className="bg-white rounded-3xl border border-[#e5e7e2] p-6 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#181c1a]">
-                      <LogIn className="w-4 h-4 text-[#2a7de1]" />
-                      <span>Recent Sign-In Activity</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void loadSecurityData()}
-                      className="text-[11px] text-[#2a7de1] hover:underline cursor-pointer"
-                    >
-                      Refresh
-                    </button>
-                  </div>
-                  {loginLogs.length === 0 ? (
-                    <p className="text-xs text-[#5a655e]">
-                      No sign-in activity recorded yet.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-[#f2f3ef] text-xs max-h-64 overflow-y-auto">
-                      {loginLogs.map((log) => (
-                        <div key={log.id} className="py-2.5 flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="font-medium text-[#181c1a] truncate">
-                              {log.email ? `${log.email} · ` : ""}
-                              {log.deviceLabel || log.ipAddress} · {log.provider}
-                            </p>
-                            <p className="text-[11px] text-[#5a655e] truncate">
-                              IP {log.ipAddress} · {log.userAgent}
-                            </p>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                log.status === "success"
-                                  ? "bg-[#046638]/10 text-[#046638]"
-                                  : "bg-red-100 text-red-700"
-                              }`}
-                            >
-                              {log.status}
-                            </span>
-                            <p className="text-[10px] text-[#5a655e] mt-0.5">
-                              {new Date(log.createdAt).toLocaleString()}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
               </motion.div>
             )}
 
@@ -2247,6 +2196,7 @@ export default function AccountWorkspace() {
           </AnimatePresence>
         </main>
       </div>
+      <DeviceApprovalPrompt activeEmail={profile?.email || null} />
     </div>
   );
 }

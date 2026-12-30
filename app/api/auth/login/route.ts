@@ -20,6 +20,7 @@ import { verifyImapCredentials } from "@/lib/services/imap.service";
 import {
   ensureSecurityTables,
   getClientIp,
+  parseDeviceLabel,
   recordLoginActivity,
   upsertDeviceSession,
 } from "@/lib/services/totp.service";
@@ -347,8 +348,70 @@ export async function POST(req: NextRequest) {
 
     await clearFailedLogin(rateKey);
     const sid = crypto.randomUUID();
+    const token = signAuthToken({
+      userId,
+      email: cleanEmail,
+      role,
+      sid,
+      encryptedPass: encryptMailSecret(String(password)),
+    });
+
+    const existingTokens = readAccountTokensCookie(req);
+    const alreadySignedInHere = Boolean(existingTokens[cleanEmail]);
+
     if (isDatabaseConfigured()) {
       await ensureSecurityTables();
+
+      // If this account already has an active session on another device/browser,
+      // require Gmail-style number-matching approval from that signed-in device.
+      if (!alreadySignedInHere) {
+        const activeOtherRes = await query<{ session_id: string }>(
+          `SELECT session_id
+           FROM user_sessions
+           WHERE LOWER(email) = $1 AND revoked = FALSE
+           LIMIT 1`,
+          [cleanEmail]
+        ).catch(() => null);
+
+        if (activeOtherRes?.rows?.[0]) {
+          const targetNum = crypto.randomInt(10, 99);
+          const pool = new Set<number>([targetNum]);
+          while (pool.size < 3) {
+            pool.add(crypto.randomInt(10, 99));
+          }
+          const options = Array.from(pool).sort(() => crypto.randomInt(0, 3) - 1);
+          const challengeId = crypto.randomUUID();
+          const newDeviceLabel = parseDeviceLabel(userAgent);
+
+          await query(
+            `INSERT INTO login_approval_challenges (
+               challenge_id, email, target_number, options_json, status,
+               new_device_label, new_ip, new_user_agent, new_provider, payload_token, expires_at
+             )
+             VALUES ($1, $2, $3, $4::jsonb, 'pending', $5, $6, $7, 'stalwart', $8, NOW() + INTERVAL '3 minutes')`,
+            [
+              challengeId,
+              cleanEmail,
+              targetNum,
+              JSON.stringify(options),
+              newDeviceLabel,
+              ipAddress.slice(0, 120),
+              userAgent.slice(0, 300),
+              token,
+            ]
+          );
+
+          return NextResponse.json({
+            ok: true,
+            requiresDeviceApproval: true,
+            challengeId,
+            verificationNumber: targetNum,
+            email: cleanEmail,
+            deviceLabel: newDeviceLabel,
+          });
+        }
+      }
+
       await Promise.all([
         recordLoginActivity({
           email: cleanEmail,
@@ -366,14 +429,6 @@ export async function POST(req: NextRequest) {
         }),
       ]);
     }
-
-    const token = signAuthToken({
-      userId,
-      email: cleanEmail,
-      role,
-      sid,
-      encryptedPass: encryptMailSecret(String(password)),
-    });
 
     const response = NextResponse.json({
       ok: true,
@@ -393,7 +448,6 @@ export async function POST(req: NextRequest) {
       maxAge: 60 * 60 * 24 * 7,
     });
 
-    const existingTokens = readAccountTokensCookie(req);
     existingTokens[cleanEmail] = token;
     response.cookies.set(
       "onebox_accounts",

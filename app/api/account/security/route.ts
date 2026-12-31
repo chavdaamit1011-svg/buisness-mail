@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { enforceRateLimit } from "@/lib/config/rate-limit";
 import {
   getSessionFromRequest,
   readAccountTokensCookie,
@@ -228,6 +229,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const limitRes = await enforceRateLimit(req, "auth", "acct-security");
+  if (limitRes) return limitRes;
+
   const session = getSessionFromRequest(req);
   if (!session?.email) {
     return NextResponse.json(

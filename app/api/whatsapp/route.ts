@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { validateAttachmentUpload } from "@/lib/validation/upload-safety";
 import { requireApiSession } from "@/lib/services/api-key.service";
 import {
   getUserPermissions,
@@ -248,10 +249,21 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
+      const check = validateAttachmentUpload({
+        filename: fileName,
+        content: base64,
+        contentType: mimeType,
+      });
+      if (!check.ok) {
+        return NextResponse.json(
+          { ok: false, error: check.error },
+          { status: 400 }
+        );
+      }
       await sendWhatsAppMedia(waUserKey, jid, {
-        base64,
-        mimeType,
-        fileName,
+        base64: check.content,
+        mimeType: check.contentType,
+        fileName: check.filename,
         caption,
       });
       return NextResponse.json({ ok: true, ...getWhatsAppState(waUserKey, jid) });

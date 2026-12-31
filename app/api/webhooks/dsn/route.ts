@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { enforceRateLimit } from "@/lib/config/rate-limit";
 import { getSessionFromRequest } from "@/lib/services/auth.service";
 import {
   processInboundReportMime,
@@ -6,6 +7,9 @@ import {
 } from "@/lib/services/tracking.service";
 
 export async function POST(req: NextRequest) {
+  const limitRes = await enforceRateLimit(req, "public", "dsn");
+  if (limitRes) return limitRes;
+
   const session = getSessionFromRequest(req);
   const webhookSecret = process.env.ONEBOX_DSN_WEBHOOK_SECRET || "";
   const providedSecret = req.headers.get("x-onebox-dsn-secret") || "";

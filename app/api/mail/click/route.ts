@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { enforceRateLimit } from "@/lib/config/rate-limit";
 import {
   classifyUserAgent,
   ensureTrackingTables,
@@ -9,6 +10,9 @@ import {
 } from "@/lib/services/tracking.service";
 
 export async function GET(req: NextRequest) {
+  const limitRes = await enforceRateLimit(req, "public", "click");
+  if (limitRes) return limitRes;
+
   const rawToken = req.nextUrl.searchParams.get("t")?.trim() || "";
   if (!rawToken) {
     return NextResponse.json({ ok: false, error: "Missing link token" }, { status: 400 });

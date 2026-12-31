@@ -1,11 +1,14 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { serverError } from "@/lib/config/api-error";
 import {
-  checkLoginRateLimit,
-  clearFailedLogin,
-  recordFailedLogin,
-} from "@/lib/config/redis";
+  checkAuthBackoff,
+  clearAuthFailures,
+  enforceRateLimit,
+  recordAuthFailure,
+} from "@/lib/config/rate-limit";
+import { parseJsonObject, validateLoginInput } from "@/lib/validation/schemas";
 import {
   encryptMailSecret,
   hashPassword,
@@ -27,37 +30,37 @@ import {
 
 export async function POST(req: NextRequest) {
   try {
+    const ipLimitRes = await enforceRateLimit(req, "auth", "login");
+    if (ipLimitRes) return ipLimitRes;
+
+    const parsedBody = await parseJsonObject(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const validated = validateLoginInput(parsedBody.data);
+    if (!validated.ok) return validated.response;
+
     const {
-      email,
+      email: cleanEmail,
       password,
       providerHint,
       customImapHost,
       customImapPort,
       customSmtpHost,
       customSmtpPort,
-    } = await req.json();
-    const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    } = validated.data;
     const ipAddress = getClientIp(req);
     const userAgent = req.headers.get("user-agent") || "unknown";
 
-    if (!cleanEmail || !password) {
-      return NextResponse.json(
-        { ok: false, error: "Email and password are required." },
-        { status: 400 }
-      );
-    }
-
-    const rateKey = `${ipAddress}:${cleanEmail}`;
-    const rate = await checkLoginRateLimit(rateKey);
-    if (!rate.allowed) {
+    const rateKey = cleanEmail;
+    const backoff = await checkAuthBackoff(rateKey);
+    if (!backoff.allowed) {
       return NextResponse.json(
         {
           ok: false,
-          error: `Too many failed login attempts. Try again in ${Math.ceil(rate.retryAfterSeconds / 60)} minute(s).`,
+          error: `Too many failed login attempts. Try again in ${backoff.retryAfterSeconds} second(s).`,
         },
         {
           status: 429,
-          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+          headers: { "Retry-After": String(backoff.retryAfterSeconds) },
         }
       );
     }
@@ -157,14 +160,14 @@ export async function POST(req: NextRequest) {
           "custom-imap":
             "Custom IMAP login failed. Verify your IMAP host, port, email, and password.",
         };
-        await recordFailedLogin(rateKey);
+        await recordAuthFailure(rateKey);
         return NextResponse.json(
           { ok: false, error: helpMap[detectedProvider] || "Login failed." },
           { status: 401 }
         );
       }
 
-      await clearFailedLogin(rateKey);
+      await clearAuthFailures(rateKey);
       const sid = crypto.randomUUID();
       await Promise.all([
         recordLoginActivity({
@@ -282,7 +285,7 @@ export async function POST(req: NextRequest) {
         if (!imapVerified) {
           const validDb = await verifyPassword(String(password), dbUser.password);
           if (!validDb) {
-            await recordFailedLogin(rateKey);
+            await recordAuthFailure(rateKey);
             return NextResponse.json(
               { ok: false, error: "Invalid email or password." },
               { status: 401 }
@@ -299,7 +302,7 @@ export async function POST(req: NextRequest) {
           ? "admin"
           : "user";
       } else if (!imapVerified) {
-        await recordFailedLogin(rateKey);
+        await recordAuthFailure(rateKey);
         return NextResponse.json(
           { ok: false, error: "Invalid email or password." },
           { status: 401 }
@@ -339,14 +342,14 @@ export async function POST(req: NextRequest) {
         provider: "password",
         status: "failed",
       });
-      await recordFailedLogin(rateKey);
+      await recordAuthFailure(rateKey);
       return NextResponse.json(
         { ok: false, error: "Invalid email or password." },
         { status: 401 }
       );
     }
 
-    await clearFailedLogin(rateKey);
+    await clearAuthFailures(rateKey);
     const sid = crypto.randomUUID();
     const token = signAuthToken({
       userId,
@@ -462,12 +465,6 @@ export async function POST(req: NextRequest) {
 
     return response;
   } catch (err) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: err instanceof Error ? err.message : "Login failed.",
-      },
-      { status: 500 }
-    );
+    return serverError("auth/login:POST", err, "Login failed. Please try again.");
   }
 }

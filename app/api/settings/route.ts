@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { serverError } from "@/lib/config/api-error";
+import { enforceRateLimit } from "@/lib/config/rate-limit";
+import { validateImageDataUrl } from "@/lib/validation/upload-safety";
 import { getSessionFromRequest } from "@/lib/services/auth.service";
+import {
+  assertEmail,
+  assertEnum,
+  parseJsonObject,
+  validationError,
+} from "@/lib/validation/schemas";
 
 export interface SignatureItem {
   id: string;
@@ -259,13 +268,47 @@ export async function PATCH(req: NextRequest) {
   }
 
   try {
+    const limitRes = await enforceRateLimit(req, "api", "settings");
+    if (limitRes) return limitRes;
+
     await ensureSettingsTables();
-    const body = await req.json();
+    const parsedBody = await parseJsonObject(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const body = parsedBody.data as Record<string, any>;
+
+    const allowedSizes = [10, 25, 50, 100];
+    if (body.pageSize !== undefined && !allowedSizes.includes(Number(body.pageSize))) {
+      return validationError("pageSize must be 10, 25, 50, or 100.");
+    }
+    const allowedUndo = [0, 5, 10, 20, 30];
+    if (
+      body.undoSendSeconds !== undefined &&
+      !allowedUndo.includes(Number(body.undoSendSeconds))
+    ) {
+      return validationError("undoSendSeconds must be 0, 5, 10, 20, or 30.");
+    }
+    try {
+      assertEnum(body.density, "density", ["comfortable", "cozy", "compact"] as const);
+      assertEnum(body.wallpaperTextTone, "wallpaperTextTone", [
+        "auto",
+        "light",
+        "dark",
+      ] as const);
+      const fwd = body.autoForwarding as Record<string, unknown> | undefined;
+      if (fwd?.enabled && fwd?.forwardTo) {
+        assertEmail(fwd.forwardTo, "autoForwarding.forwardTo", true);
+      }
+    } catch (err) {
+      return validationError(
+        err instanceof Error ? err.message : "Invalid settings value."
+      );
+    }
+
     const language =
       typeof body?.language === "string" && body.language.trim()
         ? body.language.trim()
         : "en-US";
-    const allowedSizes = [10, 25, 50, 100];
     const rawSize = Number(body?.pageSize || 50);
     const pageSize = allowedSizes.includes(rawSize) ? rawSize : 50;
     const themeId =
@@ -274,6 +317,25 @@ export async function PATCH(req: NextRequest) {
         : "classic";
     const wallpaperUrl =
       typeof body?.wallpaperUrl === "string" ? body.wallpaperUrl : "";
+    if (wallpaperUrl.startsWith("data:")) {
+      const wpCheck = validateImageDataUrl(wallpaperUrl, 2 * 1024 * 1024);
+      if (!wpCheck.ok) {
+        return validationError(wpCheck.error);
+      }
+    }
+    if (Array.isArray(body?.signatures)) {
+      for (const sig of body.signatures) {
+        if (sig && typeof sig === "object" && typeof (sig as { imageUrl?: unknown }).imageUrl === "string") {
+          const sigImg = String((sig as { imageUrl: string }).imageUrl).trim();
+          if (sigImg) {
+            const sigCheck = validateImageDataUrl(sigImg, 1024 * 1024);
+            if (!sigCheck.ok) {
+              return validationError(sigCheck.error);
+            }
+          }
+        }
+      }
+    }
     const wallpaperTextTone: "auto" | "light" | "dark" =
       body?.wallpaperTextTone === "light" || body?.wallpaperTextTone === "dark"
         ? body.wallpaperTextTone
@@ -365,13 +427,7 @@ export async function PATCH(req: NextRequest) {
       },
     });
   } catch (err) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: err instanceof Error ? err.message : "Failed to save settings.",
-      },
-      { status: 500 }
-    );
+    return serverError("settings:PATCH", err, "Failed to save settings.");
   }
 }
 

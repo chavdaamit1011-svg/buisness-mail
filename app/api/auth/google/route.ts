@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { enforceRateLimit } from "@/lib/config/rate-limit";
 import {
   getGoogleOAuthConfig,
   getPublicOrigin,
@@ -7,6 +8,8 @@ import {
 } from "@/lib/services/google-oauth.service";
 
 export async function GET(req: NextRequest) {
+  const limitRes = await enforceRateLimit(req, "auth", "google");
+  if (limitRes) return limitRes;
   const origin = getPublicOrigin(req);
 
   if (req.nextUrl.searchParams.get("check") === "1") {

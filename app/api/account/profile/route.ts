@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { serverError } from "@/lib/config/api-error";
+import { validateImageDataUrl } from "@/lib/validation/upload-safety";
 import {
   encryptMailSecret,
   getSessionFromRequest,
@@ -277,14 +279,14 @@ export async function PATCH(req: NextRequest) {
           { status: 400 }
         );
       }
-      const trimmed = rawAvatar.trim();
-      const isValidDataImg = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed);
-      if (!isValidDataImg || trimmed.length > 750_000) {
+      const imgCheck = validateImageDataUrl(rawAvatar, 550 * 1024);
+      if (!imgCheck.ok) {
         return NextResponse.json(
-          { ok: false, error: "Image must be PNG/JPG/WebP under 500 KB." },
+          { ok: false, error: imgCheck.error },
           { status: 400 }
         );
       }
+      const trimmed = imgCheck.url;
       const syncedCount = applyToAllLinked
         ? await applyProfileMetaToLinkedAccounts(req, session, { avatarUrl: trimmed })
         : (await applyProfileMetaForAccount({

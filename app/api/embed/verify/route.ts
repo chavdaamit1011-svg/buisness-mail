@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { enforceRateLimit } from "@/lib/config/rate-limit";
 import { encodeEmbedCookie, verifyEmbedApiKey } from "@/lib/services/api-key.service";
 import { getSessionFromRequest } from "@/lib/services/auth.service";
 
@@ -63,6 +64,9 @@ function extractAuthParams(req: NextRequest, body: Record<string, unknown> = {})
 }
 
 async function handleVerify(req: NextRequest, body: Record<string, unknown> = {}) {
+  const limitRes = await enforceRateLimit(req, "public", "embed");
+  if (limitRes) return withCors(limitRes);
+
   try {
     const { apiKey, deviceId, deviceName } = extractAuthParams(req, body);
 

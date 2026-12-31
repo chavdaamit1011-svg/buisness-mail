@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { enforceRateLimit } from "@/lib/config/rate-limit";
+import { parseJsonObject, validateMailActionInput } from "@/lib/validation/schemas";
 import { requireApiSession } from "@/lib/services/api-key.service";
 import {
   decryptMailSecret,
@@ -10,12 +12,20 @@ import { performImapAction } from "@/lib/services/imap.service";
 
 export async function POST(req: NextRequest) {
   try {
+    const limitRes = await enforceRateLimit(req, "api", "mail-action");
+    if (limitRes) return limitRes;
+
     const auth = await requireApiSession(req, "mail_send");
     if (!auth.ok) return auth.response;
     const session = auth.session;
-    const { folder, uids, action, accountEmail } = await req.json();
-    const targetAccount =
-      typeof accountEmail === "string" ? accountEmail.trim().toLowerCase() : "";
+
+    const parsedBody = await parseJsonObject(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const validated = validateMailActionInput(parsedBody.data);
+    if (!validated.ok) return validated.response;
+
+    const { folder, uids, action, accountEmail } = validated.data;
+    const targetAccount = accountEmail || "";
 
     let resolved: Awaited<ReturnType<typeof resolveSessionMailCreds>> | null = null;
     if (targetAccount && targetAccount !== session?.email?.toLowerCase()) {

@@ -1,6 +1,16 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { serverError } from "@/lib/config/api-error";
+import { enforceRateLimit } from "@/lib/config/rate-limit";
+import { validateAttachmentUpload } from "@/lib/validation/upload-safety";
+import {
+  assertEmailList,
+  assertPort,
+  assertString,
+  parseJsonObject,
+  validationError,
+} from "@/lib/validation/schemas";
 import { requireApiSession } from "@/lib/services/api-key.service";
 import {
   decryptMailSecret,
@@ -25,42 +35,63 @@ import {
 
 export async function POST(req: NextRequest) {
   try {
+    const limitRes = await enforceRateLimit(req, "api", "send-mail");
+    if (limitRes) return limitRes;
+
     const auth = await requireApiSession(req, "mail_send");
     if (!auth.ok) return auth.response;
     const session = auth.session;
-    const body = await req.json();
+
+    const parsedBody = await parseJsonObject(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const body = parsedBody.data as Record<string, any>;
+
+    let validatedTo: string;
+    let validatedCc: string | undefined;
+    let validatedBcc: string | undefined;
+    let validatedSubject: string;
+    let validatedSmtpHost: string | undefined;
+    let validatedSmtpPort: number | undefined;
+    try {
+      validatedTo = assertEmailList(body.to, "to") || "";
+      if (!validatedTo) return validationError("Valid recipient email address is required.");
+      validatedCc = assertEmailList(body.cc, "cc");
+      validatedBcc = assertEmailList(body.bcc, "bcc");
+      validatedSubject =
+        assertString(body.subject, "subject", {
+          min: 1,
+          max: 998,
+          allowNewlines: false,
+          required: true,
+        }) || "";
+      validatedSmtpHost =
+        assertString(body.smtpHost, "smtpHost", { max: 253 }) || undefined;
+      validatedSmtpPort = assertPort(body.smtpPort, "smtpPort");
+    } catch (err) {
+      return validationError(
+        err instanceof Error ? err.message : "Invalid email payload."
+      );
+    }
+
     const {
       from,
-      to,
-      cc,
-      bcc,
-      subject,
       text,
       html,
       confidentialExpiresAt,
       requestReadReceipt,
       trackingEnabled: rawTrackingEnabled,
       attachments,
-      smtpHost,
-      smtpPort,
       smtpUser,
       smtpPass,
       smtpSecure,
     } = body ?? {};
-
-    if (!to || typeof to !== "string" || !to.includes("@")) {
-      return NextResponse.json(
-        { ok: false, error: "Valid recipient email address is required." },
-        { status: 400 }
-      );
-    }
-
-    if (!subject || typeof subject !== "string") {
-      return NextResponse.json(
-        { ok: false, error: "Email subject is required." },
-        { status: 400 }
-      );
-    }
+    const to = validatedTo;
+    const cc = validatedCc;
+    const bcc = validatedBcc;
+    const subject = validatedSubject;
+    const smtpHost = validatedSmtpHost;
+    const smtpPort = validatedSmtpPort;
 
     const requestedFromEmail =
       typeof from === "string"
@@ -129,12 +160,33 @@ export async function POST(req: NextRequest) {
       from || resolvedSession?.user || resolvedUser || "noreply@localhost";
 
     // Real storage quota enforcement before sending (attachments + body)
-    const attachmentBytes = Array.isArray(attachments)
-      ? attachments.reduce((sum, att) => {
-          const b64 = typeof att?.content === "string" ? att.content.length : 0;
-          return sum + Math.floor((b64 * 3) / 4);
-        }, 0)
-      : 0;
+    const validatedAttachments: {
+      filename: string;
+      content: string;
+      contentType: string;
+    }[] = [];
+    let attachmentBytes = 0;
+    if (Array.isArray(attachments)) {
+      if (attachments.length > 20) {
+        return validationError("Maximum 20 attachments allowed per email.");
+      }
+      for (const att of attachments) {
+        const check = validateAttachmentUpload({
+          filename: att?.filename,
+          content: att?.content,
+          contentType: att?.contentType,
+        });
+        if (!check.ok) {
+          return validationError(check.error);
+        }
+        attachmentBytes += check.bytes;
+        validatedAttachments.push({
+          filename: check.filename,
+          content: check.content,
+          contentType: check.contentType,
+        });
+      }
+    }
     const outgoingBytes =
       Buffer.byteLength(typeof text === "string" ? text : "", "utf8") +
       Buffer.byteLength(typeof html === "string" ? html : "", "utf8") +
@@ -277,7 +329,7 @@ export async function POST(req: NextRequest) {
           ? confidentialExpiresAt
           : undefined,
       requestReadReceipt: Boolean(requestReadReceipt),
-      attachments: Array.isArray(attachments) ? attachments : undefined,
+      attachments: validatedAttachments.length > 0 ? validatedAttachments : undefined,
       smtpHost: resolvedHost,
       smtpPort: resolvedPort,
       smtpUser: resolvedUser,
@@ -355,11 +407,11 @@ export async function POST(req: NextRequest) {
       deliveredAt: deliveryStatus === "delivered" ? nowIso : undefined,
     });
   } catch (err) {
+    console.error("[send-mail:POST]", err);
     return NextResponse.json(
       {
         ok: false,
-        error:
-          err instanceof Error ? err.message : "Failed to dispatch email.",
+        error: "Failed to dispatch email. Please verify recipient and mail server settings.",
       },
       { status: 502 }
     );

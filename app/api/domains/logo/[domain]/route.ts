@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { enforceRateLimit } from "@/lib/config/rate-limit";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ domain: string }> }
 ) {
+  const limitRes = await enforceRateLimit(req, "public", "logo");
+  if (limitRes) return limitRes;
   if (!isDatabaseConfigured()) {
     return new NextResponse("Not configured", { status: 503 });
   }

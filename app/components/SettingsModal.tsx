@@ -20,6 +20,7 @@ import {
 import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import CustomSelect from "./ui/CustomSelect";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
+import { sendPwaSystemNotification } from "../../lib/notifications/pwa-notify";
 
 export interface SignatureItem {
   id: string;
@@ -1166,8 +1167,11 @@ export default function SettingsModal({
                       if (typeof Notification === "undefined") return;
                       const perm = await Notification.requestPermission();
                       if (perm === "granted") {
-                        new Notification("OneBox Notifications Enabled", {
-                          body: "You will now receive desktop alerts for new emails.",
+                        await sendPwaSystemNotification({
+                          title: "OneBox Notifications Enabled",
+                          body: "You will now receive mobile & desktop alerts for new emails, WhatsApp, and 2FA sign-ins.",
+                          tag: "onebox-notif-test",
+                          url: "/inbox",
                         });
                       }
                     }}

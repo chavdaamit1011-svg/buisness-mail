@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Bell, ShieldAlert, Smartphone, CheckCircle2, XCircle, User } from "lucide-react";
 import BrandLogo from "./ui/BrandLogo";
+import { sendPwaSystemNotification } from "../../lib/notifications/pwa-notify";
 
 interface PendingChallenge {
   challengeId: string;
@@ -34,36 +35,16 @@ export default function DeviceApprovalPrompt({
   const notifiedChallengeIdRef = useRef<string | null>(null);
 
   const fireSystemNotification = async (item: PendingChallenge) => {
-    if (typeof window === "undefined" || typeof Notification === "undefined") return;
-    if (Notification.permission !== "granted") return;
     if (notifiedChallengeIdRef.current === item.challengeId) return;
-    notifiedChallengeIdRef.current = item.challengeId;
-
-    const title = "OneBox Sign-In Approval";
-    const options: NotificationOptions = {
+    const sent = await sendPwaSystemNotification({
+      title: "OneBox Sign-In Approval",
       body: `${item.email} — Sign-in attempt on ${item.newDeviceLabel} (${item.newIp}). Tap to approve.`,
-      icon: "/favicon.png",
-      badge: "/favicon.png",
       tag: `onebox-2fa-${item.challengeId}`,
+      url: "/inbox",
       requireInteraction: true,
-      data: { url: "/inbox" },
-    };
-
-    try {
-      if ("serviceWorker" in navigator) {
-        const reg = await navigator.serviceWorker.ready;
-        if (reg && typeof reg.showNotification === "function") {
-          await reg.showNotification(title, options);
-          return;
-        }
-      }
-      const n = new Notification(title, options);
-      n.onclick = () => {
-        window.focus();
-        n.close();
-      };
-    } catch {
-      // ignore notification API restrictions
+    });
+    if (sent) {
+      notifiedChallengeIdRef.current = item.challengeId;
     }
   };
 

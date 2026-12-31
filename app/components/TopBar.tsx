@@ -26,6 +26,7 @@ import { EmailMessage, SmtpConfig } from "../types/mail";
 import BrandLogo from "./ui/BrandLogo";
 import Tooltip from "./ui/Tooltip";
 import { hoverScaleProps, modalVariants, springTransition } from "../../lib/motion";
+import { sendPwaSystemNotification } from "../../lib/notifications/pwa-notify";
 
 function getAvatarInitials(displayName?: string | null, email?: string | null): string {
   const name = (displayName || "").trim();
@@ -114,6 +115,7 @@ export default function TopBar({
     displayName?: string | null;
   } | null>(null);
   const [waUnread, setWaUnread] = useState(0);
+  const prevWaUnreadRef = useRef<number | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const avatarButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -125,7 +127,17 @@ export default function TopBar({
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (!cancelled && d?.ok) {
-            setWaUnread(Number(d.totalUnread || 0));
+            const nextCount = Number(d.totalUnread || 0);
+            if (prevWaUnreadRef.current !== null && nextCount > prevWaUnreadRef.current) {
+              void sendPwaSystemNotification({
+                title: "New WhatsApp Message",
+                body: `You have ${nextCount} unread WhatsApp message(s) in OneBox.`,
+                tag: "onebox-wa-unread",
+                url: "/whatsapp",
+              });
+            }
+            prevWaUnreadRef.current = nextCount;
+            setWaUnread(nextCount);
           }
         })
         .catch(() => null);

@@ -53,9 +53,12 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const targetUrl = (event.notification.data && event.notification.data.url) || "/inbox";
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
       for (const client of clients) {
         if ("focus" in client) {
+          if (targetUrl && "navigate" in client && client.url !== new URL(targetUrl, self.location.origin).href) {
+            await client.navigate(targetUrl).catch(() => null);
+          }
           return client.focus();
         }
       }

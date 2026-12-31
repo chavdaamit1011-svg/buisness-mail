@@ -16,6 +16,7 @@ import SettingsModal, {
 } from "./SettingsModal";
 import LabelModal from "./LabelModal";
 import DeviceApprovalPrompt from "./DeviceApprovalPrompt";
+import { sendPwaSystemNotification } from "../../lib/notifications/pwa-notify";
 import OneBoxLoader from "./ui/OneBoxLoader";
 import { pageVariants } from "../../lib/motion";
 import {
@@ -406,6 +407,8 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
   const mailRuleAppliedRef = useRef<Set<string>>(new Set());
   const vacationCheckedIdsRef = useRef<Set<string>>(new Set());
   const forwardCheckedIdsRef = useRef<Set<string>>(new Set());
+  const knownInboxIdsRef = useRef<Set<string>>(new Set());
+  const inboxBaselineReadyRef = useRef(false);
   const undoSendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [undoAction, setUndoAction] = useState<{ label: string; onUndo: () => void } | null>(null);
   const [isOffline, setIsOffline] = useState(
@@ -1572,6 +1575,49 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
       cancelled = true;
     };
   }, [emails, loggedInEmail, preferences.autoForwarding, runImapAction, showToast]);
+
+  // Fire native OS / Mobile PWA notifications for newly arrived unread emails
+  useEffect(() => {
+    if (!loggedInEmail || !loadedFolders.inbox) return;
+    const inboxEmails = emails.filter((m) => m.folder === "inbox");
+    if (!inboxBaselineReadyRef.current) {
+      for (const m of inboxEmails) {
+        knownInboxIdsRef.current.add(m.id);
+      }
+      inboxBaselineReadyRef.current = true;
+      return;
+    }
+
+    const newlyArrived = inboxEmails.filter(
+      (m) => !knownInboxIdsRef.current.has(m.id)
+    );
+    for (const m of newlyArrived) {
+      knownInboxIdsRef.current.add(m.id);
+    }
+
+    const unreadNew = newlyArrived.filter((m) => !m.isRead);
+    if (unreadNew.length === 0) return;
+
+    if (unreadNew.length === 1) {
+      const m = unreadNew[0];
+      void sendPwaSystemNotification({
+        title: m.senderName || m.senderEmail || "New Email",
+        body: m.subject || m.snippet || "New message in OneBox",
+        tag: `onebox-mail-${m.id}`,
+        url: `/inbox/${encodeURIComponent(m.id)}`,
+      });
+    } else {
+      void sendPwaSystemNotification({
+        title: `${unreadNew.length} New Emails in OneBox`,
+        body: unreadNew
+          .slice(0, 3)
+          .map((m) => m.senderName || m.senderEmail)
+          .join(", "),
+        tag: "onebox-mail-batch",
+        url: "/inbox",
+      });
+    }
+  }, [emails, loadedFolders.inbox, loggedInEmail]);
 
   // Keyboard shortcuts: 'c' to compose, '/' to focus search, 'Escape' to close modals
   useEffect(() => {

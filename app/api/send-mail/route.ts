@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { serverError } from "@/lib/config/api-error";
 import { enforceRateLimit } from "@/lib/config/rate-limit";
 import { validateAttachmentUpload } from "@/lib/validation/upload-safety";
 import {

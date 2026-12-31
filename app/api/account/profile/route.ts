@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
-import { serverError } from "@/lib/config/api-error";
 import { validateImageDataUrl } from "@/lib/validation/upload-safety";
 import {
   encryptMailSecret,

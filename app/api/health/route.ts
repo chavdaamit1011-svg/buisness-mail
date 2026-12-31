@@ -24,15 +24,22 @@ export async function GET() {
     }
   }
 
-  return NextResponse.json({
-    ok: postgresStatus === "connected" && redisStatus === "connected",
-    services: {
-      postgres: postgresStatus,
-      redis: redisStatus,
-      smtpHost: process.env.SMTP_HOST || "localhost",
-      smtpPort: Number(process.env.SMTP_PORT || 1025),
-      imapHost: process.env.IMAP_HOST || "localhost",
-      imapPort: Number(process.env.IMAP_PORT || 993),
+  return NextResponse.json(
+    {
+      ok: postgresStatus === "connected" && redisStatus === "connected",
+      services: {
+        postgres: postgresStatus,
+        redis: redisStatus,
+        smtpHost: process.env.SMTP_HOST || "localhost",
+        smtpPort: Number(process.env.SMTP_PORT || 1025),
+        imapHost: process.env.IMAP_HOST || "localhost",
+        imapPort: Number(process.env.IMAP_PORT || 993),
+      },
     },
-  });
+    {
+      headers: {
+        "Cache-Control": "public, max-age=10, s-maxage=10",
+      },
+    }
+  );
 }

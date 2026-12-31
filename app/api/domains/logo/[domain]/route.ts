@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { cacheGet, cacheSet } from "@/lib/config/cache";
 import { enforceRateLimit } from "@/lib/config/rate-limit";
 
 export async function GET(
@@ -22,11 +23,16 @@ export async function GET(
   }
 
   try {
-    const res = await query<{ logo_url: string | null }>(
-      `SELECT logo_url FROM virtual_domains WHERE LOWER(name) = $1 LIMIT 1`,
-      [cleanDomain]
-    );
-    const logoUrl = res.rows[0]?.logo_url;
+    const cacheKey = `cache:domain_logo:${cleanDomain}`;
+    let logoUrl = await cacheGet<string | null>(cacheKey);
+    if (logoUrl === null) {
+      const res = await query<{ logo_url: string | null }>(
+        `SELECT logo_url FROM virtual_domains WHERE LOWER(name) = $1 LIMIT 1`,
+        [cleanDomain]
+      );
+      logoUrl = res.rows[0]?.logo_url || "";
+      await cacheSet(cacheKey, logoUrl, 300);
+    }
     if (!logoUrl) {
       return new NextResponse("Logo not found", { status: 404 });
     }
@@ -47,7 +53,7 @@ export async function GET(
     return new NextResponse(new Uint8Array(buffer), {
       headers: {
         "Content-Type": mimeType,
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",

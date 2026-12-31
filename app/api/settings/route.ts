@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, query } from "@/lib/config/db";
+import { cacheDel, cacheGet, cacheSet } from "@/lib/config/cache";
 import { serverError } from "@/lib/config/api-error";
 import { enforceRateLimit } from "@/lib/config/rate-limit";
 import { validateImageDataUrl } from "@/lib/validation/upload-safety";
@@ -197,47 +198,59 @@ export async function GET(req: NextRequest) {
 
   try {
     await ensureSettingsTables();
+    const userKey = session.email.toLowerCase();
+    const prefsCacheKey = `cache:prefs:${userKey}`;
+    const cachedPrefs = await cacheGet<UserSettingsData>(prefsCacheKey);
+
     const [prefRes, blockRes] = await Promise.all([
-      query<{
-        language: string;
-        page_size: number;
-        theme_id: string;
-        wallpaper_url: string;
-        wallpaper_text_tone: string | null;
-        extra_json: Partial<UserSettingsData> | null;
-      }>(
-        `SELECT language, page_size, theme_id, wallpaper_url, wallpaper_text_tone, extra_json
-         FROM user_preferences
-         WHERE LOWER(user_email) = $1
-         LIMIT 1`,
-        [session.email.toLowerCase()]
-      ),
+      cachedPrefs
+        ? Promise.resolve(null)
+        : query<{
+            language: string;
+            page_size: number;
+            theme_id: string;
+            wallpaper_url: string;
+            wallpaper_text_tone: string | null;
+            extra_json: Partial<UserSettingsData> | null;
+          }>(
+            `SELECT language, page_size, theme_id, wallpaper_url, wallpaper_text_tone, extra_json
+             FROM user_preferences
+             WHERE LOWER(user_email) = $1
+             LIMIT 1`,
+            [userKey]
+          ),
       query<{ id: number; email: string; created_at: string }>(
         `SELECT DISTINCT ON (LOWER(reported_sender))
                 id, reported_sender AS email, created_at
          FROM user_reports
          WHERE report_type = 'block' AND LOWER(reported_by) = $1
          ORDER BY LOWER(reported_sender), id DESC`,
-        [session.email.toLowerCase()]
+        [userKey]
       ),
     ]);
 
-    const row = prefRes.rows[0];
-    const toneRaw = row?.wallpaper_text_tone;
-    const wallpaperTextTone: "auto" | "light" | "dark" =
-      toneRaw === "light" || toneRaw === "dark" ? toneRaw : "auto";
-    const extra = row?.extra_json && typeof row.extra_json === "object" ? row.extra_json : {};
-    const settings: UserSettingsData = row
-      ? {
-          ...DEFAULT_SETTINGS,
-          ...extra,
-          language: row.language || "en-US",
-          pageSize: Number(row.page_size || 50),
-          themeId: row.theme_id || "classic",
-          wallpaperUrl: row.wallpaper_url || "",
-          wallpaperTextTone,
-        }
-      : DEFAULT_SETTINGS;
+    let settings: UserSettingsData;
+    if (cachedPrefs) {
+      settings = cachedPrefs;
+    } else {
+      const row = prefRes?.rows[0];
+      const toneRaw = row?.wallpaper_text_tone;
+      const wallpaperTextTone: "auto" | "light" | "dark" =
+        toneRaw === "light" || toneRaw === "dark" ? toneRaw : "auto";
+      const extra = row?.extra_json && typeof row.extra_json === "object" ? row.extra_json : {};
+      settings = row
+        ? {
+            ...DEFAULT_SETTINGS,
+            ...extra,
+            language: row.language || "en-US",
+            pageSize: Number(row.page_size || 50),
+            themeId: row.theme_id || "classic",
+            wallpaperUrl: row.wallpaper_url || "",
+            wallpaperTextTone,
+          }
+        : DEFAULT_SETTINGS;
+      await cacheSet(prefsCacheKey, settings, 120);
+    }
 
     return NextResponse.json({
       ok: true,
@@ -414,6 +427,8 @@ export async function PATCH(req: NextRequest) {
         JSON.stringify(extraJson),
       ]
     );
+
+    await cacheDel(`cache:prefs:${session.email.toLowerCase()}`);
 
     return NextResponse.json({
       ok: true,

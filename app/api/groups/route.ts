@@ -24,6 +24,7 @@ export interface MailGroupItem {
   imageUrl: string | null;
   createdBy: string;
   isAdmin: boolean;
+  isNew?: boolean;
   members: string[];
   memberDetails: MailGroupMemberDetail[];
   createdAt: string;
@@ -48,6 +49,7 @@ async function ensureGroupsTables() {
       PRIMARY KEY (group_id, member_email)
     );
     ALTER TABLE mail_group_members ADD COLUMN IF NOT EXISTS role VARCHAR(16) NOT NULL DEFAULT 'member';
+    ALTER TABLE mail_group_members ADD COLUMN IF NOT EXISTS seen_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS idx_mail_groups_owner
       ON mail_groups (LOWER(created_by), created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_mail_group_members_email
@@ -91,8 +93,8 @@ async function loadGroupById(groupId: number, viewerEmail: string): Promise<Mail
   const g = gRes.rows[0];
   if (!g) return null;
 
-  const mRes = await query<{ member_email: string; role: string }>(
-    `SELECT member_email, role
+  const mRes = await query<{ member_email: string; role: string; seen_at: string | null }>(
+    `SELECT member_email, role, seen_at
      FROM mail_group_members
      WHERE group_id = $1
      ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, added_at ASC, member_email ASC`,
@@ -100,13 +102,16 @@ async function loadGroupById(groupId: number, viewerEmail: string): Promise<Mail
   );
 
   const creator = g.created_by.toLowerCase();
+  const viewerLower = viewerEmail.toLowerCase();
   const memberDetails: MailGroupMemberDetail[] = mRes.rows.map((r) => ({
     email: r.member_email.toLowerCase(),
     role: r.role === "admin" || r.member_email.toLowerCase() === creator ? "admin" : "member",
   }));
+  const viewerRow = mRes.rows.find((r) => r.member_email.toLowerCase() === viewerLower);
+  const isNew = Boolean(viewerRow && !viewerRow.seen_at && viewerLower !== creator);
   const isAdmin =
-    creator === viewerEmail.toLowerCase() ||
-    memberDetails.some((m) => m.email === viewerEmail.toLowerCase() && m.role === "admin");
+    creator === viewerLower ||
+    memberDetails.some((m) => m.email === viewerLower && m.role === "admin");
 
   return {
     id: g.id,
@@ -115,6 +120,7 @@ async function loadGroupById(groupId: number, viewerEmail: string): Promise<Mail
     imageUrl: g.image_url || null,
     createdBy: creator,
     isAdmin,
+    isNew,
     members: memberDetails.map((m) => m.email),
     memberDetails,
     createdAt: g.created_at,
@@ -260,10 +266,10 @@ export async function POST(req: NextRequest) {
 
     for (const em of allMembers) {
       await query(
-        `INSERT INTO mail_group_members (group_id, member_email, role)
-         VALUES ($1, $2, $3)
+        `INSERT INTO mail_group_members (group_id, member_email, role, seen_at)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (group_id, member_email) DO UPDATE SET role = EXCLUDED.role`,
-        [groupId, em, em === creator ? "admin" : "member"]
+        [groupId, em, em === creator ? "admin" : "member", em === creator ? new Date().toISOString() : null]
       );
     }
 
@@ -304,6 +310,17 @@ export async function PATCH(req: NextRequest) {
     const existing = await loadGroupById(groupId, actor);
     if (!existing) {
       return NextResponse.json({ ok: false, error: "Group not found." }, { status: 404 });
+    }
+
+    // Any member can mark a group as seen
+    if (body.action === "mark_seen") {
+      await query(
+        `UPDATE mail_group_members
+         SET seen_at = COALESCE(seen_at, NOW())
+         WHERE group_id = $1 AND LOWER(member_email) = $2`,
+        [groupId, actor]
+      );
+      return NextResponse.json({ ok: true });
     }
 
     // Any member can leave a group (except sole admin when other members exist)
@@ -422,6 +439,13 @@ export async function PATCH(req: NextRequest) {
     const existingRoles = new Map(
       existing.memberDetails.map((m) => [m.email.toLowerCase(), m.role])
     );
+    const seenRes = await query<{ member_email: string; seen_at: string | null }>(
+      `SELECT member_email, seen_at FROM mail_group_members WHERE group_id = $1`,
+      [groupId]
+    );
+    const existingSeenMap = new Map(
+      seenRes.rows.map((r) => [r.member_email.toLowerCase(), r.seen_at])
+    );
     const finalMembers = Array.from(new Set([existing.createdBy, ...members]));
 
     await query(`DELETE FROM mail_group_members WHERE group_id = $1`, [groupId]);
@@ -432,10 +456,16 @@ export async function PATCH(req: NextRequest) {
           : existingRoles.get(em) === "admin"
           ? "admin"
           : "member";
+      const seenAt =
+        em === actor
+          ? new Date().toISOString()
+          : existingSeenMap.has(em)
+          ? existingSeenMap.get(em) ?? null
+          : null;
       await query(
-        `INSERT INTO mail_group_members (group_id, member_email, role)
-         VALUES ($1, $2, $3)`,
-        [groupId, em, role]
+        `INSERT INTO mail_group_members (group_id, member_email, role, seen_at)
+         VALUES ($1, $2, $3, $4)`,
+        [groupId, em, role, seenAt]
       );
     }
 

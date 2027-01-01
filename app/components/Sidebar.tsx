@@ -31,6 +31,7 @@ import {
   Users,
 } from "lucide-react";
 import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
+import type { MailGroupItem } from "./SettingsModal";
 import { hoverLiftProps, springTransition } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
 
@@ -52,6 +53,9 @@ interface SidebarProps {
   ) => void;
   onCompose: () => void;
   onOpenGroups?: () => void;
+  groups?: MailGroupItem[];
+  activeGroupId?: number | null;
+  onSelectGroup?: (group: MailGroupItem) => void;
   unreadCounts: Record<FolderId, number>;
   labelCounts?: Record<string, number>;
   hiddenFolders?: FolderId[];
@@ -117,6 +121,9 @@ export default function Sidebar({
   onUpdateLabel,
   onCompose,
   onOpenGroups,
+  groups = [],
+  activeGroupId = null,
+  onSelectGroup,
   unreadCounts,
   labelCounts = {},
   hiddenFolders = [],
@@ -702,6 +709,117 @@ export default function Sidebar({
                   </Tooltip>
                 );
               })}
+            </div>
+          )}
+
+          {collapsed && groups.length > 0 && (
+            <div className={`pt-2 mt-1 border-t flex flex-col items-center gap-1 ${hasWallpaper && lightText ? "border-white/20" : "border-[#e5e7e2]"}`}>
+              <Tooltip
+                content={
+                  groups.some((g) => g.isNew)
+                    ? "Groups (New group invite)"
+                    : `Groups (${groups.length})`
+                }
+                side="right"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = groups.find((g) => g.isNew) || groups[0];
+                    if (target && onSelectGroup) {
+                      onSelectGroup(target);
+                    } else {
+                      onOpenGroups?.();
+                    }
+                  }}
+                  className={`relative w-10 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                    activeGroupId
+                      ? "bg-[#2a7de1]/15 text-[#2a7de1]"
+                      : hasWallpaper && lightText
+                      ? "text-white/90 hover:bg-white/15"
+                      : "text-[#5a655e] hover:bg-[#f2f3ef]"
+                  }`}
+                >
+                  <Users className="w-4 h-4 shrink-0" />
+                  {groups.some((g) => g.isNew) && (
+                    <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-[#2a7de1] ring-2 ring-white" />
+                  )}
+                </button>
+              </Tooltip>
+            </div>
+          )}
+
+          {!collapsed && groups.length > 0 && (
+            <div className={`pt-1 pb-1 border-t ${hasWallpaper && lightText ? "border-white/20" : "border-[#e5e7e2]"}`}>
+              <div className="px-3 py-0.5 flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span className={`text-xs font-semibold ${hasWallpaper && lightText ? "text-white" : "text-[#181c1a]"}`}>
+                    Groups
+                  </span>
+                  {groups.some((g) => g.isNew) && (
+                    <span className="w-2 h-2 rounded-full bg-[#2a7de1]" />
+                  )}
+                </div>
+                {onOpenGroups && (
+                  <Tooltip content="Create or manage groups" side="right">
+                    <button
+                      type="button"
+                      onClick={onOpenGroups}
+                      className={`p-1.5 rounded-full cursor-pointer transition-colors ${
+                        hasWallpaper && lightText
+                          ? "hover:bg-white/15 text-white/90 hover:text-white"
+                          : "hover:bg-[#e5e7e2]/80 text-[#5a655e] hover:text-[#181c1a]"
+                      }`}
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </Tooltip>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-0.5 mt-0.5">
+                {groups.map((grp) => {
+                  const isGrpSelected = activeGroupId === grp.id;
+                  const gInitial = (grp.name[0] || "G").toUpperCase();
+                  return (
+                    <button
+                      key={grp.id}
+                      type="button"
+                      onClick={() => onSelectGroup?.(grp)}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-left text-[13px] transition-colors cursor-pointer ${
+                        isGrpSelected
+                          ? hasWallpaper && lightText
+                            ? "bg-white/25 text-white font-semibold"
+                            : "bg-[#2a7de1]/12 text-[#2a7de1] font-semibold"
+                          : hasWallpaper && lightText
+                          ? "text-white/90 hover:bg-white/15"
+                          : "text-[#181c1a] hover:bg-[#f2f3ef]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        {grp.imageUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={grp.imageUrl}
+                            alt={grp.name}
+                            className="w-4 h-4 rounded-full object-cover shrink-0"
+                          />
+                        ) : (
+                          <span className="w-4 h-4 rounded-full bg-[#2a7de1]/15 text-[#2a7de1] text-[9px] font-bold flex items-center justify-center shrink-0">
+                            {gInitial}
+                          </span>
+                        )}
+                        <span className="truncate">{grp.name}</span>
+                      </span>
+                      {grp.isNew && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#2a7de1] text-white text-[9px] font-bold shrink-0">
+                          New
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 

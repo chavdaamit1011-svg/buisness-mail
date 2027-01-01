@@ -41,6 +41,7 @@ export interface MailGroupItem {
   imageUrl: string | null;
   createdBy?: string;
   isAdmin?: boolean;
+  isNew?: boolean;
   members: string[];
   memberDetails?: MailGroupMemberDetail[];
   createdAt?: string;

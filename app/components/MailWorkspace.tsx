@@ -301,6 +301,7 @@ export default function MailWorkspace({
   const [activeCategory, setActiveCategory] = useState<CategoryTab>("primary");
 const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab, number>>>({});
   const [activeLabel, setActiveLabel] = useState<string | null>(null);
+  const [activeGroupId, setActiveGroupId] = useState<number | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -2025,6 +2026,15 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
       }
       if (operators.inFolder) {
         if (effectiveFolder !== operators.inFolder) return false;
+      } else if (activeGroupId) {
+        const selectedGrp = groups.find((g) => g.id === activeGroupId);
+        const matchesGroup =
+          m.groupId === activeGroupId ||
+          (selectedGrp?.name &&
+            m.groupName?.toLowerCase() === selectedGrp.name.toLowerCase());
+        if (!matchesGroup || effectiveFolder === "trash" || effectiveFolder === "spam") {
+          return false;
+        }
       } else if (activeLabel) {
         if (!m.labels.includes(activeLabel) || effectiveFolder === "trash") return false;
       } else if (isSearching && activeFolder !== "trash" && activeFolder !== "spam") {
@@ -2145,6 +2155,8 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
     activeFolder,
     activeCategory,
     activeLabel,
+    activeGroupId,
+    groups,
     searchQuery,
     onlyUnread,
     onlyAttachments,
@@ -2218,6 +2230,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
 
   const handleSelectFolder = (folder: FolderId) => {
     setActiveLabel(null);
+    setActiveGroupId(null);
     setSelectedIds([]);
     setCurrentPage(1);
     currentPageRef.current = 1;
@@ -2227,6 +2240,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
 
   const handleSelectLabel = (labelId: string) => {
     setActiveLabel(labelId);
+    setActiveGroupId(null);
     setSelectedIds([]);
     setCurrentPage(1);
     currentPageRef.current = 1;
@@ -2235,6 +2249,30 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
       if (params?.messageId) {
         router.push(`/${activeFolder}`);
       }
+    }
+  };
+
+  const handleSelectGroup = (grp: MailGroupItem) => {
+    setActiveGroupId(grp.id);
+    setActiveLabel(null);
+    setSelectedIds([]);
+    setCurrentPage(1);
+    currentPageRef.current = 1;
+    if (!splitPane) {
+      setActiveEmailId(null);
+      if (params?.messageId) {
+        router.push(`/${activeFolder}`);
+      }
+    }
+    if (grp.isNew) {
+      setGroups((prev) =>
+        prev.map((g) => (g.id === grp.id ? { ...g, isNew: false } : g))
+      );
+      void fetch("/api/groups", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: grp.id, action: "mark_seen" }),
+      }).catch(() => {});
     }
   };
 
@@ -3289,6 +3327,12 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
               setSettingsInitialTab("groups");
               setSmtpModalOpen(true);
             }}
+            groups={groups}
+            activeGroupId={activeGroupId}
+            onSelectGroup={(grp) => {
+              setSmtpModalOpen(false);
+              handleSelectGroup(grp);
+            }}
             unreadCounts={unreadCounts}
             labelCounts={labelCounts}
             hiddenFolders={hiddenFolders}
@@ -3355,6 +3399,13 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                     setMobileSidebarOpen(false);
                     setSettingsInitialTab("groups");
                     setSmtpModalOpen(true);
+                  }}
+                  groups={groups}
+                  activeGroupId={activeGroupId}
+                  onSelectGroup={(grp) => {
+                    setMobileSidebarOpen(false);
+                    setSmtpModalOpen(false);
+                    handleSelectGroup(grp);
                   }}
                   unreadCounts={unreadCounts}
                   labelCounts={labelCounts}
@@ -3489,11 +3540,68 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
               className={
                 splitPane
                   ? activeEmail
-                    ? "hidden lg:block lg:w-1/2 lg:min-w-[340px] h-full"
-                    : "w-full lg:w-1/2 lg:min-w-[340px] h-full"
-                  : "w-full h-full"
+                    ? "hidden lg:flex lg:flex-col lg:gap-2 lg:w-1/2 lg:min-w-[340px] h-full"
+                    : "flex flex-col gap-2 w-full lg:w-1/2 lg:min-w-[340px] h-full"
+                  : "flex flex-col gap-2 w-full h-full"
               }
             >
+              {activeGroupId && (() => {
+                const selectedGrp = groups.find((g) => g.id === activeGroupId);
+                if (!selectedGrp) return null;
+                return (
+                  <div className="px-4 py-2.5 rounded-2xl bg-white/95 border border-[#e5e7e2] shadow-2xs flex items-center justify-between gap-3 shrink-0">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {selectedGrp.imageUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={selectedGrp.imageUrl}
+                          alt={selectedGrp.name}
+                          className="w-9 h-9 rounded-xl object-cover border border-[#e5e7e2] shrink-0"
+                        />
+                      ) : (
+                        <span className="w-9 h-9 rounded-xl bg-[#2a7de1]/12 text-[#2a7de1] text-xs font-bold flex items-center justify-center shrink-0">
+                          {selectedGrp.name.slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-bold text-[#181c1a] truncate">
+                            {selectedGrp.name}
+                          </span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] font-semibold shrink-0">
+                            {selectedGrp.members.length} members
+                          </span>
+                        </div>
+                        {selectedGrp.description && (
+                          <p className="text-[11px] text-[#5a655e] truncate">
+                            {selectedGrp.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsInitialTab("groups");
+                          setSmtpModalOpen(true);
+                        }}
+                        className="px-3 py-1.5 rounded-full text-xs font-semibold border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                      >
+                        Group Info
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveGroupId(null)}
+                        className="px-3 py-1.5 rounded-full text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+                      >
+                        All Mails
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+              <div className="flex-1 min-h-0">
               <EmailList
                 emails={filteredEmails}
                 allInboxEmails={emails
@@ -3582,6 +3690,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                   void loadHealthAndInbox(activeFolder, false, nextPage);
                 }}
               />
+              </div>
             </div>
           )}
 

@@ -3607,6 +3607,45 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                     setGroups((prev) => prev.filter((g) => g.id !== groupId));
                     showToast("You exited the group.");
                   }}
+                  onDeleteGroup={async (groupId) => {
+                    const res = await fetch("/api/groups", {
+                      method: "DELETE",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ id: groupId }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || !data.ok) {
+                      showToast(data.error || "Could not delete group.");
+                      return;
+                    }
+                    setGroups((prev) => prev.filter((g) => g.id !== groupId));
+                    showToast("Group deleted for all members.");
+                  }}
+                  onUpdateGroupRole={async (groupId, memberEmail, role) => {
+                    const res = await fetch("/api/groups", {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        id: groupId,
+                        action: "set_role",
+                        memberEmail,
+                        role,
+                      }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || !data.ok || !data.group) {
+                      showToast(data.error || "Could not update member role.");
+                      return;
+                    }
+                    setGroups((prev) =>
+                      prev.map((g) => (g.id === groupId ? data.group : g))
+                    );
+                    showToast(
+                      role === "admin"
+                        ? `${memberEmail} is now a group admin.`
+                        : `${memberEmail} is no longer a group admin.`
+                    );
+                  }}
                   onBack={() => {
                     setActiveEmailId(null);
                     if (params?.messageId) {

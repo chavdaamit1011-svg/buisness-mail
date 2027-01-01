@@ -70,6 +70,12 @@ interface EmailDetailProps {
   groups?: MailGroupItem[];
   currentUserEmail?: string;
   onLeaveGroup?: (groupId: number) => Promise<void>;
+  onDeleteGroup?: (groupId: number) => Promise<void>;
+  onUpdateGroupRole?: (
+    groupId: number,
+    memberEmail: string,
+    role: "admin" | "member"
+  ) => Promise<void>;
   onBack: () => void;
   onToggleStar: (id: string) => void;
   onDelete: (id: string) => void;
@@ -350,6 +356,8 @@ export default function EmailDetail({
   groups = [],
   currentUserEmail,
   onLeaveGroup,
+  onDeleteGroup,
+  onUpdateGroupRole,
   onBack,
   onToggleStar,
   onDelete,
@@ -381,6 +389,9 @@ export default function EmailDetail({
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
   const [confirmExitGroup, setConfirmExitGroup] = useState(false);
   const [leavingGroup, setLeavingGroup] = useState(false);
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
+  const [deletingGroup, setDeletingGroup] = useState(false);
+  const [updatingRoleEmail, setUpdatingRoleEmail] = useState<string | null>(null);
   const [emojiMenuForId, setEmojiMenuForId] = useState<string | null>(null);
   const [moreMenuForId, setMoreMenuForId] = useState<string | null>(null);
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
@@ -1116,12 +1127,43 @@ export default function EmailDetail({
                                       </p>
                                     </div>
                                   </div>
-                                  {isAdmin && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] text-[10px] font-semibold shrink-0">
-                                      <Shield className="w-2.5 h-2.5" />
-                                      Admin
-                                    </span>
-                                  )}
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    {isAdmin && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] text-[10px] font-semibold">
+                                        <Shield className="w-2.5 h-2.5" />
+                                        Admin
+                                      </span>
+                                    )}
+                                    {matchedGroup.isAdmin &&
+                                      onUpdateGroupRole &&
+                                      !isSelf &&
+                                      matchedGroup.createdBy?.toLowerCase() !==
+                                        member.email.toLowerCase() && (
+                                        <button
+                                          type="button"
+                                          disabled={updatingRoleEmail === member.email}
+                                          onClick={async () => {
+                                            setUpdatingRoleEmail(member.email);
+                                            try {
+                                              await onUpdateGroupRole(
+                                                matchedGroup.id,
+                                                member.email,
+                                                isAdmin ? "member" : "admin"
+                                              );
+                                            } finally {
+                                              setUpdatingRoleEmail(null);
+                                            }
+                                          }}
+                                          className="px-2.5 py-1 rounded-full text-[10px] font-semibold border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer disabled:opacity-50"
+                                        >
+                                          {updatingRoleEmail === member.email
+                                            ? "Saving..."
+                                            : isAdmin
+                                            ? "Remove admin"
+                                            : "Make admin"}
+                                        </button>
+                                      )}
+                                  </div>
                                 </div>
                               );
                             })}
@@ -1136,54 +1178,147 @@ export default function EmailDetail({
                         )}
                       </div>
 
-                      {/* Exit Group Action */}
-                      {matchedGroup && onLeaveGroup && (
-                        <div className="bg-white rounded-2xl border border-[#e5e7e2] overflow-hidden">
-                          {!confirmExitGroup ? (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmExitGroup(true)}
-                              className="w-full px-4 py-3 flex items-center gap-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50/70 transition-colors cursor-pointer"
-                            >
-                              <LogOut className="w-4 h-4" />
-                              <span>Exit group</span>
-                            </button>
-                          ) : (
-                            <div className="px-4 py-3 flex items-center justify-between gap-2 bg-rose-50/60">
-                              <span className="text-xs font-medium text-rose-700">
-                                Exit &ldquo;{resolvedGroupName}&rdquo;?
-                              </span>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  disabled={leavingGroup}
-                                  onClick={() => setConfirmExitGroup(false)}
-                                  className="px-3 py-1 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:bg-[#f2f3ef] cursor-pointer"
-                                >
-                                  Cancel
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={leavingGroup}
-                                  onClick={async () => {
-                                    setLeavingGroup(true);
-                                    try {
-                                      await onLeaveGroup(matchedGroup.id);
-                                      setGroupInfoOpen(false);
-                                      setConfirmExitGroup(false);
-                                    } finally {
-                                      setLeavingGroup(false);
-                                    }
-                                  }}
-                                  className="px-3 py-1 rounded-full text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-60"
-                                >
-                                  {leavingGroup ? "Exiting..." : "Exit"}
-                                </button>
+                      {/* Exit Group & Delete Group Actions */}
+                      {matchedGroup && (onLeaveGroup || (matchedGroup.isAdmin && onDeleteGroup)) && (() => {
+                        const memberRows =
+                          matchedGroup.memberDetails &&
+                          matchedGroup.memberDetails.length > 0
+                            ? matchedGroup.memberDetails
+                            : matchedGroup.members.map((em) => ({
+                                email: em,
+                                role:
+                                  matchedGroup.createdBy?.toLowerCase() ===
+                                  em.toLowerCase()
+                                    ? ("admin" as const)
+                                    : ("member" as const),
+                              }));
+                        const adminCount = memberRows.filter(
+                          (m) =>
+                            m.role === "admin" ||
+                            matchedGroup.createdBy?.toLowerCase() ===
+                              m.email.toLowerCase()
+                        ).length;
+                        const isSoleAdminWithOthers =
+                          Boolean(matchedGroup.isAdmin) &&
+                          adminCount <= 1 &&
+                          memberRows.length > 1;
+
+                        return (
+                          <div className="bg-white rounded-2xl border border-[#e5e7e2] overflow-hidden divide-y divide-[#f2f3ef]">
+                            {onLeaveGroup && (
+                              <div>
+                                {isSoleAdminWithOthers ? (
+                                  <div className="px-4 py-3 space-y-1">
+                                    <div className="flex items-center gap-2 text-xs font-semibold text-[#5a655e]">
+                                      <LogOut className="w-4 h-4 text-[#5a655e]" />
+                                      <span>Exit group</span>
+                                    </div>
+                                    <p className="text-[11px] text-amber-700 leading-relaxed">
+                                      You are the only admin. Make another member an admin above before exiting, or delete the group below.
+                                    </p>
+                                  </div>
+                                ) : !confirmExitGroup ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setConfirmDeleteGroup(false);
+                                      setConfirmExitGroup(true);
+                                    }}
+                                    className="w-full px-4 py-3 flex items-center gap-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50/70 transition-colors cursor-pointer"
+                                  >
+                                    <LogOut className="w-4 h-4" />
+                                    <span>Exit group</span>
+                                  </button>
+                                ) : (
+                                  <div className="px-4 py-3 flex items-center justify-between gap-2 bg-rose-50/60">
+                                    <span className="text-xs font-medium text-rose-700">
+                                      Exit &ldquo;{resolvedGroupName}&rdquo;?
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        disabled={leavingGroup}
+                                        onClick={() => setConfirmExitGroup(false)}
+                                        className="px-3 py-1 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:bg-[#f2f3ef] cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={leavingGroup}
+                                        onClick={async () => {
+                                          setLeavingGroup(true);
+                                          try {
+                                            await onLeaveGroup(matchedGroup.id);
+                                            setGroupInfoOpen(false);
+                                            setConfirmExitGroup(false);
+                                          } finally {
+                                            setLeavingGroup(false);
+                                          }
+                                        }}
+                                        className="px-3 py-1 rounded-full text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-60"
+                                      >
+                                        {leavingGroup ? "Exiting..." : "Exit"}
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                            )}
+
+                            {matchedGroup.isAdmin && onDeleteGroup && (
+                              <div>
+                                {!confirmDeleteGroup ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setConfirmExitGroup(false);
+                                      setConfirmDeleteGroup(true);
+                                    }}
+                                    className="w-full px-4 py-3 flex items-center gap-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50/70 transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                    <span>Delete group for everyone</span>
+                                  </button>
+                                ) : (
+                                  <div className="px-4 py-3 flex items-center justify-between gap-2 bg-rose-50/60">
+                                    <span className="text-xs font-medium text-rose-700">
+                                      Delete &ldquo;{resolvedGroupName}&rdquo; and remove all members?
+                                    </span>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={deletingGroup}
+                                        onClick={() => setConfirmDeleteGroup(false)}
+                                        className="px-3 py-1 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:bg-[#f2f3ef] cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={deletingGroup}
+                                        onClick={async () => {
+                                          setDeletingGroup(true);
+                                          try {
+                                            await onDeleteGroup(matchedGroup.id);
+                                            setGroupInfoOpen(false);
+                                            setConfirmDeleteGroup(false);
+                                          } finally {
+                                            setDeletingGroup(false);
+                                          }
+                                        }}
+                                        className="px-3 py-1 rounded-full text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-60"
+                                      >
+                                        {deletingGroup ? "Deleting..." : "Delete"}
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                       </div>
                     </div>
                   </div>

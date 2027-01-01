@@ -306,7 +306,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Group not found." }, { status: 404 });
     }
 
-    // Any member can leave a group
+    // Any member can leave a group (except sole admin when other members exist)
     if (body.action === "leave") {
       if (!existing.members.includes(actor)) {
         return NextResponse.json(
@@ -315,8 +315,19 @@ export async function PATCH(req: NextRequest) {
         );
       }
 
+      const remaining = existing.memberDetails.filter((m) => m.email !== actor);
+      const admins = existing.memberDetails.filter(
+        (m) => m.role === "admin" || m.email === existing.createdBy
+      );
+      const actorIsAdmin = admins.some((a) => a.email === actor);
+
+      if (actorIsAdmin && remaining.length > 0 && admins.length <= 1) {
+        return validationError(
+          "You are the only admin. Make another member an admin before exiting, or delete the group."
+        );
+      }
+
       if (actor === existing.createdBy) {
-        const remaining = existing.memberDetails.filter((m) => m.email !== actor);
         if (remaining.length === 0) {
           await query(`DELETE FROM mail_groups WHERE id = $1`, [groupId]);
           return NextResponse.json({ ok: true, leftGroupId: groupId, deleted: true });

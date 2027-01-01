@@ -313,6 +313,9 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
 
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfig>(EMPTY_SMTP_CONFIG);
   const [smtpModalOpen, setSmtpModalOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<
+    "general" | "labels" | "groups" | "blocked" | "themes" | "smtp"
+  >("general");
   const [preferences, setPreferences] = useState<WorkspacePreferences>({
     language: "en-US",
     pageSize: 50,
@@ -3255,6 +3258,11 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                     setComposeDraft({});
                     setComposeOpen(true);
                   }}
+                  onOpenGroups={() => {
+                    setMobileSidebarOpen(false);
+                    setSettingsInitialTab("groups");
+                    setSmtpModalOpen(true);
+                  }}
                   unreadCounts={unreadCounts}
                   labelCounts={labelCounts}
                   hiddenFolders={hiddenFolders}
@@ -3288,6 +3296,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
         <main className="flex-1 min-w-0 flex gap-3 min-h-0">
           {smtpModalOpen ? (
             <SettingsModal
+              key={settingsInitialTab}
               preferences={preferences}
               blockedAddresses={blockedAddresses}
               labels={labels}
@@ -3310,6 +3319,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
               onDeleteLabel={handleDeleteLabel}
               onUpdateLabel={handleUpdateLabel}
               smtpConfig={smtpConfig}
+              initialTab={settingsInitialTab}
               groups={groups}
               onGroupsChange={setGroups}
               onSavePreferences={async (next) => {
@@ -3373,7 +3383,10 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                     : "SMTP settings cleared"
                 );
               }}
-              onClose={() => setSmtpModalOpen(false)}
+              onClose={() => {
+                setSmtpModalOpen(false);
+                setSettingsInitialTab("general");
+              }}
             />
           ) : (
           <>

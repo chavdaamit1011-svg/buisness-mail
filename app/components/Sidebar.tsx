@@ -28,6 +28,7 @@ import {
   ChevronRight,
   ChevronUp,
   Layers,
+  Users,
 } from "lucide-react";
 import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import { hoverLiftProps, springTransition } from "../../lib/motion";
@@ -50,6 +51,7 @@ interface SidebarProps {
     patch: Partial<Pick<BusinessLabel, "color" | "showInList" | "showInMessageList">>
   ) => void;
   onCompose: () => void;
+  onOpenGroups?: () => void;
   unreadCounts: Record<FolderId, number>;
   labelCounts?: Record<string, number>;
   hiddenFolders?: FolderId[];
@@ -114,6 +116,7 @@ export default function Sidebar({
   onDeleteLabel,
   onUpdateLabel,
   onCompose,
+  onOpenGroups,
   unreadCounts,
   labelCounts = {},
   hiddenFolders = [],
@@ -248,6 +251,20 @@ export default function Sidebar({
   const storagePct =
     quotaMb > 0 ? Math.min(100, Math.round((usedMb / quotaMb) * 100)) : 0;
 
+  const [composeMenuOpen, setComposeMenuOpen] = useState(false);
+  const composeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!composeMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (composeMenuRef.current && !composeMenuRef.current.contains(e.target as Node)) {
+        setComposeMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [composeMenuOpen]);
+
   const formatMb = (mb: number) => {
     if (mb >= 1024) {
       const gb = mb / 1024;
@@ -295,27 +312,80 @@ export default function Sidebar({
           )}
         </button>
       )}
-      <div className="flex flex-col gap-2 min-h-0 flex-1 overflow-hidden">
-        {/* Compose Button */}
-        <div className="pt-0.5 shrink-0">
-          <Tooltip
-            content="Compose new business email (C)"
-            side="right"
-            className={collapsed ? "w-full flex justify-center" : ""}
-          >
-            <motion.button
-              {...hoverLiftProps}
-              onClick={onCompose}
-              className={`flex items-center justify-center gap-2.5 bg-[#2a7de1] hover:bg-[#1e64c2] text-white font-medium shadow-sm hover:shadow-md transition-all cursor-pointer whitespace-nowrap overflow-hidden ${
-                collapsed
-                  ? "w-10 h-10 rounded-xl mx-auto"
-                  : "h-10 px-4 rounded-2xl w-full sm:w-auto"
-              }`}
+      <div className="flex flex-col gap-2 min-h-0 flex-1">
+        {/* Compose Split Button */}
+        <div ref={composeMenuRef} className="pt-0.5 shrink-0 relative z-30">
+          {collapsed ? (
+            <Tooltip
+              content="Compose new business email (C)"
+              side="right"
+              className="w-full flex justify-center"
             >
-              <Pencil className="w-4 h-4 shrink-0" />
-              {!collapsed && <span className="text-[13px]">Compose</span>}
-            </motion.button>
-          </Tooltip>
+              <motion.button
+                {...hoverLiftProps}
+                onClick={onCompose}
+                className="flex items-center justify-center bg-[#2a7de1] hover:bg-[#1e64c2] text-white font-medium shadow-sm hover:shadow-md transition-all cursor-pointer w-10 h-10 rounded-xl mx-auto"
+              >
+                <Pencil className="w-4 h-4 shrink-0" />
+              </motion.button>
+            </Tooltip>
+          ) : (
+            <div className="inline-flex items-stretch h-10 rounded-2xl bg-[#2a7de1] text-white shadow-sm hover:shadow-md transition-all overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  setComposeMenuOpen(false);
+                  onCompose();
+                }}
+                title="Compose new business email (C)"
+                className="flex items-center gap-2.5 pl-4 pr-3 hover:bg-[#1e64c2] font-medium cursor-pointer whitespace-nowrap transition-colors"
+              >
+                <Pencil className="w-4 h-4 shrink-0" />
+                <span className="text-[13px]">Compose</span>
+              </button>
+              <button
+                type="button"
+                aria-label="More compose actions"
+                onClick={() => setComposeMenuOpen((v) => !v)}
+                className="px-2.5 border-l border-white/25 hover:bg-[#1e64c2] flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                    composeMenuOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+            </div>
+          )}
+
+          {!collapsed && composeMenuOpen && (
+            <div className="absolute left-0 top-12 z-50 w-52 bg-white rounded-2xl shadow-xl border border-[#e5e7e2] p-1.5 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setComposeMenuOpen(false);
+                  onCompose();
+                }}
+                className="w-full px-3 py-2 rounded-xl hover:bg-[#f8f8f6] text-[#181c1a] font-medium flex items-center gap-2.5 cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5 text-[#2a7de1]" />
+                <span>New Email</span>
+              </button>
+              {onOpenGroups && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setComposeMenuOpen(false);
+                    onOpenGroups();
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-[#f8f8f6] text-[#181c1a] font-medium flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5 text-[#046638]" />
+                  <span>Create a Group</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Folders & Labels */}

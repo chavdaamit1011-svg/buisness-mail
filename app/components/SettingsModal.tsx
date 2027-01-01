@@ -254,6 +254,7 @@ interface SettingsModalProps {
     updates: Partial<Pick<BusinessLabel, "showInList" | "showInMessageList">>
   ) => void;
   smtpConfig: SmtpConfig;
+  initialTab?: SettingsTab;
   groups?: MailGroupItem[];
   onGroupsChange?: (next: MailGroupItem[]) => void;
   onSavePreferences: (next: WorkspacePreferences) => Promise<void> | void;
@@ -289,6 +290,7 @@ export default function SettingsModal({
   onDeleteLabel,
   onUpdateLabel,
   smtpConfig,
+  initialTab,
   groups = [],
   onGroupsChange,
   onSavePreferences,
@@ -297,7 +299,7 @@ export default function SettingsModal({
   onSaveSmtp,
   onClose,
 }: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || "general");
   const [pref, setPref] = useState<WorkspacePreferences>(preferences);
   const [smtpForm, setSmtpForm] = useState<SmtpConfig>(smtpConfig);
   const [blockInput, setBlockInput] = useState("");

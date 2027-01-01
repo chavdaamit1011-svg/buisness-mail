@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import DOMPurify from "dompurify";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -713,7 +712,7 @@ export default function EmailDetail({
       initial="initial"
       animate="animate"
       exit="exit"
-      className="flex flex-col h-full bg-white/90 backdrop-blur-xl rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] overflow-hidden"
+      className="relative flex flex-col h-full bg-white/90 backdrop-blur-xl rounded-3xl border border-[#e5e7e2]/90 shadow-[0_8px_32px_rgba(24,28,26,0.05)] overflow-hidden"
     >
       {/* Spatial Top Action Bar */}
       <div className="h-14 px-4 flex items-center justify-between border-b border-[#e5e7e2]/70 bg-white/70 backdrop-blur-md shrink-0">
@@ -995,11 +994,9 @@ export default function EmailDetail({
                 </Tooltip>
               </div>
 
-              {/* WhatsApp-style Full-Screen Group Info */}
-              {groupInfoOpen &&
-                typeof document !== "undefined" &&
-                createPortal(
-                  <div className="fixed inset-0 z-[120] bg-[#f8f8f6] flex flex-col">
+              {/* WhatsApp-style Group Info inside Inbox Pane */}
+              {groupInfoOpen && (
+                  <div className="absolute inset-0 z-30 bg-[#f8f8f6] flex flex-col">
                     {/* Full-Screen Header */}
                     <div className="px-4 sm:px-6 py-3.5 bg-white border-b border-[#e5e7e2] flex items-center justify-between shrink-0">
                       <div className="flex items-center gap-3">
@@ -1189,8 +1186,7 @@ export default function EmailDetail({
                       )}
                       </div>
                     </div>
-                  </div>,
-                  document.body
+                  </div>
                 )}
             </>
           );

@@ -22,9 +22,14 @@ import {
   FileText,
   ShieldCheck,
   Sparkles,
+  Users,
 } from "lucide-react";
 import { SmtpConfig } from "../types/mail";
-import { CannedResponseItem, SignatureItem } from "./SettingsModal";
+import {
+  CannedResponseItem,
+  MailGroupItem,
+  SignatureItem,
+} from "./SettingsModal";
 import { modalVariants, springTransition } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
 
@@ -45,6 +50,7 @@ interface ComposeModalProps {
   smtpConfig: SmtpConfig;
   signatures?: SignatureItem[];
   cannedResponses?: CannedResponseItem[];
+  groups?: MailGroupItem[];
   onSaveTemplate?: (title: string, body: string) => void;
   onClose: () => void;
   onSend: (payload: {
@@ -96,6 +102,7 @@ export default function ComposeModal({
   smtpConfig,
   signatures = [],
   cannedResponses = [],
+  groups = [],
   onSaveTemplate,
   onClose,
   onSend,
@@ -117,6 +124,7 @@ export default function ComposeModal({
   const [scheduleMenuOpen, setScheduleMenuOpen] = useState(false);
   const [sigMenuOpen, setSigMenuOpen] = useState(false);
   const [tplMenuOpen, setTplMenuOpen] = useState(false);
+  const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [confidentialMode, setConfidentialMode] = useState(false);
   const [readReceipt] = useState(false);
   const [trackingEnabled] = useState(true);
@@ -569,10 +577,10 @@ export default function ComposeModal({
           </div>
 
           {/* To */}
-          <div className="px-4 py-2 border-b border-[#f1f3f4] flex items-center gap-2 text-sm">
+          <div className="px-4 py-2 border-b border-[#f1f3f4] flex items-center gap-2 text-sm relative">
             <span className="text-xs text-[#5f6368] w-10 shrink-0">To</span>
             <input
-              type="email"
+              type="text"
               value={to}
               onChange={(e) => setTo(e.target.value)}
               placeholder="recipient@company.com"
@@ -580,6 +588,70 @@ export default function ComposeModal({
               autoFocus
             />
             <div className="flex items-center gap-1.5">
+              {groups.length > 0 && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setGroupMenuOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border cursor-pointer transition-colors ${
+                      groupMenuOpen
+                        ? "border-[#2a7de1] bg-[#2a7de1]/10 text-[#2a7de1] font-semibold"
+                        : "border-[#e5e7e2] text-[#5f6368] hover:text-[#1f1f1f] hover:bg-[#f8f8f6]"
+                    }`}
+                  >
+                    <Users className="w-3 h-3" />
+                    <span>Groups</span>
+                  </button>
+                  {groupMenuOpen && (
+                    <div className="absolute right-0 top-7 z-50 w-64 bg-white rounded-2xl shadow-xl border border-[#e5e7e2] p-1.5 text-xs">
+                      <p className="px-2.5 py-1 text-[10px] font-semibold text-[#5a655e] uppercase">
+                        Insert Group Members
+                      </p>
+                      <div className="max-h-52 overflow-y-auto divide-y divide-[#f2f3ef]">
+                        {groups.map((grp) => (
+                          <button
+                            key={grp.id}
+                            type="button"
+                            onClick={() => {
+                              const existing = to
+                                .split(",")
+                                .map((s) => s.trim().toLowerCase())
+                                .filter(Boolean);
+                              const merged = Array.from(
+                                new Set([...existing, ...grp.members])
+                              );
+                              setTo(merged.join(", "));
+                              setGroupMenuOpen(false);
+                            }}
+                            className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-[#f8f8f6] flex items-center gap-2.5 cursor-pointer"
+                          >
+                            {grp.imageUrl ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={grp.imageUrl}
+                                alt={grp.name}
+                                className="w-6 h-6 rounded-lg object-cover shrink-0"
+                              />
+                            ) : (
+                              <span className="w-6 h-6 rounded-lg bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center text-[10px] font-bold shrink-0">
+                                {grp.name.slice(0, 2).toUpperCase()}
+                              </span>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold text-[#181c1a] truncate">
+                                {grp.name}
+                              </p>
+                              <p className="text-[10px] text-[#5a655e] truncate">
+                                {grp.members.length} member{grp.members.length === 1 ? "" : "s"}
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               {!showCc && (
                 <button
                   type="button"

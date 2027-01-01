@@ -11,6 +11,7 @@ import EmailDetail from "./EmailDetail";
 import ComposeModal, { OutgoingAttachment } from "./ComposeModal";
 import SettingsModal, {
   BlockedAddressItem,
+  MailGroupItem,
   ONEBOX_THEMES,
   WorkspacePreferences,
 } from "./SettingsModal";
@@ -331,6 +332,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
   const [totalMessages, setTotalMessages] = useState(0);
   const [serverUnreadCounts, setServerUnreadCounts] = useState<Partial<Record<FolderId, number>>>({});
   const [blockedAddresses, setBlockedAddresses] = useState<BlockedAddressItem[]>([]);
+  const [groups, setGroups] = useState<MailGroupItem[]>([]);
   const [hiddenFolders, setHiddenFolders] = useState<FolderId[]>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -624,6 +626,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
           schedRes,
           draftsRes,
           accountsRes,
+          groupsRes,
         ] = await Promise.all([
           fetch("/api/settings", { cache: "no-store", signal: controller.signal }),
           fetch("/api/auth/session", { cache: "no-store", signal: controller.signal }),
@@ -637,6 +640,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
           fetch("/api/mail/schedule", { signal: controller.signal }),
           fetch("/api/mail/drafts", { cache: "no-store", signal: controller.signal }),
           fetch("/api/auth/accounts", { cache: "no-store", signal: controller.signal }),
+          fetch("/api/groups", { cache: "no-store", signal: controller.signal }),
         ]);
 
         if (requestId !== loadRequestIdRef.current) return;
@@ -667,6 +671,12 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
           const accData = await accountsRes.json().catch(() => null);
           if (Array.isArray(accData?.accounts)) {
             setAccounts(accData.accounts);
+          }
+        }
+        if (groupsRes.ok) {
+          const grpData = await groupsRes.json().catch(() => null);
+          if (Array.isArray(grpData?.groups)) {
+            setGroups(grpData.groups);
           }
         }
 
@@ -3300,6 +3310,8 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
               onDeleteLabel={handleDeleteLabel}
               onUpdateLabel={handleUpdateLabel}
               smtpConfig={smtpConfig}
+              groups={groups}
+              onGroupsChange={setGroups}
               onSavePreferences={async (next) => {
                 const pageChanged = next.pageSize !== preferences.pageSize;
                 preferencesRef.current = next;
@@ -3608,6 +3620,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
             smtpConfig={smtpConfig}
             signatures={preferences.signatures || []}
             cannedResponses={preferences.cannedResponses || []}
+            groups={groups}
             onSaveTemplate={async (title, body) => {
               const nextTpl = {
                 id: `tpl-${Date.now()}`,

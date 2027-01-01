@@ -16,11 +16,22 @@ import {
   Tag,
   Plus,
   Pencil,
+  Users,
+  X,
 } from "lucide-react";
 import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import CustomSelect from "./ui/CustomSelect";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
 import { sendPwaSystemNotification } from "../../lib/notifications/pwa-notify";
+
+export interface MailGroupItem {
+  id: number;
+  name: string;
+  description: string;
+  imageUrl: string | null;
+  members: string[];
+  createdAt?: string;
+}
 
 export interface SignatureItem {
   id: string;
@@ -243,6 +254,8 @@ interface SettingsModalProps {
     updates: Partial<Pick<BusinessLabel, "showInList" | "showInMessageList">>
   ) => void;
   smtpConfig: SmtpConfig;
+  groups?: MailGroupItem[];
+  onGroupsChange?: (next: MailGroupItem[]) => void;
   onSavePreferences: (next: WorkspacePreferences) => Promise<void> | void;
   onBlockAddress: (email: string) => Promise<void>;
   onUnblockAddress: (email: string) => Promise<void>;
@@ -250,7 +263,7 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-type SettingsTab = "general" | "labels" | "blocked" | "themes" | "smtp";
+type SettingsTab = "general" | "labels" | "groups" | "blocked" | "themes" | "smtp";
 
 const SYSTEM_LABELS: { id: FolderId; label: string }[] = [
   { id: "starred", label: "Starred" },
@@ -276,6 +289,8 @@ export default function SettingsModal({
   onDeleteLabel,
   onUpdateLabel,
   smtpConfig,
+  groups = [],
+  onGroupsChange,
   onSavePreferences,
   onBlockAddress,
   onUnblockAddress,
@@ -305,6 +320,14 @@ export default function SettingsModal({
   const [expiryHours, setExpiryHours] = useState<number>(24);
   const [expiryAction, setExpiryAction] = useState<"trash" | "delete">("trash");
   const [expiryScope, setExpiryScope] = useState<"onebox" | "all">("onebox");
+  const [groupList, setGroupList] = useState<MailGroupItem[]>(groups);
+  const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
+  const [groupName, setGroupName] = useState("");
+  const [groupMemberInput, setGroupMemberInput] = useState("");
+  const [groupMembers, setGroupMembers] = useState<string[]>([]);
+  const [groupDesc, setGroupDesc] = useState("");
+  const [groupImageUrl, setGroupImageUrl] = useState("");
+  const [savingGroup, setSavingGroup] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const lastSavedPrefJsonRef = useRef<string>(JSON.stringify(preferences));
@@ -483,6 +506,7 @@ export default function SettingsModal({
   }[] = [
     { id: "general", label: "General", icon: Settings },
     { id: "labels", label: "Labels", icon: Tag },
+    { id: "groups", label: "Groups", icon: Users },
     { id: "blocked", label: "Filters & Blocked", icon: ShieldBan },
     { id: "themes", label: "Themes", icon: Palette },
     { id: "smtp", label: "SMTP Relay", icon: Server },
@@ -1909,6 +1933,341 @@ export default function SettingsModal({
                     </div>
                   );
                 })()}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "groups" && (
+            <div className="space-y-5">
+              <div>
+                <p className="text-sm font-semibold text-[#181c1a]">
+                  {editingGroupId ? "Edit Group" : "Create New Group"}
+                </p>
+                <p className="text-[11px] text-[#5a655e]">
+                  Group your teammates or clients to add all members in 1 click inside Compose.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[#f8f8f6] border border-[#e5e7e2] space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+                  <div className="md:col-span-2 space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#181c1a] mb-1">
+                        Name <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={groupName}
+                        onChange={(e) => setGroupName(e.target.value)}
+                        placeholder="Provide a name for the group (e.g. Dev Team)"
+                        className="w-full px-3.5 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-white focus:border-[#2a7de1] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#181c1a] mb-1">
+                        Add members <span className="text-rose-600">*</span>
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={groupMemberInput}
+                          onChange={(e) => setGroupMemberInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === ",") {
+                              e.preventDefault();
+                              const parts = groupMemberInput
+                                .split(/[,\s]+/)
+                                .map((s) => s.trim().toLowerCase())
+                                .filter((s) => s.includes("@"));
+                              if (parts.length > 0) {
+                                setGroupMembers((prev) =>
+                                  Array.from(new Set([...prev, ...parts]))
+                                );
+                                setGroupMemberInput("");
+                              }
+                            }
+                          }}
+                          placeholder="Type email address & press Enter (or comma-separated)"
+                          className="flex-1 px-3.5 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-white focus:border-[#2a7de1] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const parts = groupMemberInput
+                              .split(/[,\s]+/)
+                              .map((s) => s.trim().toLowerCase())
+                              .filter((s) => s.includes("@"));
+                            if (parts.length === 0) return;
+                            setGroupMembers((prev) =>
+                              Array.from(new Set([...prev, ...parts]))
+                            );
+                            setGroupMemberInput("");
+                          }}
+                          className="px-3.5 py-2 rounded-xl border border-[#e5e7e2] bg-white hover:bg-[#f2f3ef] text-xs font-semibold text-[#2a7de1] cursor-pointer"
+                        >
+                          Add
+                        </button>
+                      </div>
+                      {groupMembers.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {groupMembers.map((em) => (
+                            <span
+                              key={em}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-[11px] font-medium"
+                            >
+                              <span>{em}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setGroupMembers((prev) =>
+                                    prev.filter((m) => m !== em)
+                                  )
+                                }
+                                className="hover:text-[#181c1a] cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#181c1a] mb-1">
+                        Description
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={groupDesc}
+                        onChange={(e) => setGroupDesc(e.target.value)}
+                        placeholder="Describe your group briefly (optional)"
+                        className="w-full px-3.5 py-2 text-xs text-[#181c1a] rounded-xl border border-[#e5e7e2] bg-white focus:border-[#2a7de1] focus:outline-none resize-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-[#181c1a]">
+                      Group image
+                    </label>
+                    <label className="w-24 h-24 rounded-2xl border-2 border-dashed border-[#cbd5e1] hover:border-[#2a7de1] bg-white flex flex-col items-center justify-center cursor-pointer overflow-hidden transition-colors">
+                      {groupImageUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={groupImageUrl}
+                          alt="Group"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Plus className="w-6 h-6 text-[#2a7de1]" />
+                      )}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          if (file.size > 500 * 1024) {
+                            setMsg("Group image must be smaller than 500 KB.");
+                            return;
+                          }
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result === "string") {
+                              setGroupImageUrl(reader.result);
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    <p className="text-[10px] text-[#5a655e] leading-relaxed">
+                      JPG / PNG / WebP · Max 500 KB · Recommended 150×150 px
+                    </p>
+                    {groupImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setGroupImageUrl("")}
+                        className="text-[11px] text-[#4a007e] hover:underline cursor-pointer"
+                      >
+                        Remove image
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={savingGroup}
+                    onClick={async () => {
+                      const extraPending = groupMemberInput
+                        .split(/[,\s]+/)
+                        .map((s) => s.trim().toLowerCase())
+                        .filter((s) => s.includes("@"));
+                      const finalMembers = Array.from(
+                        new Set([...groupMembers, ...extraPending])
+                      );
+                      if (!groupName.trim() || finalMembers.length === 0) {
+                        setMsg("Group name and at least one member email are required.");
+                        return;
+                      }
+                      setSavingGroup(true);
+                      setMsg(null);
+                      try {
+                        const res = await fetch("/api/groups", {
+                          method: editingGroupId ? "PATCH" : "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            ...(editingGroupId ? { id: editingGroupId } : {}),
+                            name: groupName.trim(),
+                            description: groupDesc.trim(),
+                            members: finalMembers,
+                            imageUrl: groupImageUrl || undefined,
+                          }),
+                        });
+                        const data = await res.json().catch(() => null);
+                        if (!res.ok || !data?.ok || !data?.group) {
+                          setMsg(data?.error || "Failed to save group.");
+                          return;
+                        }
+                        const saved: MailGroupItem = data.group;
+                        const nextList = editingGroupId
+                          ? groupList.map((g) => (g.id === saved.id ? saved : g))
+                          : [saved, ...groupList];
+                        setGroupList(nextList);
+                        onGroupsChange?.(nextList);
+                        setEditingGroupId(null);
+                        setGroupName("");
+                        setGroupMemberInput("");
+                        setGroupMembers([]);
+                        setGroupDesc("");
+                        setGroupImageUrl("");
+                        setMsg(
+                          editingGroupId
+                            ? `Updated group "${saved.name}".`
+                            : `Created group "${saved.name}".`
+                        );
+                      } finally {
+                        setSavingGroup(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {savingGroup
+                      ? "Saving..."
+                      : editingGroupId
+                      ? "Save Group"
+                      : "Create Group"}
+                  </button>
+                  {editingGroupId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingGroupId(null);
+                        setGroupName("");
+                        setGroupMemberInput("");
+                        setGroupMembers([]);
+                        setGroupDesc("");
+                        setGroupImageUrl("");
+                      }}
+                      className="px-4 py-2 rounded-full border border-[#e5e7e2] bg-white text-xs font-medium text-[#5a655e] hover:bg-[#f2f3ef] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="border border-[#e5e7e2] rounded-2xl divide-y divide-[#f2f3ef] bg-white">
+                <div className="px-4 py-2.5 bg-[#f8f8f6] text-[11px] font-semibold text-[#5a655e]">
+                  Your Groups ({groupList.length})
+                </div>
+                {groupList.length === 0 ? (
+                  <p className="p-5 text-center text-xs text-[#5a655e]">
+                    No groups created yet.
+                  </p>
+                ) : (
+                  groupList.map((grp) => (
+                    <div
+                      key={grp.id}
+                      className="px-4 py-3 flex items-start justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        {grp.imageUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={grp.imageUrl}
+                            alt={grp.name}
+                            className="w-9 h-9 rounded-xl object-cover border border-[#e5e7e2] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-xl bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center font-bold text-xs shrink-0">
+                            {grp.name.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="font-semibold text-[#181c1a] truncate">
+                              {grp.name}
+                            </p>
+                            <span className="px-2 py-0.5 rounded-full bg-[#f2f3ef] text-[10px] font-medium text-[#5a655e]">
+                              {grp.members.length} member{grp.members.length === 1 ? "" : "s"}
+                            </span>
+                          </div>
+                          {grp.description && (
+                            <p className="text-[11px] text-[#5a655e] mt-0.5">
+                              {grp.description}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-[#2a7de1] mt-1 break-all">
+                            {grp.members.join(", ")}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingGroupId(grp.id);
+                            setGroupName(grp.name);
+                            setGroupMembers(grp.members);
+                            setGroupDesc(grp.description || "");
+                            setGroupImageUrl(grp.imageUrl || "");
+                          }}
+                          className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
+                          title="Edit group"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await fetch("/api/groups", {
+                              method: "DELETE",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ id: grp.id }),
+                            });
+                            if (res.ok) {
+                              const nextList = groupList.filter((g) => g.id !== grp.id);
+                              setGroupList(nextList);
+                              onGroupsChange?.(nextList);
+                              setMsg(`Deleted group "${grp.name}".`);
+                            }
+                          }}
+                          className="p-1.5 rounded-full hover:bg-[#4a007e]/10 text-[#4a007e] cursor-pointer"
+                          title="Delete group"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           )}

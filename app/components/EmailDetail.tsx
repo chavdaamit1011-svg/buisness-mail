@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import DOMPurify from "dompurify";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -994,31 +995,38 @@ export default function EmailDetail({
                 </Tooltip>
               </div>
 
-              {/* WhatsApp-style Group Info Modal */}
-              {groupInfoOpen && (
-                <div
-                  className="fixed inset-0 z-[120] bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
-                  onMouseDown={(e) => {
-                    if (e.target === e.currentTarget) setGroupInfoOpen(false);
-                  }}
-                >
-                  <div className="w-full max-w-md bg-[#f8f8f6] rounded-3xl shadow-2xl border border-[#e5e7e2] overflow-hidden flex flex-col max-h-[86vh]">
-                    {/* Modal Header */}
-                    <div className="px-5 py-3.5 bg-white border-b border-[#e5e7e2] flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-[#181c1a]">
-                        Group info
-                      </h3>
+              {/* WhatsApp-style Full-Screen Group Info */}
+              {groupInfoOpen &&
+                typeof document !== "undefined" &&
+                createPortal(
+                  <div className="fixed inset-0 z-[120] bg-[#f8f8f6] flex flex-col">
+                    {/* Full-Screen Header */}
+                    <div className="px-4 sm:px-6 py-3.5 bg-white border-b border-[#e5e7e2] flex items-center justify-between shrink-0">
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setGroupInfoOpen(false)}
+                          className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#181c1a] cursor-pointer"
+                          aria-label="Back"
+                        >
+                          <ArrowLeft className="w-4 h-4" />
+                        </button>
+                        <h3 className="text-base font-bold text-[#181c1a]">
+                          Group info
+                        </h3>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setGroupInfoOpen(false)}
-                        className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                        className="p-2 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
                         aria-label="Close group info"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
 
-                    <div className="overflow-y-auto p-4 space-y-3">
+                    <div className="flex-1 overflow-y-auto">
+                      <div className="max-w-2xl w-full mx-auto p-4 sm:p-6 space-y-4">
                       {/* Profile + Name Card */}
                       <div className="bg-white rounded-2xl border border-[#e5e7e2] p-5 flex flex-col items-center text-center">
                         {matchedGroup?.imageUrl ? (
@@ -1067,7 +1075,7 @@ export default function EmailDetail({
                           </span>
                         </div>
                         {matchedGroup ? (
-                          <div className="divide-y divide-[#f2f3ef] max-h-56 overflow-y-auto">
+                          <div className="divide-y divide-[#f2f3ef]">
                             {(matchedGroup.memberDetails &&
                             matchedGroup.memberDetails.length > 0
                               ? matchedGroup.memberDetails
@@ -1179,10 +1187,11 @@ export default function EmailDetail({
                           )}
                         </div>
                       )}
+                      </div>
                     </div>
-                  </div>
-                </div>
-              )}
+                  </div>,
+                  document.body
+                )}
             </>
           );
         })()}

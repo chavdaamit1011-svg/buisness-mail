@@ -42,6 +42,7 @@ import {
   ChevronDown,
   Copy,
   KeyRound,
+  Users,
 } from "lucide-react";
 import { BusinessLabel, EmailAttachment, EmailMessage } from "../types/mail";
 import { OutgoingAttachment } from "./ComposeModal";
@@ -871,6 +872,52 @@ export default function EmailDetail({
             );
           })}
         </div>
+
+        {/* OneBox Group Mail Banner */}
+        {(() => {
+          const groupMsg =
+            messages.find((m) => m.groupName) ||
+            (email.groupName ? email : null);
+          if (!groupMsg?.groupName) return null;
+          const senderEmailShown =
+            groupMsg.groupSenderEmail || groupMsg.senderEmail;
+          const senderLabel =
+            groupMsg.senderName &&
+            groupMsg.senderName.toLowerCase() !== senderEmailShown.toLowerCase()
+              ? `${groupMsg.senderName} (${senderEmailShown})`
+              : senderEmailShown;
+          return (
+            <div className="rounded-2xl border border-[#2a7de1]/20 bg-[#2a7de1]/[0.05] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[#2a7de1]/12 text-[#2a7de1] flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-[#181c1a] truncate">
+                      Group: {groupMsg.groupName}
+                    </span>
+                    {typeof groupMsg.groupMemberCount === "number" &&
+                      groupMsg.groupMemberCount > 0 && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-[#2a7de1]/20 text-[#2a7de1] font-semibold">
+                          {groupMsg.groupMemberCount} members
+                        </span>
+                      )}
+                  </div>
+                  <p className="text-[11px] text-[#5a655e] truncate">
+                    Sent by{" "}
+                    <span className="font-semibold text-[#181c1a]">
+                      {senderLabel}
+                    </span>
+                  </p>
+                </div>
+              </div>
+              <span className="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white border border-[#e5e7e2] text-[#2a7de1] shrink-0">
+                Group Mail
+              </span>
+            </div>
+          );
+        })()}
 
         {/* OneBox Smart Verification Code Card */}
         {detectedOtp && (

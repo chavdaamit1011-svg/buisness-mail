@@ -117,6 +117,10 @@ export interface EmailMessage {
   bounceReason?: string;
   smtpResponse?: string;
   editedAt?: string;
+  groupId?: number;
+  groupName?: string;
+  groupSenderEmail?: string;
+  groupMemberCount?: number;
 }
 
 export interface SmtpConfig {

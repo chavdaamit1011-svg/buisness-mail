@@ -33,6 +33,10 @@ export interface FetchedMailItem {
   bodyHtml?: string;
   unsubscribeUrl?: string;
   attachments?: FetchedAttachmentMeta[];
+  groupId?: number;
+  groupName?: string;
+  groupSenderEmail?: string;
+  groupMemberCount?: number;
 }
 
 function escapeRegExp(val: string): string {
@@ -423,10 +427,28 @@ export async function fetchImapInboxPage(
         let body = "";
         let bodyHtml: string | undefined;
         let unsubscribeUrl: string | undefined;
+        let groupId: number | undefined;
+        let groupName: string | undefined;
+        let groupSenderEmail: string | undefined;
+        let groupMemberCount: number | undefined;
         const attachmentsMeta: FetchedAttachmentMeta[] = [];
         if (msg.source) {
           try {
             const parsed = await simpleParser(msg.source);
+            const readHeaderText = (key: string): string | undefined => {
+              const val = parsed.headers?.get(key);
+              if (!val) return undefined;
+              if (typeof val === "string") return val.trim() || undefined;
+              if (Array.isArray(val)) return val.map(String).join(",").trim() || undefined;
+              const obj = val as { text?: string };
+              return obj?.text?.trim() || undefined;
+            };
+            groupName = readHeaderText("x-onebox-group-name");
+            const rawGid = readHeaderText("x-onebox-group-id");
+            if (rawGid && /^\d+$/.test(rawGid)) groupId = Number(rawGid);
+            groupSenderEmail = readHeaderText("x-onebox-group-sender");
+            const rawGCount = readHeaderText("x-onebox-group-members-count");
+            if (rawGCount && /^\d+$/.test(rawGCount)) groupMemberCount = Number(rawGCount);
             const rawUnsub = parsed.headers?.get("list-unsubscribe");
             if (rawUnsub) {
               const unsubStr =
@@ -526,6 +548,10 @@ export async function fetchImapInboxPage(
           ...(bodyHtml ? { bodyHtml } : {}),
           ...(unsubscribeUrl ? { unsubscribeUrl } : {}),
           ...(attachmentsMeta.length > 0 ? { attachments: attachmentsMeta } : {}),
+          ...(groupName ? { groupName } : {}),
+          ...(groupId ? { groupId } : {}),
+          ...(groupSenderEmail ? { groupSenderEmail } : {}),
+          ...(groupMemberCount ? { groupMemberCount } : {}),
         };
 
         if (folder.toLowerCase() === "starred" && !item.flagged) return null;

@@ -779,6 +779,12 @@ export default function EmailList({
                             {email.senderName}
                           </span>
                         )}
+                        {email.groupName && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-[#2a7de1]/10 text-[#2a7de1] shrink-0 max-w-[110px] truncate">
+                            <Users className="w-2.5 h-2.5 shrink-0" />
+                            <span className="truncate">{email.groupName}</span>
+                          </span>
+                        )}
                         {isNudge && (
                           <span className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-[#d97706]/10 text-[#d97706] shrink-0">
                             <Sparkles className="w-2.5 h-2.5" />

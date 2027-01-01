@@ -54,6 +54,12 @@ export interface SendMailInput {
   skipImapSentAppend?: boolean;
   dsnId?: string;
   messageId?: string;
+  groupMeta?: {
+    id?: number;
+    name: string;
+    senderEmail?: string;
+    memberCount?: number;
+  };
 }
 
 export async function sendMailViaSmtp(input: SendMailInput) {
@@ -93,6 +99,20 @@ export async function sendMailViaSmtp(input: SendMailInput) {
   if (input.requestReadReceipt && input.from) {
     extraHeaders["Disposition-Notification-To"] = input.from;
     extraHeaders["Return-Receipt-To"] = input.from;
+  }
+  if (input.groupMeta?.name) {
+    extraHeaders["X-OneBox-Group-Name"] = input.groupMeta.name;
+    if (input.groupMeta.id) {
+      extraHeaders["X-OneBox-Group-Id"] = String(input.groupMeta.id);
+    }
+    if (input.groupMeta.senderEmail) {
+      extraHeaders["X-OneBox-Group-Sender"] = input.groupMeta.senderEmail;
+    }
+    if (input.groupMeta.memberCount) {
+      extraHeaders["X-OneBox-Group-Members-Count"] = String(
+        input.groupMeta.memberCount
+      );
+    }
   }
 
   const confidentialFooter = input.confidentialExpiresAt

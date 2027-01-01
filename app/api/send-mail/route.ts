@@ -78,6 +78,7 @@ export async function POST(req: NextRequest) {
       text,
       html,
       confidentialExpiresAt,
+      groupMeta,
       requestReadReceipt,
       trackingEnabled: rawTrackingEnabled,
       attachments,
@@ -340,6 +341,25 @@ export async function POST(req: NextRequest) {
         resolvedSession?.provider === "gmail-oauth",
       dsnId: trackingId,
       messageId: rfcMessageId,
+      groupMeta:
+        groupMeta &&
+        typeof groupMeta === "object" &&
+        typeof groupMeta.name === "string" &&
+        groupMeta.name.trim()
+          ? {
+              id:
+                typeof groupMeta.id === "number" && Number.isFinite(groupMeta.id)
+                  ? groupMeta.id
+                  : undefined,
+              name: groupMeta.name.replace(/[\r\n]+/g, " ").trim().slice(0, 120),
+              senderEmail: resolvedFrom,
+              memberCount:
+                typeof groupMeta.memberCount === "number" &&
+                Number.isFinite(groupMeta.memberCount)
+                  ? groupMeta.memberCount
+                  : undefined,
+            }
+          : undefined,
     });
 
     const isAccepted = Array.isArray(result.accepted) && result.accepted.length > 0;

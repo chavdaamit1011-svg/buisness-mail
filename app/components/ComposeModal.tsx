@@ -33,8 +33,9 @@ import {
 import { modalVariants, springTransition } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
 import EmailSuggestDropdown, {
-  filterContactSuggestions,
+  filterSuggestMatches,
   type ContactSuggestionItem,
+  type SuggestGroupItem,
 } from "./ui/EmailSuggestDropdown";
 
 export interface OutgoingAttachment {
@@ -71,6 +72,11 @@ interface ComposeModalProps {
     confidentialExpiresAt?: string;
     requestReadReceipt?: boolean;
     trackingEnabled?: boolean;
+    groupMeta?: {
+      id?: number;
+      name: string;
+      memberCount?: number;
+    };
   }) => Promise<void>;
   onSaveDraft: (payload: {
     id: string;
@@ -133,6 +139,11 @@ export default function ComposeModal({
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [focusedField, setFocusedField] = useState<"to" | "cc" | "bcc" | null>(null);
   const [suggestIndex, setSuggestIndex] = useState(0);
+  const [selectedGroups, setSelectedGroups] = useState<{
+    to: MailGroupItem[];
+    cc: MailGroupItem[];
+    bcc: MailGroupItem[];
+  }>({ to: [], cc: [], bcc: [] });
 
   const activeFromKey = (from || smtpConfig.username || "").trim().toLowerCase();
   const activeContacts = contactsByAccount[activeFromKey] || [];
@@ -149,17 +160,72 @@ export default function ComposeModal({
     const next = Array.from(new Set([...parts, pickedEmail]));
     return `${next.join(", ")}, `;
   };
+  const removeLastToken = (currentVal: string) => {
+    const parts = currentVal
+      .split(",")
+      .slice(0, -1)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return parts.length > 0 ? `${parts.join(", ")}, ` : "";
+  };
+  const getFieldSetter = (field: "to" | "cc" | "bcc") =>
+    field === "to" ? setTo : field === "cc" ? setCc : setBcc;
+
+  const addGroupToField = (
+    field: "to" | "cc" | "bcc",
+    grp: SuggestGroupItem | MailGroupItem
+  ) => {
+    const fullGroup =
+      groups.find((g) => g.id === grp.id) || (grp as MailGroupItem);
+    setSelectedGroups((prev) => {
+      if (prev[field].some((g) => g.id === fullGroup.id)) return prev;
+      return { ...prev, [field]: [...prev[field], fullGroup] };
+    });
+    const setter = getFieldSetter(field);
+    setter((prev) => removeLastToken(prev));
+    setSuggestIndex(0);
+    setFocusedField(null);
+    setGroupMenuOpen(false);
+  };
+
+  const removeGroupFromField = (field: "to" | "cc" | "bcc", groupId: number) => {
+    setSelectedGroups((prev) => ({
+      ...prev,
+      [field]: prev[field].filter((g) => g.id !== groupId),
+    }));
+  };
+
+  const mergeFieldRecipients = (
+    textVal: string,
+    fieldGroups: MailGroupItem[]
+  ) => {
+    const typed = textVal
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const fromGroups = fieldGroups.flatMap((g) => g.members || []);
+    return Array.from(new Set([...typed, ...fromGroups])).join(", ");
+  };
+
   const handleRecipientKeyDown = (
     e: React.KeyboardEvent<HTMLInputElement>,
     field: "to" | "cc" | "bcc",
     value: string,
     setter: React.Dispatch<React.SetStateAction<string>>
   ) => {
+    if (e.key === "Backspace" && !value && selectedGroups[field].length > 0) {
+      e.preventDefault();
+      const last = selectedGroups[field][selectedGroups[field].length - 1];
+      removeGroupFromField(field, last.id);
+      return;
+    }
     if (focusedField !== field) return;
-    const matches = filterContactSuggestions(
+    const matches = filterSuggestMatches(
       getLastToken(value),
       activeContacts,
-      value.split(",").map((s) => s.trim())
+      value.split(",").map((s) => s.trim()),
+      groups,
+      selectedGroups[field].map((g) => g.id)
     );
     if (matches.length === 0) return;
 
@@ -172,8 +238,11 @@ export default function ComposeModal({
     } else if (e.key === "Enter") {
       e.preventDefault();
       const picked = matches[suggestIndex] || matches[0];
-      if (picked) {
-        setter((prev) => applyPickedEmail(prev, picked.email));
+      if (!picked) return;
+      if (picked.kind === "group") {
+        addGroupToField(field, picked.group);
+      } else {
+        setter((prev) => applyPickedEmail(prev, picked.contact.email));
         setSuggestIndex(0);
         setFocusedField(null);
       }
@@ -461,8 +530,14 @@ export default function ComposeModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (!mailMergeMode && (!to.trim() || !to.includes("@"))) {
-      setError("Please enter a valid recipient email address.");
+    const finalTo = mergeFieldRecipients(to, selectedGroups.to);
+    const finalCc = mergeFieldRecipients(cc, selectedGroups.cc);
+    const finalBcc = mergeFieldRecipients(bcc, selectedGroups.bcc);
+    const primaryGroup =
+      selectedGroups.to[0] || selectedGroups.cc[0] || selectedGroups.bcc[0];
+
+    if (!mailMergeMode && (!finalTo || !finalTo.includes("@"))) {
+      setError("Please enter a valid recipient email address or select a group.");
       return;
     }
     if (!subject.trim()) {
@@ -511,9 +586,9 @@ export default function ComposeModal({
       await onSend({
         draftId: activeDraftId,
         from: from.trim(),
-        to: to.trim(),
-        cc: cc.trim(),
-        bcc: bcc.trim() || undefined,
+        to: finalTo,
+        cc: finalCc,
+        bcc: finalBcc || undefined,
         subject: subject.trim(),
         body: text,
         html,
@@ -527,6 +602,15 @@ export default function ComposeModal({
           : {}),
         ...(readReceipt ? { requestReadReceipt: true } : {}),
         trackingEnabled,
+        ...(primaryGroup
+          ? {
+              groupMeta: {
+                id: primaryGroup.id,
+                name: primaryGroup.name,
+                memberCount: primaryGroup.members.length,
+              },
+            }
+          : {}),
       });
       onClose();
     } catch (err) {
@@ -636,29 +720,57 @@ export default function ComposeModal({
           {/* To */}
           <div className="px-4 py-2 border-b border-[#f1f3f4] flex items-center gap-2 text-sm relative">
             <span className="text-xs text-[#5f6368] w-10 shrink-0">To</span>
-            <input
-              type="text"
-              value={to}
-              onFocus={() => {
-                setFocusedField("to");
-                setSuggestIndex(0);
-              }}
-              onBlur={() => setTimeout(() => setFocusedField((f) => (f === "to" ? null : f)), 150)}
-              onChange={(e) => {
-                setTo(e.target.value);
-                setFocusedField("to");
-                setSuggestIndex(0);
-              }}
-              onKeyDown={(e) => handleRecipientKeyDown(e, "to", to, setTo)}
-              placeholder="recipient@company.com"
-              className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
-              autoFocus
-            />
+            <div className="flex-1 flex flex-wrap items-center gap-1.5 min-w-0">
+              {selectedGroups.to.map((grp) => (
+                <span
+                  key={grp.id}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#2a7de1]/10 border border-[#2a7de1]/25 text-[#181c1a] text-xs font-medium shrink-0"
+                >
+                  <Users className="w-3 h-3 text-[#2a7de1] shrink-0" />
+                  <span className="truncate max-w-[140px]">{grp.name}</span>
+                  <span className="text-[10px] text-[#2a7de1] font-semibold">
+                    ({grp.members.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeGroupFromField("to", grp.id)}
+                    className="text-[#5a655e] hover:text-[#181c1a] cursor-pointer"
+                    aria-label={`Remove ${grp.name}`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+              <input
+                type="text"
+                value={to}
+                onFocus={() => {
+                  setFocusedField("to");
+                  setSuggestIndex(0);
+                }}
+                onBlur={() => setTimeout(() => setFocusedField((f) => (f === "to" ? null : f)), 150)}
+                onChange={(e) => {
+                  setTo(e.target.value);
+                  setFocusedField("to");
+                  setSuggestIndex(0);
+                }}
+                onKeyDown={(e) => handleRecipientKeyDown(e, "to", to, setTo)}
+                placeholder={
+                  selectedGroups.to.length > 0
+                    ? "Add more..."
+                    : "recipient@company.com or group name"
+                }
+                className="flex-1 min-w-[120px] text-[13px] text-[#1f1f1f] focus:outline-none"
+                autoFocus
+              />
+            </div>
             {focusedField === "to" && (
               <EmailSuggestDropdown
                 query={getLastToken(to)}
                 contacts={activeContacts}
+                groups={groups}
                 excludeEmails={to.split(",").map((s) => s.trim())}
+                excludeGroupIds={selectedGroups.to.map((g) => g.id)}
                 activeIndex={suggestIndex}
                 onHoverIndex={setSuggestIndex}
                 onSelect={(em) => {
@@ -666,6 +778,7 @@ export default function ComposeModal({
                   setSuggestIndex(0);
                   setFocusedField(null);
                 }}
+                onSelectGroup={(grp) => addGroupToField("to", grp)}
               />
             )}
             <div className="flex items-center gap-1.5">
@@ -686,24 +799,14 @@ export default function ComposeModal({
                   {groupMenuOpen && (
                     <div className="absolute right-0 top-7 z-50 w-64 bg-white rounded-2xl shadow-xl border border-[#e5e7e2] p-1.5 text-xs">
                       <p className="px-2.5 py-1 text-[10px] font-semibold text-[#5a655e] uppercase">
-                        Insert Group Members
+                        Select Group
                       </p>
                       <div className="max-h-52 overflow-y-auto divide-y divide-[#f2f3ef]">
                         {groups.map((grp) => (
                           <button
                             key={grp.id}
                             type="button"
-                            onClick={() => {
-                              const existing = to
-                                .split(",")
-                                .map((s) => s.trim().toLowerCase())
-                                .filter(Boolean);
-                              const merged = Array.from(
-                                new Set([...existing, ...grp.members])
-                              );
-                              setTo(merged.join(", "));
-                              setGroupMenuOpen(false);
-                            }}
+                            onClick={() => addGroupToField("to", grp)}
                             className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-[#f8f8f6] flex items-center gap-2.5 cursor-pointer"
                           >
                             {grp.imageUrl ? (
@@ -790,28 +893,52 @@ export default function ComposeModal({
           {showCc && (
             <div className="px-4 py-2 border-b border-[#f1f3f4] flex items-center gap-2 text-sm relative">
               <span className="text-xs text-[#5f6368] w-10 shrink-0">Cc</span>
-              <input
-                type="text"
-                value={cc}
-                onFocus={() => {
-                  setFocusedField("cc");
-                  setSuggestIndex(0);
-                }}
-                onBlur={() => setTimeout(() => setFocusedField((f) => (f === "cc" ? null : f)), 150)}
-                onChange={(e) => {
-                  setCc(e.target.value);
-                  setFocusedField("cc");
-                  setSuggestIndex(0);
-                }}
-                onKeyDown={(e) => handleRecipientKeyDown(e, "cc", cc, setCc)}
-                placeholder="cc@company.com"
-                className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
-              />
+              <div className="flex-1 flex flex-wrap items-center gap-1.5 min-w-0">
+                {selectedGroups.cc.map((grp) => (
+                  <span
+                    key={grp.id}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#2a7de1]/10 border border-[#2a7de1]/25 text-[#181c1a] text-xs font-medium shrink-0"
+                  >
+                    <Users className="w-3 h-3 text-[#2a7de1] shrink-0" />
+                    <span className="truncate max-w-[140px]">{grp.name}</span>
+                    <span className="text-[10px] text-[#2a7de1] font-semibold">
+                      ({grp.members.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeGroupFromField("cc", grp.id)}
+                      className="text-[#5a655e] hover:text-[#181c1a] cursor-pointer"
+                      aria-label={`Remove ${grp.name}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+                <input
+                  type="text"
+                  value={cc}
+                  onFocus={() => {
+                    setFocusedField("cc");
+                    setSuggestIndex(0);
+                  }}
+                  onBlur={() => setTimeout(() => setFocusedField((f) => (f === "cc" ? null : f)), 150)}
+                  onChange={(e) => {
+                    setCc(e.target.value);
+                    setFocusedField("cc");
+                    setSuggestIndex(0);
+                  }}
+                  onKeyDown={(e) => handleRecipientKeyDown(e, "cc", cc, setCc)}
+                  placeholder={selectedGroups.cc.length > 0 ? "Add more..." : "cc@company.com"}
+                  className="flex-1 min-w-[120px] text-[13px] text-[#1f1f1f] focus:outline-none"
+                />
+              </div>
               {focusedField === "cc" && (
                 <EmailSuggestDropdown
                   query={getLastToken(cc)}
                   contacts={activeContacts}
+                  groups={groups}
                   excludeEmails={cc.split(",").map((s) => s.trim())}
+                  excludeGroupIds={selectedGroups.cc.map((g) => g.id)}
                   activeIndex={suggestIndex}
                   onHoverIndex={setSuggestIndex}
                   onSelect={(em) => {
@@ -819,6 +946,7 @@ export default function ComposeModal({
                     setSuggestIndex(0);
                     setFocusedField(null);
                   }}
+                  onSelectGroup={(grp) => addGroupToField("cc", grp)}
                 />
               )}
             </div>
@@ -828,28 +956,52 @@ export default function ComposeModal({
           {showBcc && (
             <div className="px-4 py-2 border-b border-[#f1f3f4] flex items-center gap-2 text-sm relative">
               <span className="text-xs text-[#5f6368] w-10 shrink-0">Bcc</span>
-              <input
-                type="text"
-                value={bcc}
-                onFocus={() => {
-                  setFocusedField("bcc");
-                  setSuggestIndex(0);
-                }}
-                onBlur={() => setTimeout(() => setFocusedField((f) => (f === "bcc" ? null : f)), 150)}
-                onChange={(e) => {
-                  setBcc(e.target.value);
-                  setFocusedField("bcc");
-                  setSuggestIndex(0);
-                }}
-                onKeyDown={(e) => handleRecipientKeyDown(e, "bcc", bcc, setBcc)}
-                placeholder="bcc@company.com"
-                className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
-              />
+              <div className="flex-1 flex flex-wrap items-center gap-1.5 min-w-0">
+                {selectedGroups.bcc.map((grp) => (
+                  <span
+                    key={grp.id}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#2a7de1]/10 border border-[#2a7de1]/25 text-[#181c1a] text-xs font-medium shrink-0"
+                  >
+                    <Users className="w-3 h-3 text-[#2a7de1] shrink-0" />
+                    <span className="truncate max-w-[140px]">{grp.name}</span>
+                    <span className="text-[10px] text-[#2a7de1] font-semibold">
+                      ({grp.members.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeGroupFromField("bcc", grp.id)}
+                      className="text-[#5a655e] hover:text-[#181c1a] cursor-pointer"
+                      aria-label={`Remove ${grp.name}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+                <input
+                  type="text"
+                  value={bcc}
+                  onFocus={() => {
+                    setFocusedField("bcc");
+                    setSuggestIndex(0);
+                  }}
+                  onBlur={() => setTimeout(() => setFocusedField((f) => (f === "bcc" ? null : f)), 150)}
+                  onChange={(e) => {
+                    setBcc(e.target.value);
+                    setFocusedField("bcc");
+                    setSuggestIndex(0);
+                  }}
+                  onKeyDown={(e) => handleRecipientKeyDown(e, "bcc", bcc, setBcc)}
+                  placeholder={selectedGroups.bcc.length > 0 ? "Add more..." : "bcc@company.com"}
+                  className="flex-1 min-w-[120px] text-[13px] text-[#1f1f1f] focus:outline-none"
+                />
+              </div>
               {focusedField === "bcc" && (
                 <EmailSuggestDropdown
                   query={getLastToken(bcc)}
                   contacts={activeContacts}
+                  groups={groups}
                   excludeEmails={bcc.split(",").map((s) => s.trim())}
+                  excludeGroupIds={selectedGroups.bcc.map((g) => g.id)}
                   activeIndex={suggestIndex}
                   onHoverIndex={setSuggestIndex}
                   onSelect={(em) => {
@@ -857,6 +1009,7 @@ export default function ComposeModal({
                     setSuggestIndex(0);
                     setFocusedField(null);
                   }}
+                  onSelectGroup={(grp) => addGroupToField("bcc", grp)}
                 />
               )}
             </div>

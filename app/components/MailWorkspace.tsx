@@ -55,6 +55,10 @@ interface ImapApiMessage {
   senderAvatarUrl?: string;
   recipientAvatarUrl?: string;
   recipientName?: string;
+  groupId?: number;
+  groupName?: string;
+  groupSenderEmail?: string;
+  groupMemberCount?: number;
 }
 
 function getImapIdentityKey(
@@ -192,6 +196,10 @@ function mapImapMessages(
       isStarred: folder === "starred" ? true : m.flagged,
       isImportant: false,
       labels: [],
+      ...(m.groupName ? { groupName: m.groupName } : {}),
+      ...(m.groupId ? { groupId: m.groupId } : {}),
+      ...(m.groupSenderEmail ? { groupSenderEmail: m.groupSenderEmail } : {}),
+      ...(m.groupMemberCount ? { groupMemberCount: m.groupMemberCount } : {}),
     };
   });
 }
@@ -2631,6 +2639,11 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
     confidentialExpiresAt?: string;
     requestReadReceipt?: boolean;
     trackingEnabled?: boolean;
+    groupMeta?: {
+      id?: number;
+      name: string;
+      memberCount?: number;
+    };
   }) => {
     const bodyPayload = {
       from: payload.from,
@@ -2643,6 +2656,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
       confidentialExpiresAt: payload.confidentialExpiresAt,
       requestReadReceipt: payload.requestReadReceipt,
       trackingEnabled: payload.trackingEnabled,
+      ...(payload.groupMeta ? { groupMeta: payload.groupMeta } : {}),
       attachments: payload.attachments?.map((a) => ({
         filename: a.filename,
         content: a.content,
@@ -2713,6 +2727,14 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
         category: "primary",
         isRead: true,
         isStarred: false,
+        ...(payload.groupMeta
+          ? {
+              groupId: payload.groupMeta.id,
+              groupName: payload.groupMeta.name,
+              groupSenderEmail: payload.from || smtpConfig.username,
+              groupMemberCount: payload.groupMeta.memberCount,
+            }
+          : {}),
         isImportant: false,
         labels: [],
         trackingId: data.trackingId,

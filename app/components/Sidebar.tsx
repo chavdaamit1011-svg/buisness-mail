@@ -416,7 +416,10 @@ export default function Sidebar({
           <nav className="flex flex-col gap-0.5">
             {PRIMARY_FOLDERS.filter((item) => !hiddenFolders.includes(item.id)).map((item) => {
               const Icon = item.icon;
-              const isActive = !activeLabel && activeFolder === item.id;
+              const isActive =
+                !activeLabel &&
+                !(groupsTabActive || activeGroupId) &&
+                activeFolder === item.id;
               const count = unreadCounts[item.id] || 0;
 
               return (
@@ -535,7 +538,8 @@ export default function Sidebar({
                   side="right"
                   className={collapsed ? "w-full justify-center" : "w-full"}
                 >
-                  <button
+                  <motion.button
+                    {...hoverLiftProps}
                     type="button"
                     onClick={() => onOpenGroupsTab?.()}
                     className={`relative flex items-center rounded-full transition-colors cursor-pointer ${
@@ -545,8 +549,8 @@ export default function Sidebar({
                     } ${
                       isGroupsActive
                         ? hasWallpaper && lightText
-                          ? "bg-white/25 text-white font-semibold"
-                          : "bg-[#2a7de1]/10 text-[#2a7de1] font-semibold"
+                          ? "text-white font-semibold"
+                          : "text-[#2a7de1] font-semibold"
                         : hasWallpaper && lightText
                         ? "text-white/95 hover:bg-white/15 drop-shadow-xs"
                         : hasWallpaper
@@ -554,7 +558,20 @@ export default function Sidebar({
                         : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    {isGroupsActive && (
+                      <motion.span
+                        layoutId="sidebar-active-folder"
+                        transition={springTransition}
+                        className={`absolute inset-0 rounded-full border ${
+                          hasWallpaper && lightText
+                            ? "bg-white/25 border-white/35"
+                            : hasWallpaper
+                            ? "bg-white/75 border-white"
+                            : "bg-[#2a7de1]/10 border-[#2a7de1]/20"
+                        }`}
+                      />
+                    )}
+                    <div className="relative z-10 flex items-center gap-3 min-w-0">
                       <Users
                         className={`w-[16px] h-[16px] shrink-0 ${
                           hasWallpaper && lightText
@@ -572,9 +589,9 @@ export default function Sidebar({
                     </div>
                     {hasNewGroup ? (
                       collapsed ? (
-                        <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-[#2a7de1] ring-2 ring-white" />
+                        <span className="relative z-10 absolute top-1.5 right-2 w-2 h-2 rounded-full bg-[#2a7de1] ring-2 ring-white" />
                       ) : (
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#2a7de1] text-white text-[9px] font-bold shrink-0">
+                        <span className="relative z-10 inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#2a7de1] text-white text-[9px] font-bold shrink-0">
                           New
                         </span>
                       )
@@ -582,7 +599,7 @@ export default function Sidebar({
                       !collapsed &&
                       groups.length > 0 && (
                         <span
-                          className={`text-xs px-2 py-0.5 rounded-full ${
+                          className={`relative z-10 text-xs px-2 py-0.5 rounded-full ${
                             isGroupsActive
                               ? "bg-[#2a7de1] text-white font-semibold"
                               : "text-[#046638] font-semibold"
@@ -592,7 +609,7 @@ export default function Sidebar({
                         </span>
                       )
                     )}
-                  </button>
+                  </motion.button>
                 </Tooltip>
               );
             })()}
@@ -635,7 +652,10 @@ export default function Sidebar({
               <>
                 {MORE_FOLDERS.filter((item) => !hiddenFolders.includes(item.id)).map((item) => {
                   const Icon = item.icon;
-                  const isActive = !activeLabel && activeFolder === item.id;
+                  const isActive =
+                    !activeLabel &&
+                    !(groupsTabActive || activeGroupId) &&
+                    activeFolder === item.id;
                   const count = unreadCounts[item.id] || 0;
 
                   return (

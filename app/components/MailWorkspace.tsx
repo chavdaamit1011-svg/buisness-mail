@@ -3196,6 +3196,10 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
               setComposeDraft({});
               setComposeOpen(true);
             }}
+            onOpenGroups={() => {
+              setSettingsInitialTab("groups");
+              setSmtpModalOpen(true);
+            }}
             unreadCounts={unreadCounts}
             labelCounts={labelCounts}
             hiddenFolders={hiddenFolders}

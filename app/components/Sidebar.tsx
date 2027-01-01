@@ -359,31 +359,18 @@ export default function Sidebar({
           )}
 
           {!collapsed && composeMenuOpen && (
-            <div className="absolute left-0 top-12 z-50 w-52 bg-white rounded-2xl shadow-xl border border-[#e5e7e2] p-1.5 text-xs">
+            <div className="absolute left-0 top-11 z-50 bg-white rounded-xl shadow-lg border border-[#e5e7e2] p-1">
               <button
                 type="button"
                 onClick={() => {
                   setComposeMenuOpen(false);
-                  onCompose();
+                  onOpenGroups?.();
                 }}
-                className="w-full px-3 py-2 rounded-xl hover:bg-[#f8f8f6] text-[#181c1a] font-medium flex items-center gap-2.5 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg hover:bg-[#f8f8f6] text-[#181c1a] text-[11px] font-medium flex items-center gap-2 whitespace-nowrap cursor-pointer"
               >
-                <Pencil className="w-3.5 h-3.5 text-[#2a7de1]" />
-                <span>New Email</span>
+                <Users className="w-3.5 h-3.5 text-[#046638] shrink-0" />
+                <span>Create a New Group</span>
               </button>
-              {onOpenGroups && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setComposeMenuOpen(false);
-                    onOpenGroups();
-                  }}
-                  className="w-full px-3 py-2 rounded-xl hover:bg-[#f8f8f6] text-[#181c1a] font-medium flex items-center gap-2.5 cursor-pointer"
-                >
-                  <Users className="w-3.5 h-3.5 text-[#046638]" />
-                  <span>Create a Group</span>
-                </button>
-              )}
             </div>
           )}
         </div>

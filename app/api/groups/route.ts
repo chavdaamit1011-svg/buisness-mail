@@ -156,14 +156,18 @@ export async function GET(req: NextRequest) {
     );
 
     const ids = groupsRes.rows.map((g) => g.id);
-    const detailsByGroup = new Map<number, MailGroupMemberDetail[]>();
+    const detailsByGroup = new Map<
+      number,
+      (MailGroupMemberDetail & { seenAt: string | null })[]
+    >();
     if (ids.length > 0) {
       const memRes = await query<{
         group_id: number;
         member_email: string;
         role: string;
+        seen_at: string | null;
       }>(
-        `SELECT group_id, member_email, role
+        `SELECT group_id, member_email, role, seen_at
          FROM mail_group_members
          WHERE group_id = ANY($1)
          ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, added_at ASC, member_email ASC`,
@@ -174,6 +178,7 @@ export async function GET(req: NextRequest) {
         list.push({
           email: row.member_email.toLowerCase(),
           role: row.role === "admin" ? "admin" : "member",
+          seenAt: row.seen_at,
         });
         detailsByGroup.set(row.group_id, list);
       }
@@ -186,6 +191,8 @@ export async function GET(req: NextRequest) {
         email: d.email,
         role: d.email === creator ? "admin" : d.role,
       }));
+      const viewerRow = rawDetails.find((d) => d.email === viewer);
+      const isNew = Boolean(viewerRow && !viewerRow.seenAt && viewer !== creator);
       const isAdmin =
         creator === viewer ||
         memberDetails.some((m) => m.email === viewer && m.role === "admin");
@@ -197,6 +204,7 @@ export async function GET(req: NextRequest) {
         imageUrl: g.image_url || null,
         createdBy: creator,
         isAdmin,
+        isNew,
         members: memberDetails.map((m) => m.email),
         memberDetails,
         createdAt: g.created_at,

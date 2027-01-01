@@ -712,7 +712,7 @@ export default function Sidebar({
             </div>
           )}
 
-          {collapsed && groups.length > 0 && (
+          {collapsed && (
             <div className={`pt-2 mt-1 border-t flex flex-col items-center gap-1 ${hasWallpaper && lightText ? "border-white/20" : "border-[#e5e7e2]"}`}>
               <Tooltip
                 content={
@@ -749,7 +749,7 @@ export default function Sidebar({
             </div>
           )}
 
-          {!collapsed && groups.length > 0 && (
+          {!collapsed && (
             <div className={`pt-1 pb-1 border-t ${hasWallpaper && lightText ? "border-white/20" : "border-[#e5e7e2]"}`}>
               <div className="px-3 py-0.5 flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
@@ -777,49 +777,55 @@ export default function Sidebar({
                 )}
               </div>
 
-              <div className="flex flex-col gap-0.5 mt-0.5">
-                {groups.map((grp) => {
-                  const isGrpSelected = activeGroupId === grp.id;
-                  const gInitial = (grp.name[0] || "G").toUpperCase();
-                  return (
-                    <button
-                      key={grp.id}
-                      type="button"
-                      onClick={() => onSelectGroup?.(grp)}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-left text-[13px] transition-colors cursor-pointer ${
-                        isGrpSelected
-                          ? hasWallpaper && lightText
-                            ? "bg-white/25 text-white font-semibold"
-                            : "bg-[#2a7de1]/12 text-[#2a7de1] font-semibold"
-                          : hasWallpaper && lightText
-                          ? "text-white/90 hover:bg-white/15"
-                          : "text-[#181c1a] hover:bg-[#f2f3ef]"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        {grp.imageUrl ? (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img
-                            src={grp.imageUrl}
-                            alt={grp.name}
-                            className="w-4 h-4 rounded-full object-cover shrink-0"
-                          />
-                        ) : (
-                          <span className="w-4 h-4 rounded-full bg-[#2a7de1]/15 text-[#2a7de1] text-[9px] font-bold flex items-center justify-center shrink-0">
-                            {gInitial}
+              {groups.length === 0 ? (
+                <p className="px-3 py-1.5 text-xs text-[#5a655e]">
+                  No groups yet
+                </p>
+              ) : (
+                <div className="flex flex-col gap-0.5 mt-0.5">
+                  {groups.map((grp) => {
+                    const isGrpSelected = activeGroupId === grp.id;
+                    const gInitial = (grp.name[0] || "G").toUpperCase();
+                    return (
+                      <button
+                        key={grp.id}
+                        type="button"
+                        onClick={() => onSelectGroup?.(grp)}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-left text-[13px] transition-colors cursor-pointer ${
+                          isGrpSelected
+                            ? hasWallpaper && lightText
+                              ? "bg-white/25 text-white font-semibold"
+                              : "bg-[#2a7de1]/12 text-[#2a7de1] font-semibold"
+                            : hasWallpaper && lightText
+                            ? "text-white/90 hover:bg-white/15"
+                            : "text-[#181c1a] hover:bg-[#f2f3ef]"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          {grp.imageUrl ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={grp.imageUrl}
+                              alt={grp.name}
+                              className="w-4 h-4 rounded-full object-cover shrink-0"
+                            />
+                          ) : (
+                            <span className="w-4 h-4 rounded-full bg-[#2a7de1]/15 text-[#2a7de1] text-[9px] font-bold flex items-center justify-center shrink-0">
+                              {gInitial}
+                            </span>
+                          )}
+                          <span className="truncate">{grp.name}</span>
+                        </span>
+                        {grp.isNew && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#2a7de1] text-white text-[9px] font-bold shrink-0">
+                            New
                           </span>
                         )}
-                        <span className="truncate">{grp.name}</span>
-                      </span>
-                      {grp.isNew && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#2a7de1] text-white text-[9px] font-bold shrink-0">
-                          New
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

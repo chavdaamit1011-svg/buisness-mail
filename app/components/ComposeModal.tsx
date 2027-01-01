@@ -32,6 +32,9 @@ import {
 } from "./SettingsModal";
 import { modalVariants, springTransition } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
+import EmailSuggestDropdown, {
+  type ContactSuggestionItem,
+} from "./ui/EmailSuggestDropdown";
 
 export interface OutgoingAttachment {
   filename: string;
@@ -51,6 +54,7 @@ interface ComposeModalProps {
   signatures?: SignatureItem[];
   cannedResponses?: CannedResponseItem[];
   groups?: MailGroupItem[];
+  contactsByAccount?: Record<string, ContactSuggestionItem[]>;
   onSaveTemplate?: (title: string, body: string) => void;
   onClose: () => void;
   onSend: (payload: {
@@ -103,6 +107,7 @@ export default function ComposeModal({
   signatures = [],
   cannedResponses = [],
   groups = [],
+  contactsByAccount = {},
   onSaveTemplate,
   onClose,
   onSend,
@@ -125,6 +130,23 @@ export default function ComposeModal({
   const [sigMenuOpen, setSigMenuOpen] = useState(false);
   const [tplMenuOpen, setTplMenuOpen] = useState(false);
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
+  const [focusedField, setFocusedField] = useState<"to" | "cc" | "bcc" | null>(null);
+
+  const activeFromKey = (from || smtpConfig.username || "").trim().toLowerCase();
+  const activeContacts = contactsByAccount[activeFromKey] || [];
+  const getLastToken = (val: string) => {
+    const parts = val.split(",");
+    return parts[parts.length - 1] || "";
+  };
+  const applyPickedEmail = (currentVal: string, pickedEmail: string) => {
+    const parts = currentVal
+      .split(",")
+      .slice(0, -1)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const next = Array.from(new Set([...parts, pickedEmail]));
+    return `${next.join(", ")}, `;
+  };
   const [confidentialMode, setConfidentialMode] = useState(false);
   const [readReceipt] = useState(false);
   const [trackingEnabled] = useState(true);
@@ -582,11 +604,27 @@ export default function ComposeModal({
             <input
               type="text"
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onFocus={() => setFocusedField("to")}
+              onBlur={() => setTimeout(() => setFocusedField((f) => (f === "to" ? null : f)), 150)}
+              onChange={(e) => {
+                setTo(e.target.value);
+                setFocusedField("to");
+              }}
               placeholder="recipient@company.com"
               className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
               autoFocus
             />
+            {focusedField === "to" && (
+              <EmailSuggestDropdown
+                query={getLastToken(to)}
+                contacts={activeContacts}
+                excludeEmails={to.split(",").map((s) => s.trim())}
+                onSelect={(em) => {
+                  setTo((prev) => applyPickedEmail(prev, em));
+                  setFocusedField(null);
+                }}
+              />
+            )}
             <div className="flex items-center gap-1.5">
               {groups.length > 0 && (
                 <div className="relative">
@@ -707,29 +745,61 @@ export default function ComposeModal({
 
           {/* Cc */}
           {showCc && (
-            <div className="px-4 py-2 border-b border-[#f1f3f4] flex items-center gap-2 text-sm">
+            <div className="px-4 py-2 border-b border-[#f1f3f4] flex items-center gap-2 text-sm relative">
               <span className="text-xs text-[#5f6368] w-10 shrink-0">Cc</span>
               <input
                 type="text"
                 value={cc}
-                onChange={(e) => setCc(e.target.value)}
+                onFocus={() => setFocusedField("cc")}
+                onBlur={() => setTimeout(() => setFocusedField((f) => (f === "cc" ? null : f)), 150)}
+                onChange={(e) => {
+                  setCc(e.target.value);
+                  setFocusedField("cc");
+                }}
                 placeholder="cc@company.com"
                 className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
               />
+              {focusedField === "cc" && (
+                <EmailSuggestDropdown
+                  query={getLastToken(cc)}
+                  contacts={activeContacts}
+                  excludeEmails={cc.split(",").map((s) => s.trim())}
+                  onSelect={(em) => {
+                    setCc((prev) => applyPickedEmail(prev, em));
+                    setFocusedField(null);
+                  }}
+                />
+              )}
             </div>
           )}
 
           {/* Bcc */}
           {showBcc && (
-            <div className="px-4 py-2 border-b border-[#f1f3f4] flex items-center gap-2 text-sm">
+            <div className="px-4 py-2 border-b border-[#f1f3f4] flex items-center gap-2 text-sm relative">
               <span className="text-xs text-[#5f6368] w-10 shrink-0">Bcc</span>
               <input
                 type="text"
                 value={bcc}
-                onChange={(e) => setBcc(e.target.value)}
+                onFocus={() => setFocusedField("bcc")}
+                onBlur={() => setTimeout(() => setFocusedField((f) => (f === "bcc" ? null : f)), 150)}
+                onChange={(e) => {
+                  setBcc(e.target.value);
+                  setFocusedField("bcc");
+                }}
                 placeholder="bcc@company.com"
                 className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
               />
+              {focusedField === "bcc" && (
+                <EmailSuggestDropdown
+                  query={getLastToken(bcc)}
+                  contacts={activeContacts}
+                  excludeEmails={bcc.split(",").map((s) => s.trim())}
+                  onSelect={(em) => {
+                    setBcc((prev) => applyPickedEmail(prev, em));
+                    setFocusedField(null);
+                  }}
+                />
+              )}
             </div>
           )}
 

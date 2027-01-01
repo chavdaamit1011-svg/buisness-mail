@@ -17,6 +17,7 @@ import SettingsModal, {
 } from "./SettingsModal";
 import LabelModal from "./LabelModal";
 import DeviceApprovalPrompt from "./DeviceApprovalPrompt";
+import { type ContactSuggestionItem } from "./ui/EmailSuggestDropdown";
 import { sendPwaSystemNotification } from "../../lib/notifications/pwa-notify";
 import OneBoxLoader from "./ui/OneBoxLoader";
 import { pageVariants } from "../../lib/motion";
@@ -359,6 +360,72 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
     }
   }, [hiddenFolders]);
   const [loggedInEmail, setLoggedInEmail] = useState<string | null>(null);
+  const contactsByAccount = useMemo(() => {
+    const map: Record<string, ContactSuggestionItem[]> = {};
+    const buckets = new Map<
+      string,
+      Map<string, { email: string; name?: string; score: number }>
+    >();
+
+    const addContact = (
+      acct: string,
+      rawEmail: string | undefined,
+      rawName: string | undefined,
+      dateMs: number
+    ) => {
+      if (!acct || !rawEmail) return;
+      const email = rawEmail.trim().toLowerCase();
+      if (!email.includes("@") || /^(mailer-daemon|postmaster)@/i.test(email)) return;
+      if (email === acct) return;
+
+      let acctMap = buckets.get(acct);
+      if (!acctMap) {
+        acctMap = new Map();
+        buckets.set(acct, acctMap);
+      }
+      const existing = acctMap.get(email);
+      const cleanName = rawName?.trim();
+      const recencyBoost = dateMs ? dateMs / 1e12 : 0;
+      if (existing) {
+        existing.score += 1 + recencyBoost * 0.01;
+        if (!existing.name && cleanName && cleanName.toLowerCase() !== email) {
+          existing.name = cleanName;
+        }
+      } else {
+        acctMap.set(email, {
+          email,
+          name: cleanName && cleanName.toLowerCase() !== email ? cleanName : undefined,
+          score: 1 + recencyBoost * 0.01,
+        });
+      }
+    };
+
+    for (const m of emails) {
+      const acct = (m.accountEmail || loggedInEmail || "").trim().toLowerCase();
+      if (!acct) continue;
+      const ts = m.dateMs || 0;
+      addContact(acct, m.senderEmail, m.senderName, ts);
+      addContact(acct, m.recipientEmail, m.recipientName, ts);
+      if (Array.isArray(m.cc)) {
+        for (const c of m.cc) {
+          addContact(acct, c, undefined, ts);
+        }
+      }
+    }
+
+    for (const [acct, acctMap] of buckets.entries()) {
+      map[acct] = Array.from(acctMap.values())
+        .sort((a, b) => b.score - a.score)
+        .map(({ email, name }) => ({ email, name }));
+    }
+    return map;
+  }, [emails, loggedInEmail]);
+
+  const activeAccountContacts = useMemo(() => {
+    const key = (loggedInEmail || "").trim().toLowerCase();
+    return key ? contactsByAccount[key] || [] : [];
+  }, [contactsByAccount, loggedInEmail]);
+
   const routeMessageId = useMemo(() => {
     const token = typeof params?.messageId === "string" ? params.messageId : "";
     if (!token || !loggedInEmail) return null;
@@ -373,7 +440,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
       return toMailUrlToken(m.id, loggedInEmail) === token;
     });
     return direct ? direct.id : null;
-  }, [params?.messageId, emails, loggedInEmail, activeFolder]);
+  }, [params, emails, loggedInEmail, activeFolder]);
   const activeEmailId = routeMessageId ?? localActiveEmailId;
   const setActiveEmailId = setLocalActiveEmailId;
 
@@ -3325,6 +3392,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
               smtpConfig={smtpConfig}
               initialTab={settingsInitialTab}
               groups={groups}
+              contactSuggestions={activeAccountContacts}
               onGroupsChange={setGroups}
               onSavePreferences={async (next) => {
                 const pageChanged = next.pageSize !== preferences.pageSize;
@@ -3638,6 +3706,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
             signatures={preferences.signatures || []}
             cannedResponses={preferences.cannedResponses || []}
             groups={groups}
+            contactsByAccount={contactsByAccount}
             onSaveTemplate={async (title, body) => {
               const nextTpl = {
                 id: `tpl-${Date.now()}`,

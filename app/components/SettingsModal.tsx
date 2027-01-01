@@ -24,6 +24,9 @@ import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import CustomSelect from "./ui/CustomSelect";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
 import { sendPwaSystemNotification } from "../../lib/notifications/pwa-notify";
+import EmailSuggestDropdown, {
+  type ContactSuggestionItem,
+} from "./ui/EmailSuggestDropdown";
 
 export interface MailGroupMemberDetail {
   email: string;
@@ -265,6 +268,7 @@ interface SettingsModalProps {
   smtpConfig: SmtpConfig;
   initialTab?: SettingsTab;
   groups?: MailGroupItem[];
+  contactSuggestions?: ContactSuggestionItem[];
   onGroupsChange?: (next: MailGroupItem[]) => void;
   onSavePreferences: (next: WorkspacePreferences) => Promise<void> | void;
   onBlockAddress: (email: string) => Promise<void>;
@@ -301,6 +305,7 @@ export default function SettingsModal({
   smtpConfig,
   initialTab,
   groups = [],
+  contactSuggestions = [],
   onGroupsChange,
   onSavePreferences,
   onBlockAddress,
@@ -336,6 +341,7 @@ export default function SettingsModal({
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [groupName, setGroupName] = useState("");
   const [groupMemberInput, setGroupMemberInput] = useState("");
+  const [groupMemberSuggestOpen, setGroupMemberSuggestOpen] = useState(false);
   const [groupMembers, setGroupMembers] = useState<string[]>([]);
   const [groupDesc, setGroupDesc] = useState("");
   const [groupImageUrl, setGroupImageUrl] = useState("");
@@ -2073,21 +2079,25 @@ export default function SettingsModal({
                       {groupMembers.length} added
                     </span>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 relative">
                     <input
                       type="text"
                       value={groupMemberInput}
                       onFocus={() => {
                         if (!groupName.trim()) {
                           setGroupNameError("Enter a group name before adding members.");
+                        } else {
+                          setGroupMemberSuggestOpen(true);
                         }
                       }}
+                      onBlur={() => setTimeout(() => setGroupMemberSuggestOpen(false), 150)}
                       onChange={(e) => {
                         if (!groupName.trim()) {
                           setGroupNameError("Enter a group name before adding members.");
                           return;
                         }
                         setGroupMemberInput(e.target.value);
+                        setGroupMemberSuggestOpen(true);
                         if (groupMemberError) setGroupMemberError("");
                       }}
                       onKeyDown={(e) => {
@@ -2159,6 +2169,19 @@ export default function SettingsModal({
                     >
                       Add
                     </button>
+                    {groupMemberSuggestOpen && groupName.trim() && (
+                      <EmailSuggestDropdown
+                        query={groupMemberInput.split(",").pop() || ""}
+                        contacts={contactSuggestions}
+                        excludeEmails={groupMembers}
+                        onSelect={(em) => {
+                          setGroupMembers((prev) => Array.from(new Set([...prev, em])));
+                          setGroupMemberInput("");
+                          setGroupMemberError("");
+                          setGroupMemberSuggestOpen(false);
+                        }}
+                      />
+                    )}
                   </div>
                   <p className="min-h-[18px] mt-1 text-[11px] font-medium text-rose-600 leading-tight">
                     {groupMemberError}

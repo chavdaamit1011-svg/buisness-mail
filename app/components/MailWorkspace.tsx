@@ -3592,6 +3592,21 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                   threadEmails={activeThreadEmails}
                   labels={labels}
                   groups={groups}
+                  currentUserEmail={activeEmail.accountEmail || smtpConfig.username || ""}
+                  onLeaveGroup={async (groupId) => {
+                    const res = await fetch("/api/groups", {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ id: groupId, action: "leave" }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || !data.ok) {
+                      showToast(data.error || "Could not leave group.");
+                      return;
+                    }
+                    setGroups((prev) => prev.filter((g) => g.id !== groupId));
+                    showToast("You exited the group.");
+                  }}
                   onBack={() => {
                     setActiveEmailId(null);
                     if (params?.messageId) {

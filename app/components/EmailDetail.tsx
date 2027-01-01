@@ -43,6 +43,9 @@ import {
   Copy,
   KeyRound,
   Users,
+  Info,
+  LogOut,
+  Shield,
 } from "lucide-react";
 import { BusinessLabel, EmailAttachment, EmailMessage } from "../types/mail";
 import { OutgoingAttachment } from "./ComposeModal";
@@ -65,6 +68,8 @@ interface EmailDetailProps {
   threadEmails?: EmailMessage[];
   labels: BusinessLabel[];
   groups?: MailGroupItem[];
+  currentUserEmail?: string;
+  onLeaveGroup?: (groupId: number) => Promise<void>;
   onBack: () => void;
   onToggleStar: (id: string) => void;
   onDelete: (id: string) => void;
@@ -343,6 +348,8 @@ export default function EmailDetail({
   threadEmails,
   labels,
   groups = [],
+  currentUserEmail,
+  onLeaveGroup,
   onBack,
   onToggleStar,
   onDelete,
@@ -371,6 +378,9 @@ export default function EmailDetail({
 
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [shownQuotes, setShownQuotes] = useState<Record<string, boolean>>({});
+  const [groupInfoOpen, setGroupInfoOpen] = useState(false);
+  const [confirmExitGroup, setConfirmExitGroup] = useState(false);
+  const [leavingGroup, setLeavingGroup] = useState(false);
   const [emojiMenuForId, setEmojiMenuForId] = useState<string | null>(null);
   const [moreMenuForId, setMoreMenuForId] = useState<string | null>(null);
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
@@ -909,62 +919,271 @@ export default function EmailDetail({
             "?"
           ).toUpperCase();
           return (
-            <div className="rounded-2xl border border-[#2a7de1]/20 bg-[#2a7de1]/[0.05] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                {matchedGroup?.imageUrl ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={matchedGroup.imageUrl}
-                    alt={resolvedGroupName}
-                    className="w-10 h-10 rounded-xl object-cover border border-[#2a7de1]/25 shrink-0"
-                  />
-                ) : (
-                  <span className="w-10 h-10 rounded-xl bg-[#2a7de1]/12 text-[#2a7de1] border border-[#2a7de1]/20 flex items-center justify-center text-xs font-bold shrink-0">
-                    {groupInitials || <Users className="w-4 h-4" />}
-                  </span>
-                )}
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-bold text-[#181c1a] truncate">
-                      {resolvedGroupName}
+            <>
+              <div className="rounded-2xl border border-[#2a7de1]/20 bg-[#2a7de1]/[0.05] px-4 py-3 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmExitGroup(false);
+                    setGroupInfoOpen(true);
+                  }}
+                  className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+                >
+                  {matchedGroup?.imageUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={matchedGroup.imageUrl}
+                      alt={resolvedGroupName}
+                      className="w-10 h-10 rounded-xl object-cover border border-[#2a7de1]/25 shrink-0"
+                    />
+                  ) : (
+                    <span className="w-10 h-10 rounded-xl bg-[#2a7de1]/12 text-[#2a7de1] border border-[#2a7de1]/20 flex items-center justify-center text-xs font-bold shrink-0">
+                      {groupInitials || <Users className="w-4 h-4" />}
                     </span>
-                    {typeof resolvedMemberCount === "number" &&
-                      resolvedMemberCount > 0 && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-[#2a7de1]/20 text-[#2a7de1] font-semibold">
-                          {resolvedMemberCount} members
+                  )}
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-[#181c1a] group-hover:text-[#2a7de1] transition-colors truncate">
+                        {resolvedGroupName}
+                      </span>
+                      {typeof resolvedMemberCount === "number" &&
+                        resolvedMemberCount > 0 && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-[#2a7de1]/20 text-[#2a7de1] font-semibold">
+                            {resolvedMemberCount} members
+                          </span>
+                        )}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#5a655e] min-w-0">
+                      {groupMsg.senderAvatarUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={groupMsg.senderAvatarUrl}
+                          alt={senderDisplayName}
+                          className="w-4 h-4 rounded-full object-cover shrink-0"
+                        />
+                      ) : (
+                        <span className="w-4 h-4 rounded-full bg-[#2a7de1] text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                          {senderInitial}
                         </span>
                       )}
+                      <span className="truncate">
+                        Sent by{" "}
+                        <span className="font-semibold text-[#181c1a]">
+                          {senderDisplayName}
+                        </span>{" "}
+                        <span className="text-[#5a655e]">
+                          ({senderEmailShown})
+                        </span>
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[11px] text-[#5a655e] min-w-0">
-                    {groupMsg.senderAvatarUrl ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={groupMsg.senderAvatarUrl}
-                        alt={senderDisplayName}
-                        className="w-4 h-4 rounded-full object-cover shrink-0"
-                      />
-                    ) : (
-                      <span className="w-4 h-4 rounded-full bg-[#2a7de1] text-white text-[9px] font-bold flex items-center justify-center shrink-0">
-                        {senderInitial}
-                      </span>
-                    )}
-                    <span className="truncate">
-                      Sent by{" "}
-                      <span className="font-semibold text-[#181c1a]">
-                        {senderDisplayName}
-                      </span>{" "}
-                      <span className="text-[#5a655e]">
-                        ({senderEmailShown})
-                      </span>
-                    </span>
+                </button>
+
+                <Tooltip content="Group info & members" side="left">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmExitGroup(false);
+                      setGroupInfoOpen(true);
+                    }}
+                    aria-label="Group info"
+                    className="w-9 h-9 rounded-full bg-white border border-[#e5e7e2] hover:border-[#2a7de1]/40 hover:bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-2xs"
+                  >
+                    <Info className="w-4 h-4" />
+                  </button>
+                </Tooltip>
+              </div>
+
+              {/* WhatsApp-style Group Info Modal */}
+              {groupInfoOpen && (
+                <div
+                  className="fixed inset-0 z-[120] bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+                  onMouseDown={(e) => {
+                    if (e.target === e.currentTarget) setGroupInfoOpen(false);
+                  }}
+                >
+                  <div className="w-full max-w-md bg-[#f8f8f6] rounded-3xl shadow-2xl border border-[#e5e7e2] overflow-hidden flex flex-col max-h-[86vh]">
+                    {/* Modal Header */}
+                    <div className="px-5 py-3.5 bg-white border-b border-[#e5e7e2] flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-[#181c1a]">
+                        Group info
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setGroupInfoOpen(false)}
+                        className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#5a655e] cursor-pointer"
+                        aria-label="Close group info"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="overflow-y-auto p-4 space-y-3">
+                      {/* Profile + Name Card */}
+                      <div className="bg-white rounded-2xl border border-[#e5e7e2] p-5 flex flex-col items-center text-center">
+                        {matchedGroup?.imageUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={matchedGroup.imageUrl}
+                            alt={resolvedGroupName}
+                            className="w-20 h-20 rounded-2xl object-cover border border-[#e5e7e2] shadow-sm mb-3"
+                          />
+                        ) : (
+                          <div className="w-20 h-20 rounded-2xl bg-[#2a7de1]/12 text-[#2a7de1] border border-[#2a7de1]/20 flex items-center justify-center text-2xl font-bold mb-3">
+                            {groupInitials || <Users className="w-8 h-8" />}
+                          </div>
+                        )}
+                        <h4 className="text-base font-bold text-[#181c1a]">
+                          {resolvedGroupName}
+                        </h4>
+                        <p className="text-xs text-[#5a655e] mt-0.5">
+                          Group •{" "}
+                          {typeof resolvedMemberCount === "number" &&
+                          resolvedMemberCount > 0
+                            ? `${resolvedMemberCount} member${resolvedMemberCount === 1 ? "" : "s"}`
+                            : "Group Mail"}
+                        </p>
+                      </div>
+
+                      {/* Description Card (if present) */}
+                      {matchedGroup?.description?.trim() && (
+                        <div className="bg-white rounded-2xl border border-[#e5e7e2] px-4 py-3">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5a655e] mb-1">
+                            Description
+                          </p>
+                          <p className="text-xs text-[#181c1a] leading-relaxed whitespace-pre-wrap">
+                            {matchedGroup.description}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Members & Admins Card */}
+                      <div className="bg-white rounded-2xl border border-[#e5e7e2] overflow-hidden">
+                        <div className="px-4 py-2.5 border-b border-[#f2f3ef] flex items-center justify-between">
+                          <span className="text-xs font-semibold text-[#5a655e]">
+                            {matchedGroup
+                              ? `${matchedGroup.members.length} member${matchedGroup.members.length === 1 ? "" : "s"}`
+                              : "Members"}
+                          </span>
+                        </div>
+                        {matchedGroup ? (
+                          <div className="divide-y divide-[#f2f3ef] max-h-56 overflow-y-auto">
+                            {(matchedGroup.memberDetails &&
+                            matchedGroup.memberDetails.length > 0
+                              ? matchedGroup.memberDetails
+                              : matchedGroup.members.map((em) => ({
+                                  email: em,
+                                  role:
+                                    matchedGroup.createdBy?.toLowerCase() ===
+                                    em.toLowerCase()
+                                      ? ("admin" as const)
+                                      : ("member" as const),
+                                }))
+                            ).map((member) => {
+                              const isSelf =
+                                currentUserEmail &&
+                                member.email.toLowerCase() ===
+                                  currentUserEmail.toLowerCase();
+                              const isAdmin =
+                                member.role === "admin" ||
+                                matchedGroup.createdBy?.toLowerCase() ===
+                                  member.email.toLowerCase();
+                              const mInitial = (
+                                member.email[0] || "?"
+                              ).toUpperCase();
+                              return (
+                                <div
+                                  key={member.email}
+                                  className="px-4 py-2.5 flex items-center justify-between gap-2"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="w-8 h-8 rounded-full bg-[#2a7de1]/12 text-[#2a7de1] text-xs font-bold flex items-center justify-center shrink-0">
+                                      {mInitial}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-medium text-[#181c1a] truncate">
+                                        {member.email}
+                                        {isSelf && (
+                                          <span className="ml-1.5 text-[10px] text-[#5a655e] font-normal">
+                                            (You)
+                                          </span>
+                                        )}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  {isAdmin && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] text-[10px] font-semibold shrink-0">
+                                      <Shield className="w-2.5 h-2.5" />
+                                      Admin
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="px-4 py-3 text-xs text-[#5a655e]">
+                            Sent by{" "}
+                            <span className="font-semibold text-[#181c1a]">
+                              {senderEmailShown}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Exit Group Action */}
+                      {matchedGroup && onLeaveGroup && (
+                        <div className="bg-white rounded-2xl border border-[#e5e7e2] overflow-hidden">
+                          {!confirmExitGroup ? (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmExitGroup(true)}
+                              className="w-full px-4 py-3 flex items-center gap-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50/70 transition-colors cursor-pointer"
+                            >
+                              <LogOut className="w-4 h-4" />
+                              <span>Exit group</span>
+                            </button>
+                          ) : (
+                            <div className="px-4 py-3 flex items-center justify-between gap-2 bg-rose-50/60">
+                              <span className="text-xs font-medium text-rose-700">
+                                Exit &ldquo;{resolvedGroupName}&rdquo;?
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={leavingGroup}
+                                  onClick={() => setConfirmExitGroup(false)}
+                                  className="px-3 py-1 rounded-full text-xs font-medium bg-white border border-[#e5e7e2] text-[#181c1a] hover:bg-[#f2f3ef] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={leavingGroup}
+                                  onClick={async () => {
+                                    setLeavingGroup(true);
+                                    try {
+                                      await onLeaveGroup(matchedGroup.id);
+                                      setGroupInfoOpen(false);
+                                      setConfirmExitGroup(false);
+                                    } finally {
+                                      setLeavingGroup(false);
+                                    }
+                                  }}
+                                  className="px-3 py-1 rounded-full text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-60"
+                                >
+                                  {leavingGroup ? "Exiting..." : "Exit"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white border border-[#e5e7e2] text-[#2a7de1] shrink-0">
-                <Users className="w-3 h-3" />
-                Group Mail
-              </span>
-            </div>
+              )}
+            </>
           );
         })()}
 

@@ -305,6 +305,41 @@ export async function PATCH(req: NextRequest) {
     if (!existing) {
       return NextResponse.json({ ok: false, error: "Group not found." }, { status: 404 });
     }
+
+    // Any member can leave a group
+    if (body.action === "leave") {
+      if (!existing.members.includes(actor)) {
+        return NextResponse.json(
+          { ok: false, error: "You are not a member of this group." },
+          { status: 403 }
+        );
+      }
+
+      if (actor === existing.createdBy) {
+        const remaining = existing.memberDetails.filter((m) => m.email !== actor);
+        if (remaining.length === 0) {
+          await query(`DELETE FROM mail_groups WHERE id = $1`, [groupId]);
+          return NextResponse.json({ ok: true, leftGroupId: groupId, deleted: true });
+        }
+        const nextOwner =
+          remaining.find((m) => m.role === "admin")?.email || remaining[0].email;
+        await query(
+          `UPDATE mail_groups SET created_by = $1, updated_at = NOW() WHERE id = $2`,
+          [nextOwner, groupId]
+        );
+        await query(
+          `UPDATE mail_group_members SET role = 'admin' WHERE group_id = $1 AND LOWER(member_email) = $2`,
+          [groupId, nextOwner]
+        );
+      }
+
+      await query(
+        `DELETE FROM mail_group_members WHERE group_id = $1 AND LOWER(member_email) = $2`,
+        [groupId, actor]
+      );
+      return NextResponse.json({ ok: true, leftGroupId: groupId });
+    }
+
     if (!existing.isAdmin) {
       return NextResponse.json(
         { ok: false, error: "Only group admins can modify this group." },

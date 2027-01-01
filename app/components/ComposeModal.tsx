@@ -33,6 +33,7 @@ import {
 import { modalVariants, springTransition } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
 import EmailSuggestDropdown, {
+  filterContactSuggestions,
   type ContactSuggestionItem,
 } from "./ui/EmailSuggestDropdown";
 
@@ -131,6 +132,7 @@ export default function ComposeModal({
   const [tplMenuOpen, setTplMenuOpen] = useState(false);
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [focusedField, setFocusedField] = useState<"to" | "cc" | "bcc" | null>(null);
+  const [suggestIndex, setSuggestIndex] = useState(0);
 
   const activeFromKey = (from || smtpConfig.username || "").trim().toLowerCase();
   const activeContacts = contactsByAccount[activeFromKey] || [];
@@ -146,6 +148,39 @@ export default function ComposeModal({
       .filter(Boolean);
     const next = Array.from(new Set([...parts, pickedEmail]));
     return `${next.join(", ")}, `;
+  };
+  const handleRecipientKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    field: "to" | "cc" | "bcc",
+    value: string,
+    setter: React.Dispatch<React.SetStateAction<string>>
+  ) => {
+    if (focusedField !== field) return;
+    const matches = filterContactSuggestions(
+      getLastToken(value),
+      activeContacts,
+      value.split(",").map((s) => s.trim())
+    );
+    if (matches.length === 0) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSuggestIndex((prev) => (prev + 1) % matches.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSuggestIndex((prev) => (prev - 1 + matches.length) % matches.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const picked = matches[suggestIndex] || matches[0];
+      if (picked) {
+        setter((prev) => applyPickedEmail(prev, picked.email));
+        setSuggestIndex(0);
+        setFocusedField(null);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setFocusedField(null);
+    }
   };
   const [confidentialMode, setConfidentialMode] = useState(false);
   const [readReceipt] = useState(false);
@@ -604,12 +639,17 @@ export default function ComposeModal({
             <input
               type="text"
               value={to}
-              onFocus={() => setFocusedField("to")}
+              onFocus={() => {
+                setFocusedField("to");
+                setSuggestIndex(0);
+              }}
               onBlur={() => setTimeout(() => setFocusedField((f) => (f === "to" ? null : f)), 150)}
               onChange={(e) => {
                 setTo(e.target.value);
                 setFocusedField("to");
+                setSuggestIndex(0);
               }}
+              onKeyDown={(e) => handleRecipientKeyDown(e, "to", to, setTo)}
               placeholder="recipient@company.com"
               className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
               autoFocus
@@ -619,8 +659,11 @@ export default function ComposeModal({
                 query={getLastToken(to)}
                 contacts={activeContacts}
                 excludeEmails={to.split(",").map((s) => s.trim())}
+                activeIndex={suggestIndex}
+                onHoverIndex={setSuggestIndex}
                 onSelect={(em) => {
                   setTo((prev) => applyPickedEmail(prev, em));
+                  setSuggestIndex(0);
                   setFocusedField(null);
                 }}
               />
@@ -750,12 +793,17 @@ export default function ComposeModal({
               <input
                 type="text"
                 value={cc}
-                onFocus={() => setFocusedField("cc")}
+                onFocus={() => {
+                  setFocusedField("cc");
+                  setSuggestIndex(0);
+                }}
                 onBlur={() => setTimeout(() => setFocusedField((f) => (f === "cc" ? null : f)), 150)}
                 onChange={(e) => {
                   setCc(e.target.value);
                   setFocusedField("cc");
+                  setSuggestIndex(0);
                 }}
+                onKeyDown={(e) => handleRecipientKeyDown(e, "cc", cc, setCc)}
                 placeholder="cc@company.com"
                 className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
               />
@@ -764,8 +812,11 @@ export default function ComposeModal({
                   query={getLastToken(cc)}
                   contacts={activeContacts}
                   excludeEmails={cc.split(",").map((s) => s.trim())}
+                  activeIndex={suggestIndex}
+                  onHoverIndex={setSuggestIndex}
                   onSelect={(em) => {
                     setCc((prev) => applyPickedEmail(prev, em));
+                    setSuggestIndex(0);
                     setFocusedField(null);
                   }}
                 />
@@ -780,12 +831,17 @@ export default function ComposeModal({
               <input
                 type="text"
                 value={bcc}
-                onFocus={() => setFocusedField("bcc")}
+                onFocus={() => {
+                  setFocusedField("bcc");
+                  setSuggestIndex(0);
+                }}
                 onBlur={() => setTimeout(() => setFocusedField((f) => (f === "bcc" ? null : f)), 150)}
                 onChange={(e) => {
                   setBcc(e.target.value);
                   setFocusedField("bcc");
+                  setSuggestIndex(0);
                 }}
+                onKeyDown={(e) => handleRecipientKeyDown(e, "bcc", bcc, setBcc)}
                 placeholder="bcc@company.com"
                 className="flex-1 text-[13px] text-[#1f1f1f] focus:outline-none"
               />
@@ -794,8 +850,11 @@ export default function ComposeModal({
                   query={getLastToken(bcc)}
                   contacts={activeContacts}
                   excludeEmails={bcc.split(",").map((s) => s.trim())}
+                  activeIndex={suggestIndex}
+                  onHoverIndex={setSuggestIndex}
                   onSelect={(em) => {
                     setBcc((prev) => applyPickedEmail(prev, em));
+                    setSuggestIndex(0);
                     setFocusedField(null);
                   }}
                 />

@@ -25,6 +25,7 @@ import CustomSelect from "./ui/CustomSelect";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
 import { sendPwaSystemNotification } from "../../lib/notifications/pwa-notify";
 import EmailSuggestDropdown, {
+  filterContactSuggestions,
   type ContactSuggestionItem,
 } from "./ui/EmailSuggestDropdown";
 
@@ -342,6 +343,7 @@ export default function SettingsModal({
   const [groupName, setGroupName] = useState("");
   const [groupMemberInput, setGroupMemberInput] = useState("");
   const [groupMemberSuggestOpen, setGroupMemberSuggestOpen] = useState(false);
+  const [groupSuggestIndex, setGroupSuggestIndex] = useState(0);
   const [groupMembers, setGroupMembers] = useState<string[]>([]);
   const [groupDesc, setGroupDesc] = useState("");
   const [groupImageUrl, setGroupImageUrl] = useState("");
@@ -2088,6 +2090,7 @@ export default function SettingsModal({
                           setGroupNameError("Enter a group name before adding members.");
                         } else {
                           setGroupMemberSuggestOpen(true);
+                          setGroupSuggestIndex(0);
                         }
                       }}
                       onBlur={() => setTimeout(() => setGroupMemberSuggestOpen(false), 150)}
@@ -2098,9 +2101,49 @@ export default function SettingsModal({
                         }
                         setGroupMemberInput(e.target.value);
                         setGroupMemberSuggestOpen(true);
+                        setGroupSuggestIndex(0);
                         if (groupMemberError) setGroupMemberError("");
                       }}
                       onKeyDown={(e) => {
+                        const groupMatches =
+                          groupMemberSuggestOpen && groupName.trim()
+                            ? filterContactSuggestions(
+                                groupMemberInput.split(",").pop() || "",
+                                contactSuggestions,
+                                groupMembers
+                              )
+                            : [];
+                        if (e.key === "ArrowDown" && groupMatches.length > 0) {
+                          e.preventDefault();
+                          setGroupSuggestIndex((prev) => (prev + 1) % groupMatches.length);
+                          return;
+                        }
+                        if (e.key === "ArrowUp" && groupMatches.length > 0) {
+                          e.preventDefault();
+                          setGroupSuggestIndex(
+                            (prev) => (prev - 1 + groupMatches.length) % groupMatches.length
+                          );
+                          return;
+                        }
+                        if (e.key === "Escape" && groupMemberSuggestOpen) {
+                          e.preventDefault();
+                          setGroupMemberSuggestOpen(false);
+                          return;
+                        }
+                        if (e.key === "Enter" && groupMatches.length > 0) {
+                          e.preventDefault();
+                          const picked = groupMatches[groupSuggestIndex] || groupMatches[0];
+                          if (picked) {
+                            setGroupMembers((prev) =>
+                              Array.from(new Set([...prev, picked.email]))
+                            );
+                            setGroupMemberInput("");
+                            setGroupMemberError("");
+                            setGroupSuggestIndex(0);
+                            setGroupMemberSuggestOpen(false);
+                          }
+                          return;
+                        }
                         if (e.key === "Enter" || e.key === ",") {
                           e.preventDefault();
                           if (!groupName.trim()) {
@@ -2174,10 +2217,13 @@ export default function SettingsModal({
                         query={groupMemberInput.split(",").pop() || ""}
                         contacts={contactSuggestions}
                         excludeEmails={groupMembers}
+                        activeIndex={groupSuggestIndex}
+                        onHoverIndex={setGroupSuggestIndex}
                         onSelect={(em) => {
                           setGroupMembers((prev) => Array.from(new Set([...prev, em])));
                           setGroupMemberInput("");
                           setGroupMemberError("");
+                          setGroupSuggestIndex(0);
                           setGroupMemberSuggestOpen(false);
                         }}
                       />

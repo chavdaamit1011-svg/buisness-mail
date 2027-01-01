@@ -11,7 +11,30 @@ interface EmailSuggestDropdownProps {
   query: string;
   contacts: ContactSuggestionItem[];
   excludeEmails?: string[];
+  activeIndex?: number;
+  onHoverIndex?: (idx: number) => void;
   onSelect: (email: string) => void;
+}
+
+export function filterContactSuggestions(
+  query: string,
+  contacts: ContactSuggestionItem[],
+  excludeEmails: string[] = []
+): ContactSuggestionItem[] {
+  const cleanQuery = query.trim().toLowerCase();
+  if (!cleanQuery) return [];
+
+  const excluded = new Set(excludeEmails.map((e) => e.trim().toLowerCase()));
+  return contacts
+    .filter((c) => {
+      const em = c.email.toLowerCase();
+      if (excluded.has(em)) return false;
+      return (
+        em.includes(cleanQuery) ||
+        (c.name ? c.name.toLowerCase().includes(cleanQuery) : false)
+      );
+    })
+    .slice(0, 6);
 }
 
 function highlightMatch(text: string, q: string) {
@@ -41,22 +64,12 @@ export default function EmailSuggestDropdown({
   query,
   contacts,
   excludeEmails = [],
+  activeIndex = 0,
+  onHoverIndex,
   onSelect,
 }: EmailSuggestDropdownProps) {
   const cleanQuery = query.trim().toLowerCase();
-  if (!cleanQuery) return null;
-
-  const excluded = new Set(excludeEmails.map((e) => e.trim().toLowerCase()));
-  const matches = contacts
-    .filter((c) => {
-      const em = c.email.toLowerCase();
-      if (excluded.has(em)) return false;
-      return (
-        em.includes(cleanQuery) ||
-        (c.name ? c.name.toLowerCase().includes(cleanQuery) : false)
-      );
-    })
-    .slice(0, 6);
+  const matches = filterContactSuggestions(query, contacts, excludeEmails);
 
   if (matches.length === 0) return null;
 
@@ -66,16 +79,20 @@ export default function EmailSuggestDropdown({
         const displayName = item.name?.trim() || item.email;
         const initial = (displayName[0] || item.email[0] || "?").toUpperCase();
         const colorCls = AVATAR_COLORS[(item.email.charCodeAt(0) + idx) % AVATAR_COLORS.length];
+        const isActive = idx === activeIndex;
 
         return (
           <button
             key={item.email}
             type="button"
+            onMouseEnter={() => onHoverIndex?.(idx)}
             onMouseDown={(e) => {
               e.preventDefault();
               onSelect(item.email);
             }}
-            className="w-full px-3.5 py-2 flex items-center gap-3 text-left hover:bg-[#f2f3ef] transition-colors cursor-pointer"
+            className={`w-full px-3.5 py-2 flex items-center gap-3 text-left transition-colors cursor-pointer ${
+              isActive ? "bg-[#2a7de1]/10" : "hover:bg-[#f2f3ef]"
+            }`}
           >
             <span
               className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${colorCls}`}

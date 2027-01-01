@@ -53,8 +53,10 @@ interface SidebarProps {
   ) => void;
   onCompose: () => void;
   onOpenGroups?: () => void;
+  onOpenGroupsTab?: () => void;
   groups?: MailGroupItem[];
   activeGroupId?: number | null;
+  groupsTabActive?: boolean;
   onSelectGroup?: (group: MailGroupItem) => void;
   unreadCounts: Record<FolderId, number>;
   labelCounts?: Record<string, number>;
@@ -123,7 +125,8 @@ export default function Sidebar({
   onOpenGroups,
   groups = [],
   activeGroupId = null,
-  onSelectGroup,
+  groupsTabActive = false,
+  onOpenGroupsTab,
   unreadCounts,
   labelCounts = {},
   hiddenFolders = [],
@@ -135,7 +138,9 @@ export default function Sidebar({
   const router = useRouter();
   const [menuLabelId, setMenuLabelId] = useState<string | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
-  const [showMore, setShowMore] = useState(false);
+  const [showMore, setShowMore] = useState(() =>
+    MORE_FOLDERS.some((f) => f.id === activeFolder)
+  );
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const [colorSubmenuFor, setColorSubmenuFor] = useState<string | null>(null);
   const labelMenuRef = useRef<HTMLDivElement | null>(null);
@@ -520,25 +525,25 @@ export default function Sidebar({
               );
             })}
 
-            {/* Groups (below Drafts, matching normal folder items) */}
-            {groups.map((grp) => {
-              const isGrpActive = activeGroupId === grp.id;
+            {/* Single Groups Tab (below Drafts) */}
+            {(() => {
+              const hasNewGroup = groups.some((g) => g.isNew);
+              const isGroupsActive = Boolean(groupsTabActive || activeGroupId);
               return (
                 <Tooltip
-                  key={`grp-${grp.id}`}
-                  content={grp.isNew ? `${grp.name} (New)` : grp.name}
+                  content={hasNewGroup ? "Groups (New)" : "Groups"}
                   side="right"
                   className={collapsed ? "w-full justify-center" : "w-full"}
                 >
                   <button
                     type="button"
-                    onClick={() => onSelectGroup?.(grp)}
+                    onClick={() => onOpenGroupsTab?.()}
                     className={`relative flex items-center rounded-full transition-colors cursor-pointer ${
                       collapsed
                         ? "p-0 justify-center w-10 h-10 mx-auto"
                         : "justify-between h-7 px-3.5 w-full"
                     } ${
-                      isGrpActive
+                      isGroupsActive
                         ? hasWallpaper && lightText
                           ? "bg-white/25 text-white font-semibold"
                           : "bg-[#2a7de1]/10 text-[#2a7de1] font-semibold"
@@ -550,42 +555,47 @@ export default function Sidebar({
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      {grp.imageUrl ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={grp.imageUrl}
-                          alt={grp.name}
-                          className="w-4 h-4 rounded-full object-cover shrink-0"
-                        />
-                      ) : (
-                        <Users
-                          className={`w-[16px] h-[16px] shrink-0 ${
-                            hasWallpaper && lightText
-                              ? "text-white"
-                              : isGrpActive
-                              ? "text-[#2a7de1]"
-                              : hasWallpaper
-                              ? "text-[#181c1a]"
-                              : "text-[#5a655e]"
-                          }`}
-                        />
-                      )}
+                      <Users
+                        className={`w-[16px] h-[16px] shrink-0 ${
+                          hasWallpaper && lightText
+                            ? "text-white"
+                            : isGroupsActive
+                            ? "text-[#2a7de1]"
+                            : hasWallpaper
+                            ? "text-[#181c1a]"
+                            : "text-[#5a655e]"
+                        }`}
+                      />
                       {!collapsed && (
-                        <span className="text-[13px] truncate">{grp.name}</span>
+                        <span className="text-[13px] truncate">Groups</span>
                       )}
                     </div>
-                    {grp.isNew &&
-                      (collapsed ? (
+                    {hasNewGroup ? (
+                      collapsed ? (
                         <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-[#2a7de1] ring-2 ring-white" />
                       ) : (
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#2a7de1] text-white text-[9px] font-bold shrink-0">
                           New
                         </span>
-                      ))}
+                      )
+                    ) : (
+                      !collapsed &&
+                      groups.length > 0 && (
+                        <span
+                          className={`text-xs px-2 py-0.5 rounded-full ${
+                            isGroupsActive
+                              ? "bg-[#2a7de1] text-white font-semibold"
+                              : "text-[#046638] font-semibold"
+                          }`}
+                        >
+                          {groups.length}
+                        </span>
+                      )
+                    )}
                   </button>
                 </Tooltip>
               );
-            })}
+            })()}
 
             {/* More / Less Toggle */}
             <Tooltip
@@ -608,22 +618,20 @@ export default function Sidebar({
                     : "text-[#181c1a]/80 hover:bg-[#f2f3ef]"
                 }`}
               >
-                {showMore || MORE_FOLDERS.some((f) => f.id === activeFolder) ? (
+                {showMore ? (
                   <ChevronUp className={`w-[16px] h-[16px] shrink-0 ${hasWallpaper && lightText ? "text-white/90" : "text-[#5a655e]"}`} />
                 ) : (
                   <ChevronDown className={`w-[16px] h-[16px] shrink-0 ${hasWallpaper && lightText ? "text-white/90" : "text-[#5a655e]"}`} />
                 )}
                 {!collapsed && (
                   <span className="text-[13px]">
-                    {showMore || MORE_FOLDERS.some((f) => f.id === activeFolder)
-                      ? "Less"
-                      : "More"}
+                    {showMore ? "Less" : "More"}
                   </span>
                 )}
               </button>
             </Tooltip>
 
-            {(showMore || MORE_FOLDERS.some((f) => f.id === activeFolder)) && (
+            {showMore && (
               <>
                 {MORE_FOLDERS.filter((item) => !hiddenFolders.includes(item.id)).map((item) => {
                   const Icon = item.icon;

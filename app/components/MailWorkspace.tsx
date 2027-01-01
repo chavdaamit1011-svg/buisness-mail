@@ -302,6 +302,7 @@ export default function MailWorkspace({
 const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab, number>>>({});
   const [activeLabel, setActiveLabel] = useState<string | null>(null);
   const [activeGroupId, setActiveGroupId] = useState<number | null>(null);
+  const [groupsViewOpen, setGroupsViewOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -2231,6 +2232,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
   const handleSelectFolder = (folder: FolderId) => {
     setActiveLabel(null);
     setActiveGroupId(null);
+    setGroupsViewOpen(false);
     setSelectedIds([]);
     setCurrentPage(1);
     currentPageRef.current = 1;
@@ -2241,6 +2243,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
   const handleSelectLabel = (labelId: string) => {
     setActiveLabel(labelId);
     setActiveGroupId(null);
+    setGroupsViewOpen(false);
     setSelectedIds([]);
     setCurrentPage(1);
     currentPageRef.current = 1;
@@ -2252,7 +2255,20 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
     }
   };
 
+  const handleOpenGroupsTab = () => {
+    setGroupsViewOpen(true);
+    setActiveGroupId(null);
+    setActiveLabel(null);
+    setSmtpModalOpen(false);
+    setSelectedIds([]);
+    setActiveEmailId(null);
+    if (params?.messageId) {
+      router.push(`/${activeFolder}`);
+    }
+  };
+
   const handleSelectGroup = (grp: MailGroupItem) => {
+    setGroupsViewOpen(true);
     setActiveGroupId(grp.id);
     setActiveLabel(null);
     setSelectedIds([]);
@@ -3329,6 +3345,8 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
             }}
             groups={groups}
             activeGroupId={activeGroupId}
+            groupsTabActive={groupsViewOpen}
+            onOpenGroupsTab={handleOpenGroupsTab}
             onSelectGroup={(grp) => {
               setSmtpModalOpen(false);
               handleSelectGroup(grp);
@@ -3402,6 +3420,11 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                   }}
                   groups={groups}
                   activeGroupId={activeGroupId}
+                  groupsTabActive={groupsViewOpen}
+                  onOpenGroupsTab={() => {
+                    setMobileSidebarOpen(false);
+                    handleOpenGroupsTab();
+                  }}
                   onSelectGroup={(grp) => {
                     setMobileSidebarOpen(false);
                     setSmtpModalOpen(false);
@@ -3533,6 +3556,83 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                 setSettingsInitialTab("general");
               }}
             />
+          ) : groupsViewOpen && !activeGroupId && !activeEmail ? (
+            <div className="w-full h-full bg-white/95 backdrop-blur-xl rounded-3xl border border-[#e5e7e2] shadow-sm flex flex-col overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#e5e7e2] flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-[#181c1a]">Groups</h2>
+                  <p className="text-xs text-[#5a655e]">
+                    {groups.length} group{groups.length === 1 ? "" : "s"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsInitialTab("groups");
+                    setSmtpModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-full bg-[#2a7de1] hover:bg-[#1e64c2] text-white text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  Create / Manage Groups
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+                {groups.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center py-12">
+                    <p className="text-sm font-semibold text-[#181c1a]">
+                      No groups yet
+                    </p>
+                    <p className="text-xs text-[#5a655e] mt-1 max-w-xs">
+                      Create a group or ask a teammate to add you to a group.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-4xl">
+                    {groups.map((grp) => (
+                      <button
+                        key={grp.id}
+                        type="button"
+                        onClick={() => handleSelectGroup(grp)}
+                        className="p-4 rounded-2xl border border-[#e5e7e2] bg-white hover:border-[#2a7de1]/40 hover:shadow-sm text-left flex items-center gap-3.5 transition-all cursor-pointer"
+                      >
+                        {grp.imageUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={grp.imageUrl}
+                            alt={grp.name}
+                            className="w-12 h-12 rounded-xl object-cover border border-[#e5e7e2] shrink-0"
+                          />
+                        ) : (
+                          <span className="w-12 h-12 rounded-xl bg-[#2a7de1]/12 text-[#2a7de1] text-sm font-bold flex items-center justify-center shrink-0">
+                            {grp.name.slice(0, 2).toUpperCase()}
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-bold text-[#181c1a] truncate">
+                              {grp.name}
+                            </span>
+                            {grp.isNew && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#2a7de1] text-white text-[9px] font-bold shrink-0">
+                                New
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#5a655e] mt-0.5">
+                            {grp.members.length} member{grp.members.length === 1 ? "" : "s"}
+                          </p>
+                          {grp.description && (
+                            <p className="text-[11px] text-[#5a655e] truncate mt-0.5">
+                              {grp.description}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           ) : (
           <>
           {(splitPane || !activeEmail) && (

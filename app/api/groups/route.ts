@@ -5,18 +5,27 @@ import { enforceRateLimit } from "@/lib/config/rate-limit";
 import { getSessionFromRequest } from "@/lib/services/auth.service";
 import {
   assertEmail,
+  assertEnum,
   assertString,
   parseJsonObject,
   validationError,
 } from "@/lib/validation/schemas";
 import { validateImageDataUrl } from "@/lib/validation/upload-safety";
 
+export interface MailGroupMemberDetail {
+  email: string;
+  role: "admin" | "member";
+}
+
 export interface MailGroupItem {
   id: number;
   name: string;
   description: string;
   imageUrl: string | null;
+  createdBy: string;
+  isAdmin: boolean;
   members: string[];
+  memberDetails: MailGroupMemberDetail[];
   createdAt: string;
 }
 
@@ -34,11 +43,15 @@ async function ensureGroupsTables() {
     CREATE TABLE IF NOT EXISTS mail_group_members (
       group_id INTEGER NOT NULL REFERENCES mail_groups(id) ON DELETE CASCADE,
       member_email VARCHAR(255) NOT NULL,
+      role VARCHAR(16) NOT NULL DEFAULT 'member',
       added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (group_id, member_email)
     );
+    ALTER TABLE mail_group_members ADD COLUMN IF NOT EXISTS role VARCHAR(16) NOT NULL DEFAULT 'member';
     CREATE INDEX IF NOT EXISTS idx_mail_groups_owner
       ON mail_groups (LOWER(created_by), created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_mail_group_members_email
+      ON mail_group_members (LOWER(member_email), group_id);
   `);
 }
 
@@ -60,6 +73,54 @@ function normalizeMembers(raw: unknown): string[] {
   return Array.from(unique);
 }
 
+async function loadGroupById(groupId: number, viewerEmail: string): Promise<MailGroupItem | null> {
+  const gRes = await query<{
+    id: number;
+    created_by: string;
+    name: string;
+    description: string;
+    image_url: string | null;
+    created_at: string;
+  }>(
+    `SELECT id, created_by, name, description, image_url, created_at
+     FROM mail_groups
+     WHERE id = $1
+     LIMIT 1`,
+    [groupId]
+  );
+  const g = gRes.rows[0];
+  if (!g) return null;
+
+  const mRes = await query<{ member_email: string; role: string }>(
+    `SELECT member_email, role
+     FROM mail_group_members
+     WHERE group_id = $1
+     ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, added_at ASC, member_email ASC`,
+    [groupId]
+  );
+
+  const creator = g.created_by.toLowerCase();
+  const memberDetails: MailGroupMemberDetail[] = mRes.rows.map((r) => ({
+    email: r.member_email.toLowerCase(),
+    role: r.role === "admin" || r.member_email.toLowerCase() === creator ? "admin" : "member",
+  }));
+  const isAdmin =
+    creator === viewerEmail.toLowerCase() ||
+    memberDetails.some((m) => m.email === viewerEmail.toLowerCase() && m.role === "admin");
+
+  return {
+    id: g.id,
+    name: g.name,
+    description: g.description || "",
+    imageUrl: g.image_url || null,
+    createdBy: creator,
+    isAdmin,
+    members: memberDetails.map((m) => m.email),
+    memberDetails,
+    createdAt: g.created_at,
+  };
+}
+
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session?.email) {
@@ -71,46 +132,70 @@ export async function GET(req: NextRequest) {
 
   try {
     await ensureGroupsTables();
-    const owner = session.email.toLowerCase();
+    const viewer = session.email.toLowerCase();
     const groupsRes = await query<{
       id: number;
+      created_by: string;
       name: string;
       description: string;
       image_url: string | null;
       created_at: string;
     }>(
-      `SELECT id, name, description, image_url, created_at
-       FROM mail_groups
-       WHERE LOWER(created_by) = $1
-       ORDER BY created_at DESC`,
-      [owner]
+      `SELECT DISTINCT g.id, g.created_by, g.name, g.description, g.image_url, g.created_at
+       FROM mail_groups g
+       LEFT JOIN mail_group_members m ON m.group_id = g.id
+       WHERE LOWER(g.created_by) = $1 OR LOWER(m.member_email) = $1
+       ORDER BY g.created_at DESC`,
+      [viewer]
     );
 
     const ids = groupsRes.rows.map((g) => g.id);
-    const membersByGroup = new Map<number, string[]>();
+    const detailsByGroup = new Map<number, MailGroupMemberDetail[]>();
     if (ids.length > 0) {
-      const memRes = await query<{ group_id: number; member_email: string }>(
-        `SELECT group_id, member_email
+      const memRes = await query<{
+        group_id: number;
+        member_email: string;
+        role: string;
+      }>(
+        `SELECT group_id, member_email, role
          FROM mail_group_members
          WHERE group_id = ANY($1)
-         ORDER BY added_at ASC, member_email ASC`,
+         ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, added_at ASC, member_email ASC`,
         [ids]
       );
       for (const row of memRes.rows) {
-        const list = membersByGroup.get(row.group_id) || [];
-        list.push(row.member_email);
-        membersByGroup.set(row.group_id, list);
+        const list = detailsByGroup.get(row.group_id) || [];
+        list.push({
+          email: row.member_email.toLowerCase(),
+          role: row.role === "admin" ? "admin" : "member",
+        });
+        detailsByGroup.set(row.group_id, list);
       }
     }
 
-    const groups: MailGroupItem[] = groupsRes.rows.map((g) => ({
-      id: g.id,
-      name: g.name,
-      description: g.description || "",
-      imageUrl: g.image_url || null,
-      members: membersByGroup.get(g.id) || [],
-      createdAt: g.created_at,
-    }));
+    const groups: MailGroupItem[] = groupsRes.rows.map((g) => {
+      const creator = g.created_by.toLowerCase();
+      const rawDetails = detailsByGroup.get(g.id) || [];
+      const memberDetails: MailGroupMemberDetail[] = rawDetails.map((d) => ({
+        email: d.email,
+        role: d.email === creator ? "admin" : d.role,
+      }));
+      const isAdmin =
+        creator === viewer ||
+        memberDetails.some((m) => m.email === viewer && m.role === "admin");
+
+      return {
+        id: g.id,
+        name: g.name,
+        description: g.description || "",
+        imageUrl: g.image_url || null,
+        createdBy: creator,
+        isAdmin,
+        members: memberDetails.map((m) => m.email),
+        memberDetails,
+        createdAt: g.created_at,
+      };
+    });
 
     return NextResponse.json({ ok: true, groups });
   } catch (err) {
@@ -162,37 +247,27 @@ export async function POST(req: NextRequest) {
 
   try {
     await ensureGroupsTables();
-    const owner = session.email.toLowerCase();
-    const inserted = await query<{
-      id: number;
-      name: string;
-      description: string;
-      image_url: string | null;
-      created_at: string;
-    }>(
+    const creator = session.email.toLowerCase();
+    const allMembers = Array.from(new Set([creator, ...members]));
+
+    const inserted = await query<{ id: number }>(
       `INSERT INTO mail_groups (created_by, name, description, image_url)
        VALUES ($1, $2, $3, $4)
-       RETURNING id, name, description, image_url, created_at`,
-      [owner, name, description, imageUrl]
+       RETURNING id`,
+      [creator, name, description, imageUrl]
     );
-    const groupRow = inserted.rows[0];
+    const groupId = inserted.rows[0].id;
 
-    await query(
-      `INSERT INTO mail_group_members (group_id, member_email)
-       SELECT $1, UNNEST($2::text[])
-       ON CONFLICT DO NOTHING`,
-      [groupRow.id, members]
-    );
+    for (const em of allMembers) {
+      await query(
+        `INSERT INTO mail_group_members (group_id, member_email, role)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (group_id, member_email) DO UPDATE SET role = EXCLUDED.role`,
+        [groupId, em, em === creator ? "admin" : "member"]
+      );
+    }
 
-    const group: MailGroupItem = {
-      id: groupRow.id,
-      name: groupRow.name,
-      description: groupRow.description,
-      imageUrl: groupRow.image_url,
-      members,
-      createdAt: groupRow.created_at,
-    };
-
+    const group = await loadGroupById(groupId, creator);
     return NextResponse.json({ ok: true, group }, { status: 201 });
   } catch (err) {
     return serverError("groups:POST", err, "Failed to create group.");
@@ -223,68 +298,103 @@ export async function PATCH(req: NextRequest) {
     return validationError("Valid group id is required.");
   }
 
-  let name: string;
-  let description: string;
-  let members: string[];
-  let imageUrl: string | null = null;
-
-  try {
-    name = assertString(body.name, "name", { min: 1, max: 80, required: true })!;
-    description =
-      assertString(body.description, "description", {
-        max: 300,
-        allowNewlines: true,
-      }) || "";
-    members = normalizeMembers(body.members);
-
-    if (typeof body.imageUrl === "string" && body.imageUrl.trim()) {
-      const imgCheck = validateImageDataUrl(body.imageUrl, 500 * 1024);
-      if (!imgCheck.ok) return validationError(imgCheck.error);
-      imageUrl = imgCheck.url;
-    }
-  } catch (err) {
-    return validationError(err instanceof Error ? err.message : "Invalid group data.");
-  }
-
   try {
     await ensureGroupsTables();
-    const owner = session.email.toLowerCase();
-    const updated = await query<{
-      id: number;
-      name: string;
-      description: string;
-      image_url: string | null;
-      created_at: string;
-    }>(
-      `UPDATE mail_groups
-       SET name = $1, description = $2, image_url = $3, updated_at = NOW()
-       WHERE id = $4 AND LOWER(created_by) = $5
-       RETURNING id, name, description, image_url, created_at`,
-      [name, description, imageUrl, groupId, owner]
-    );
-    const groupRow = updated.rows[0];
-    if (!groupRow) {
+    const actor = session.email.toLowerCase();
+    const existing = await loadGroupById(groupId, actor);
+    if (!existing) {
       return NextResponse.json({ ok: false, error: "Group not found." }, { status: 404 });
     }
+    if (!existing.isAdmin) {
+      return NextResponse.json(
+        { ok: false, error: "Only group admins can modify this group." },
+        { status: 403 }
+      );
+    }
 
-    await query(`DELETE FROM mail_group_members WHERE group_id = $1`, [groupId]);
+    // Role promotion / demotion action
+    if (body.action === "set_role") {
+      let targetEmail: string;
+      let nextRole: "admin" | "member";
+      try {
+        targetEmail = assertEmail(body.memberEmail, "memberEmail", true)!;
+        nextRole = assertEnum(body.role, "role", ["admin", "member"] as const, true)!;
+      } catch (err) {
+        return validationError(err instanceof Error ? err.message : "Invalid role update.");
+      }
+
+      if (targetEmail === existing.createdBy && nextRole !== "admin") {
+        return validationError("The group creator cannot be removed as admin.");
+      }
+
+      const upd = await query(
+        `UPDATE mail_group_members
+         SET role = $1
+         WHERE group_id = $2 AND LOWER(member_email) = $3
+         RETURNING member_email`,
+        [nextRole, groupId, targetEmail]
+      );
+      if (upd.rows.length === 0) {
+        return NextResponse.json({ ok: false, error: "Member not found in group." }, { status: 404 });
+      }
+
+      const updatedGroup = await loadGroupById(groupId, actor);
+      return NextResponse.json({ ok: true, group: updatedGroup });
+    }
+
+    // Full group edit (name, description, members, imageUrl)
+    let name: string;
+    let description: string;
+    let members: string[];
+    let imageUrl: string | null = null;
+
+    try {
+      name = assertString(body.name, "name", { min: 1, max: 80, required: true })!;
+      description =
+        assertString(body.description, "description", {
+          max: 300,
+          allowNewlines: true,
+        }) || "";
+      members = normalizeMembers(body.members);
+
+      if (typeof body.imageUrl === "string" && body.imageUrl.trim()) {
+        const imgCheck = validateImageDataUrl(body.imageUrl, 500 * 1024);
+        if (!imgCheck.ok) return validationError(imgCheck.error);
+        imageUrl = imgCheck.url;
+      }
+    } catch (err) {
+      return validationError(err instanceof Error ? err.message : "Invalid group data.");
+    }
+
     await query(
-      `INSERT INTO mail_group_members (group_id, member_email)
-       SELECT $1, UNNEST($2::text[])
-       ON CONFLICT DO NOTHING`,
-      [groupId, members]
+      `UPDATE mail_groups
+       SET name = $1, description = $2, image_url = $3, updated_at = NOW()
+       WHERE id = $4`,
+      [name, description, imageUrl, groupId]
     );
 
-    const group: MailGroupItem = {
-      id: groupRow.id,
-      name: groupRow.name,
-      description: groupRow.description,
-      imageUrl: groupRow.image_url,
-      members,
-      createdAt: groupRow.created_at,
-    };
+    const existingRoles = new Map(
+      existing.memberDetails.map((m) => [m.email.toLowerCase(), m.role])
+    );
+    const finalMembers = Array.from(new Set([existing.createdBy, ...members]));
 
-    return NextResponse.json({ ok: true, group });
+    await query(`DELETE FROM mail_group_members WHERE group_id = $1`, [groupId]);
+    for (const em of finalMembers) {
+      const role =
+        em === existing.createdBy
+          ? "admin"
+          : existingRoles.get(em) === "admin"
+          ? "admin"
+          : "member";
+      await query(
+        `INSERT INTO mail_group_members (group_id, member_email, role)
+         VALUES ($1, $2, $3)`,
+        [groupId, em, role]
+      );
+    }
+
+    const updatedGroup = await loadGroupById(groupId, actor);
+    return NextResponse.json({ ok: true, group: updatedGroup });
   } catch (err) {
     return serverError("groups:PATCH", err, "Failed to update group.");
   }
@@ -311,13 +421,19 @@ export async function DELETE(req: NextRequest) {
 
   try {
     await ensureGroupsTables();
-    const res = await query(
-      `DELETE FROM mail_groups WHERE id = $1 AND LOWER(created_by) = $2 RETURNING id`,
-      [groupId, session.email.toLowerCase()]
-    );
-    if (res.rows.length === 0) {
+    const actor = session.email.toLowerCase();
+    const existing = await loadGroupById(groupId, actor);
+    if (!existing) {
       return NextResponse.json({ ok: false, error: "Group not found." }, { status: 404 });
     }
+    if (!existing.isAdmin) {
+      return NextResponse.json(
+        { ok: false, error: "Only group admins can delete this group." },
+        { status: 403 }
+      );
+    }
+
+    await query(`DELETE FROM mail_groups WHERE id = $1`, [groupId]);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return serverError("groups:DELETE", err, "Failed to delete group.");

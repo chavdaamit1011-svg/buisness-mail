@@ -18,18 +18,27 @@ import {
   Pencil,
   Users,
   X,
+  Shield,
 } from "lucide-react";
 import { BusinessLabel, FolderId, SmtpConfig } from "../types/mail";
 import CustomSelect from "./ui/CustomSelect";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
 import { sendPwaSystemNotification } from "../../lib/notifications/pwa-notify";
 
+export interface MailGroupMemberDetail {
+  email: string;
+  role: "admin" | "member";
+}
+
 export interface MailGroupItem {
   id: number;
   name: string;
   description: string;
   imageUrl: string | null;
+  createdBy?: string;
+  isAdmin?: boolean;
   members: string[];
+  memberDetails?: MailGroupMemberDetail[];
   createdAt?: string;
 }
 
@@ -323,6 +332,7 @@ export default function SettingsModal({
   const [expiryAction, setExpiryAction] = useState<"trash" | "delete">("trash");
   const [expiryScope, setExpiryScope] = useState<"onebox" | "all">("onebox");
   const [groupList, setGroupList] = useState<MailGroupItem[]>(groups);
+  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [groupName, setGroupName] = useState("");
   const [groupMemberInput, setGroupMemberInput] = useState("");
@@ -2275,106 +2285,308 @@ export default function SettingsModal({
                 </div>
               </div>
 
-              {/* Right Panel: Saved Groups Directory */}
-              <div className="lg:col-span-5 border border-[#e5e7e2] rounded-3xl divide-y divide-[#f2f3ef] bg-white overflow-hidden">
-                <div className="px-4 py-3 bg-[#f8f8f6] flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#181c1a]">
-                    Saved Groups
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-[10px] font-semibold">
-                    {groupList.length}
-                  </span>
-                </div>
-                {groupList.length === 0 ? (
-                  <div className="p-8 text-center space-y-1.5">
-                    <Users className="w-7 h-7 text-[#2a7de1]/40 mx-auto" />
-                    <p className="text-xs font-medium text-[#181c1a]">
-                      No groups yet
-                    </p>
-                    <p className="text-[11px] text-[#5a655e]">
-                      Create a group on the left to insert teammates in 1 click.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-[#f2f3ef] max-h-[420px] overflow-y-auto">
-                    {groupList.map((grp) => (
-                      <div
-                        key={grp.id}
-                        className="px-4 py-3 flex items-start justify-between gap-2.5 text-xs hover:bg-[#f8f8f6]/60 transition-colors"
-                      >
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          {grp.imageUrl ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img
-                              src={grp.imageUrl}
-                              alt={grp.name}
-                              className="w-9 h-9 rounded-full object-cover border border-[#e5e7e2] shrink-0"
-                            />
-                          ) : (
-                            <div className="w-9 h-9 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center font-bold text-xs shrink-0">
-                              {grp.name.slice(0, 2).toUpperCase()}
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="font-semibold text-[#181c1a] truncate">
-                              {grp.name}{" "}
-                              <span className="ml-1 text-[10px] font-normal text-[#5a655e]">
-                                ({grp.members.length})
+              {/* Right Panel: Saved Groups Directory + WhatsApp-style Group Info */}
+              {(() => {
+                const selectedGroup =
+                  selectedGroupId !== null
+                    ? groupList.find((g) => g.id === selectedGroupId) || null
+                    : null;
+
+                if (selectedGroup) {
+                  const details: MailGroupMemberDetail[] =
+                    selectedGroup.memberDetails && selectedGroup.memberDetails.length > 0
+                      ? selectedGroup.memberDetails
+                      : selectedGroup.members.map((em) => ({
+                          email: em,
+                          role:
+                            selectedGroup.createdBy &&
+                            em.toLowerCase() === selectedGroup.createdBy.toLowerCase()
+                              ? "admin"
+                              : "member",
+                        }));
+
+                  return (
+                    <div className="lg:col-span-5 border border-[#e5e7e2] rounded-3xl bg-white overflow-hidden">
+                      <div className="px-4 py-3 bg-[#f8f8f6] border-b border-[#e5e7e2] flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedGroupId(null)}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2a7de1] hover:underline cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>All Groups</span>
+                        </button>
+                        {selectedGroup.isAdmin && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingGroupId(selectedGroup.id);
+                                setGroupName(selectedGroup.name);
+                                setGroupMembers(selectedGroup.members);
+                                setGroupDesc(selectedGroup.description || "");
+                                setGroupImageUrl(selectedGroup.imageUrl || "");
+                                setGroupNameError("");
+                                setGroupMemberError("");
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-white border border-[#e5e7e2] hover:bg-[#f2f3ef] text-[11px] font-medium text-[#2a7de1] cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await fetch("/api/groups", {
+                                  method: "DELETE",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ id: selectedGroup.id }),
+                                });
+                                if (res.ok) {
+                                  const nextList = groupList.filter(
+                                    (g) => g.id !== selectedGroup.id
+                                  );
+                                  setGroupList(nextList);
+                                  onGroupsChange?.(nextList);
+                                  setSelectedGroupId(null);
+                                  setMsg(`Deleted group "${selectedGroup.name}".`);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-white border border-[#e5e7e2] hover:bg-[#4a007e]/10 text-[11px] font-medium text-[#4a007e] cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-4 border-b border-[#f2f3ef] flex items-center gap-3">
+                        {selectedGroup.imageUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={selectedGroup.imageUrl}
+                            alt={selectedGroup.name}
+                            className="w-12 h-12 rounded-full object-cover border border-[#e5e7e2] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center font-bold text-sm shrink-0">
+                            {selectedGroup.name.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <h4 className="text-sm font-semibold text-[#181c1a] truncate">
+                            {selectedGroup.name}
+                          </h4>
+                          <p className="text-[11px] text-[#5a655e]">
+                            Group · {details.length} member{details.length === 1 ? "" : "s"}
+                          </p>
+                          {selectedGroup.createdBy && (
+                            <p className="text-[10px] text-[#5a655e] truncate mt-0.5">
+                              Created by{" "}
+                              <span className="font-semibold text-[#181c1a]">
+                                {selectedGroup.createdBy}
                               </span>
                             </p>
-                            {grp.description && (
-                              <p className="text-[11px] text-[#5a655e] truncate">
-                                {grp.description}
-                              </p>
-                            )}
-                            <p className="text-[11px] text-[#2a7de1] mt-0.5 truncate">
-                              {grp.members.join(", ")}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingGroupId(grp.id);
-                              setGroupName(grp.name);
-                              setGroupMembers(grp.members);
-                              setGroupDesc(grp.description || "");
-                              setGroupImageUrl(grp.imageUrl || "");
-                              setGroupNameError("");
-                              setGroupMemberError("");
-                            }}
-                            className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
-                            title="Edit group"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const res = await fetch("/api/groups", {
-                                method: "DELETE",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ id: grp.id }),
-                              });
-                              if (res.ok) {
-                                const nextList = groupList.filter((g) => g.id !== grp.id);
-                                setGroupList(nextList);
-                                onGroupsChange?.(nextList);
-                                setMsg(`Deleted group "${grp.name}".`);
-                              }
-                            }}
-                            className="p-1.5 rounded-full hover:bg-[#4a007e]/10 text-[#4a007e] cursor-pointer"
-                            title="Delete group"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          )}
                         </div>
                       </div>
-                    ))}
+
+                      {selectedGroup.description && (
+                        <div className="px-4 py-2.5 bg-[#f8f8f6]/60 border-b border-[#f2f3ef] text-[11px] text-[#5a655e]">
+                          {selectedGroup.description}
+                        </div>
+                      )}
+
+                      {!selectedGroup.isAdmin && (
+                        <div className="px-4 py-2 bg-[#2a7de1]/5 border-b border-[#f2f3ef] text-[11px] text-[#2a7de1]">
+                          You are a member · Only group admins can add or edit members.
+                        </div>
+                      )}
+
+                      <div className="divide-y divide-[#f2f3ef] max-h-[300px] overflow-y-auto">
+                        {details.map((m) => {
+                          const isCreator =
+                            selectedGroup.createdBy?.toLowerCase() === m.email.toLowerCase();
+                          const isMemberAdmin = m.role === "admin" || isCreator;
+                          return (
+                            <div
+                              key={m.email}
+                              className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0 flex items-center gap-2">
+                                <span className="w-7 h-7 rounded-full bg-[#f2f3ef] text-[#181c1a] flex items-center justify-center text-[10px] font-semibold shrink-0">
+                                  {m.email.slice(0, 2).toUpperCase()}
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="font-medium text-[#181c1a] truncate">
+                                    {m.email}
+                                  </p>
+                                  <div className="flex items-center gap-1.5 mt-0.5">
+                                    {isMemberAdmin && (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] text-[9px] font-semibold">
+                                        <Shield className="w-2.5 h-2.5" />
+                                        {isCreator ? "Creator · Admin" : "Group Admin"}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                              {selectedGroup.isAdmin && !isCreator && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const nextRole = isMemberAdmin ? "member" : "admin";
+                                    const res = await fetch("/api/groups", {
+                                      method: "PATCH",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({
+                                        id: selectedGroup.id,
+                                        action: "set_role",
+                                        memberEmail: m.email,
+                                        role: nextRole,
+                                      }),
+                                    });
+                                    const data = await res.json().catch(() => null);
+                                    if (res.ok && data?.group) {
+                                      const nextList = groupList.map((g) =>
+                                        g.id === data.group.id ? data.group : g
+                                      );
+                                      setGroupList(nextList);
+                                      onGroupsChange?.(nextList);
+                                      setMsg(
+                                        nextRole === "admin"
+                                          ? `${m.email} is now a Group Admin.`
+                                          : `Removed admin role from ${m.email}.`
+                                      );
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 rounded-full border border-[#e5e7e2] hover:border-[#2a7de1]/40 text-[10px] font-semibold text-[#2a7de1] cursor-pointer shrink-0"
+                                >
+                                  {isMemberAdmin ? "Dismiss Admin" : "Make Admin"}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="lg:col-span-5 border border-[#e5e7e2] rounded-3xl divide-y divide-[#f2f3ef] bg-white overflow-hidden">
+                    <div className="px-4 py-3 bg-[#f8f8f6] flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[#181c1a]">
+                        Your Groups (Click to View Info)
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] text-[10px] font-semibold">
+                        {groupList.length}
+                      </span>
+                    </div>
+                    {groupList.length === 0 ? (
+                      <div className="p-8 text-center space-y-1.5">
+                        <Users className="w-7 h-7 text-[#2a7de1]/40 mx-auto" />
+                        <p className="text-xs font-medium text-[#181c1a]">
+                          No groups yet
+                        </p>
+                        <p className="text-[11px] text-[#5a655e]">
+                          Create a group on the left to insert teammates in 1 click.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[#f2f3ef] max-h-[420px] overflow-y-auto">
+                        {groupList.map((grp) => (
+                          <div
+                            key={grp.id}
+                            onClick={() => setSelectedGroupId(grp.id)}
+                            className="px-4 py-3 flex items-start justify-between gap-2.5 text-xs hover:bg-[#f8f8f6]/80 transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              {grp.imageUrl ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={grp.imageUrl}
+                                  alt={grp.name}
+                                  className="w-9 h-9 rounded-full object-cover border border-[#e5e7e2] shrink-0"
+                                />
+                              ) : (
+                                <div className="w-9 h-9 rounded-full bg-[#2a7de1]/10 text-[#2a7de1] flex items-center justify-center font-bold text-xs shrink-0">
+                                  {grp.name.slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="font-semibold text-[#181c1a] truncate">
+                                    {grp.name}
+                                  </p>
+                                  <span className="text-[10px] text-[#5a655e] shrink-0">
+                                    ({grp.members.length})
+                                  </span>
+                                  {grp.isAdmin && (
+                                    <span className="px-1.5 py-0.5 rounded-full bg-[#046638]/10 text-[#046638] text-[9px] font-semibold shrink-0">
+                                      Admin
+                                    </span>
+                                  )}
+                                </div>
+                                {grp.createdBy && (
+                                  <p className="text-[10px] text-[#5a655e] truncate">
+                                    By {grp.createdBy}
+                                  </p>
+                                )}
+                                <p className="text-[11px] text-[#2a7de1] mt-0.5 truncate">
+                                  {grp.members.join(", ")}
+                                </p>
+                              </div>
+                            </div>
+                            {grp.isAdmin && (
+                              <div
+                                className="flex items-center gap-0.5 shrink-0"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingGroupId(grp.id);
+                                    setGroupName(grp.name);
+                                    setGroupMembers(grp.members);
+                                    setGroupDesc(grp.description || "");
+                                    setGroupImageUrl(grp.imageUrl || "");
+                                    setGroupNameError("");
+                                    setGroupMemberError("");
+                                  }}
+                                  className="p-1.5 rounded-full hover:bg-[#f2f3ef] text-[#2a7de1] cursor-pointer"
+                                  title="Edit group"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await fetch("/api/groups", {
+                                      method: "DELETE",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ id: grp.id }),
+                                    });
+                                    if (res.ok) {
+                                      const nextList = groupList.filter((g) => g.id !== grp.id);
+                                      setGroupList(nextList);
+                                      onGroupsChange?.(nextList);
+                                      setMsg(`Deleted group "${grp.name}".`);
+                                    }
+                                  }}
+                                  className="p-1.5 rounded-full hover:bg-[#4a007e]/10 text-[#4a007e] cursor-pointer"
+                                  title="Delete group"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
             </div>
           )}
 

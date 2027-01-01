@@ -3591,6 +3591,7 @@ const [categoryCounts, setCategoryCounts] = useState<Partial<Record<CategoryTab,
                   email={activeEmail}
                   threadEmails={activeThreadEmails}
                   labels={labels}
+                  groups={groups}
                   onBack={() => {
                     setActiveEmailId(null);
                     if (params?.messageId) {

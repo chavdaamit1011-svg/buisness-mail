@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { BusinessLabel, EmailAttachment, EmailMessage } from "../types/mail";
 import { OutgoingAttachment } from "./ComposeModal";
+import type { MailGroupItem } from "./SettingsModal";
 import { hoverScaleProps, paneVariants } from "../../lib/motion";
 import Tooltip from "./ui/Tooltip";
 
@@ -63,6 +64,7 @@ interface EmailDetailProps {
   email: EmailMessage;
   threadEmails?: EmailMessage[];
   labels: BusinessLabel[];
+  groups?: MailGroupItem[];
   onBack: () => void;
   onToggleStar: (id: string) => void;
   onDelete: (id: string) => void;
@@ -340,6 +342,7 @@ export default function EmailDetail({
   email,
   threadEmails,
   labels,
+  groups = [],
   onBack,
   onToggleStar,
   onDelete,
@@ -879,40 +882,86 @@ export default function EmailDetail({
             messages.find((m) => m.groupName) ||
             (email.groupName ? email : null);
           if (!groupMsg?.groupName) return null;
+          const matchedGroup = groups.find(
+            (g) =>
+              (groupMsg.groupId && g.id === groupMsg.groupId) ||
+              g.name.toLowerCase() === groupMsg.groupName?.toLowerCase()
+          );
+          const resolvedGroupName = matchedGroup?.name || groupMsg.groupName;
+          const resolvedMemberCount =
+            matchedGroup?.members?.length ?? groupMsg.groupMemberCount;
+          const groupInitials = resolvedGroupName
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((w) => w[0]?.toUpperCase() || "")
+            .join("");
           const senderEmailShown =
             groupMsg.groupSenderEmail || groupMsg.senderEmail;
-          const senderLabel =
+          const senderDisplayName =
             groupMsg.senderName &&
             groupMsg.senderName.toLowerCase() !== senderEmailShown.toLowerCase()
-              ? `${groupMsg.senderName} (${senderEmailShown})`
-              : senderEmailShown;
+              ? groupMsg.senderName
+              : senderEmailShown.split("@")[0];
+          const senderInitial = (
+            senderDisplayName[0] ||
+            senderEmailShown[0] ||
+            "?"
+          ).toUpperCase();
           return (
-            <div className="rounded-2xl border border-[#2a7de1]/20 bg-[#2a7de1]/[0.05] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="rounded-2xl border border-[#2a7de1]/20 bg-[#2a7de1]/[0.05] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-8 h-8 rounded-xl bg-[#2a7de1]/12 text-[#2a7de1] flex items-center justify-center shrink-0">
-                  <Users className="w-4 h-4" />
-                </span>
-                <div className="min-w-0">
+                {matchedGroup?.imageUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={matchedGroup.imageUrl}
+                    alt={resolvedGroupName}
+                    className="w-10 h-10 rounded-xl object-cover border border-[#2a7de1]/25 shrink-0"
+                  />
+                ) : (
+                  <span className="w-10 h-10 rounded-xl bg-[#2a7de1]/12 text-[#2a7de1] border border-[#2a7de1]/20 flex items-center justify-center text-xs font-bold shrink-0">
+                    {groupInitials || <Users className="w-4 h-4" />}
+                  </span>
+                )}
+                <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold text-[#181c1a] truncate">
-                      Group: {groupMsg.groupName}
+                    <span className="text-sm font-bold text-[#181c1a] truncate">
+                      {resolvedGroupName}
                     </span>
-                    {typeof groupMsg.groupMemberCount === "number" &&
-                      groupMsg.groupMemberCount > 0 && (
+                    {typeof resolvedMemberCount === "number" &&
+                      resolvedMemberCount > 0 && (
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-[#2a7de1]/20 text-[#2a7de1] font-semibold">
-                          {groupMsg.groupMemberCount} members
+                          {resolvedMemberCount} members
                         </span>
                       )}
                   </div>
-                  <p className="text-[11px] text-[#5a655e] truncate">
-                    Sent by{" "}
-                    <span className="font-semibold text-[#181c1a]">
-                      {senderLabel}
+                  <div className="flex items-center gap-1.5 text-[11px] text-[#5a655e] min-w-0">
+                    {groupMsg.senderAvatarUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={groupMsg.senderAvatarUrl}
+                        alt={senderDisplayName}
+                        className="w-4 h-4 rounded-full object-cover shrink-0"
+                      />
+                    ) : (
+                      <span className="w-4 h-4 rounded-full bg-[#2a7de1] text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                        {senderInitial}
+                      </span>
+                    )}
+                    <span className="truncate">
+                      Sent by{" "}
+                      <span className="font-semibold text-[#181c1a]">
+                        {senderDisplayName}
+                      </span>{" "}
+                      <span className="text-[#5a655e]">
+                        ({senderEmailShown})
+                      </span>
                     </span>
-                  </p>
+                  </div>
                 </div>
               </div>
-              <span className="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white border border-[#e5e7e2] text-[#2a7de1] shrink-0">
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white border border-[#e5e7e2] text-[#2a7de1] shrink-0">
+                <Users className="w-3 h-3" />
                 Group Mail
               </span>
             </div>
